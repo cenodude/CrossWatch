@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from cw_platform import config_base
@@ -83,12 +83,22 @@ class Viewer:
                         "type": "show", "tmdb": tmdb, "tvdb": tvdb, "title": str(row.get("series_title") or row.get("title") or ""), "year": as_int(row.get("year")),
                         "season": as_int(row.get("season")), "episode": as_int(row.get("episode")), "at": at, "ids": ids,
                     }
-        dropped = self._dropped(list(shows.values()))
+        dropped = self.dropped(list(shows.values()))
         kept = [show for show in shows.values() if not dropped(show)]
         return sorted(kept, key=lambda show: -show["at"])[:limit]
 
-    def _dropped(self, shows: list[dict[str, Any]]) -> Any:
-        from services import hub_accounts, hub_tracker
+    def statuses(self, media: list[dict[str, Any]]) -> list[str]:
+        from services import hub_tracker
+
+        noted = [{"type": row["type"], "key": f"tmdb:{row['tmdb']}", "ids": row["ids"], "tmdb": row["tmdb"], "title": row["title"]} for row in media]
+        try:
+            hub_tracker.attach_notes(self.cfg, None, noted, self.profile)
+        except Exception:
+            return [""] * len(media)
+        return [str((row.get("cw_note") or {}).get("status") or "") for row in noted]
+
+    def dropped(self, shows: list[dict[str, Any]]) -> Callable[[Mapping[str, Any]], bool]:
+        from services import hub_accounts
         from services.hub_airing import pair_dropped_tokens
 
         if not shows:
@@ -99,12 +109,7 @@ class Viewer:
             tokens = pair_dropped_tokens(self.cfg, config_base.CONFIG, hub_accounts.scope(self.cfg, _history_user_filter(self.cfg, self.profile), "history"))
         except Exception:
             tokens = set()
-        noted = [{"type": "show", "key": f"tmdb:{show['tmdb']}", "ids": show["ids"], "tmdb": show["tmdb"], "title": show["title"]} for show in shows]
-        try:
-            hub_tracker.attach_notes(self.cfg, None, noted, self.profile)
-        except Exception:
-            noted = []
-        gone = {row["tmdb"] for row in noted if str((row.get("cw_note") or {}).get("status") or "") == "dropped"}
+        gone = {show["tmdb"] for show, status in zip(shows, self.statuses(shows), strict=True) if status == "dropped"} - {0}
         return lambda show: show["tmdb"] in gone or bool(tokens and show_level_tokens({"ids": show["ids"]}) & tokens)
 
     def why(self, media: Mapping[str, Any]) -> str:
@@ -118,13 +123,3 @@ class Viewer:
                 return WATCHING
         index = self.index("watchlist")
         return WATCHLIST if index is not None and profile_history.rows_for_tmdb(index, str(media.get("type")), tmdb) else ""
-
-    def wanted(self) -> Iterator[dict[str, Any]]:
-        index = self.index("watchlist")
-        for row in profile_history.iter_rows(index, ("movie", "show")) if index is not None else ():
-            kind, ids = str(row.get("_type") or ""), _ids(row)
-            if kind in ("movie", "show") and as_int(ids.get("tmdb")):
-                yield {
-                    "type": kind, "tmdb": as_int(ids.get("tmdb")), "tvdb": as_int(ids.get("tvdb")) if kind == "show" else 0,
-                    "title": str(row.get("title") or ""), "year": as_int(row.get("year")),
-                }

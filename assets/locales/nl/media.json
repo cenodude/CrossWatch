@@ -912,6 +912,10 @@
         "showWatched_one": "{{count}} bekeken tonen",
         "showWatched_other": "{{count}} bekeken tonen",
         "hideWatched": "Bekeken verbergen",
+        "hiddenTitle": "Verborgen meldingen",
+        "showHidden_one": "{{count}} verborgen melding tonen",
+        "showHidden_other": "{{count}} verborgen meldingen tonen",
+        "showAgain": "Weer tonen",
         "landedOne": "{{title}} is klaar om te kijken.",
         "landedMany_one": "{{count}} titel is klaar om te kijken.",
         "landedMany_other": "{{count}} titels zijn klaar om te kijken.",
@@ -954,7 +958,7 @@
         "eventDeleted": "Verwijderd",
         "nothingHappened": "Hier is nog niets gebeurd.",
         "partly": "{{done}} van {{count}} gedaan.",
-        "follows": "Volg de geschiedenis en watchlist van",
+        "follows": "Volg de geschiedenis van",
         "everyone": "Iedereen",
         "hours_one": "{{count}} uur",
         "hours_other": "{{count}} uur",
@@ -965,15 +969,13 @@
         "field": {
           "hours": "Tijd",
           "episodes": "Afleveringen",
-          "count": "Hoeveel"
+          "count": "Hoeveel",
+          "ask_over": "Hoeveel titels"
         },
         "preview": "Voorbeeld",
         "previewHide": "Verbergen",
         "previewing": "Er wordt bekeken wat het zou doen...",
         "previewNothing": "Op dit moment zou het niets doen.",
-        "previewSettling": "Je watchlist wordt nog gelezen. Probeer het zo opnieuw.",
-        "previewBaseline_one": "Het begint vanaf nu. De {{count}} titel die al op je watchlist staat blijft met rust, alleen nieuwe worden gedownload.",
-        "previewBaseline_other": "Het begint vanaf nu. De {{count}} titels die al op je watchlist staan blijven met rust, alleen nieuwe worden gedownload.",
         "inTime": "over {{time}}",
         "runNow": "Nu uitvoeren",
         "running": "Bezig...",
@@ -1000,7 +1002,7 @@
           },
           "watchlist": {
             "title": "Download wat ik op mijn watchlist zet",
-            "text": "Stuur een film of serie die nieuw op de watchlist staat naar de juiste server.",
+            "text": "Vraag het me eerst als er meer dan {{ask_over}} tegelijk nieuw zijn.",
             "runAsk": "De nieuwe titels op je watchlist nu downloaden?",
             "did": "Van de watchlist"
           },
@@ -1140,7 +1142,44 @@
             "rating": "Jouw beoordeling",
             "watched": "Laatst gekeken"
           }
-        }
+        },
+        "listNotSynced": "Nog niet gesynchroniseerd",
+        "listNone": "Nog geen synchronisatiepaar heeft een watchlist. De accounts van die paren komen hier te staan.",
+        "listPairs": "Synchronisatieparen openen",
+        "listChoose": "Kies films of series voor minstens één account.",
+        "listTurn_one": "{{count}} titel wacht op zijn beurt, hoogstens {{max}} per dag.",
+        "listTurn_other": "{{count}} titels wachten op hun beurt, hoogstens {{max}} per dag.",
+        "waitTitle_one": "{{count}} nieuwe titel wacht op je antwoord",
+        "waitTitle_other": "{{count}} nieuwe titels wachten op je antwoord",
+        "waitLook": "Bekijken",
+        "waitAll": "Alles downloaden",
+        "waitNone": "Alles overslaan",
+        "waitGet": "Downloaden",
+        "waitSkip": "Overslaan",
+        "waitAllAsk_one": "{{count}} titel downloaden?",
+        "waitAllAsk_other": "Alle {{count}} titels downloaden? Er gaan er hoogstens {{max}} per dag weg.",
+        "waitNoneAsk_one": "{{count}} titel overslaan? De automatische piloot vraagt het niet nog eens.",
+        "waitNoneAsk_other": "Alle {{count}} titels overslaan? De automatische piloot vraagt het niet nog eens.",
+        "waitSent_one": "{{count}} titel wordt gedownload.",
+        "waitSent_other": "{{count}} titels worden gedownload.",
+        "waitSkipped_one": "{{count}} titel overgeslagen.",
+        "waitSkipped_other": "{{count}} titels overgeslagen.",
+        "previewNoList": "Kies eerst films of series voor een account.",
+        "previewStart_one": "{{name}}: de {{count}} titel die er nu op staat blijft met rust, alleen nieuwe worden gedownload.",
+        "previewStart_other": "{{name}}: de {{count}} titels die er nu op staan blijven met rust, alleen nieuwe worden gedownload.",
+        "leftOut": "Niet meegenomen",
+        "left": {
+          "there": "Staat al op de server",
+          "watched": "Al bekeken",
+          "dropped": "Gestopt",
+          "excluded": "Op de uitsluitingslijst van de server",
+          "no_match": "Geen match gevonden",
+          "no_server": "Geen server ervoor",
+          "refused": "Door jou overgeslagen",
+          "settling": "Wordt zo opnieuw bekeken",
+          "unread": "Kon nog niet worden bekeken"
+        },
+        "inEvents": "Toon in Gebeurtenissen"
       },
       "delete": {
         "files": "Bestanden verwijderen",
@@ -1174,7 +1213,6 @@
       "everyone": "Iedereen",
       "admin": "Beheerder",
       "sumNone": "Er is nu niets onderweg.",
-      "sumEmpty": "Alles wat je aanvraagt zie je hier terug.",
       "sumComing_one": "{{count}} titel is onderweg.",
       "sumComing_other": "{{count}} titels zijn onderweg.",
       "sumReady_one": "{{count}} staat klaar om te kijken.",
@@ -1234,6 +1272,12 @@
       "removed": "Van de lijst gehaald.",
       "nexts": "Volgende afleveringen van wat je kijkt",
       "watchlist": "Van je watchlist",
+      "popular": "Populair deze week",
+      "popularMovies": "Populaire films deze week",
+      "popularShows": "Populaire series deze week",
+      "topMovie": "Nummer {{rank}} bij de films deze week",
+      "topShow": "Nummer {{rank}} bij de series deze week",
+      "askThis": "Deze aanvragen",
       "done": "Gekeken",
       "doneShow_one": "Toon {{count}} bekeken",
       "doneShow_other": "Toon {{count}} bekeken",
@@ -2038,7 +2082,13 @@
       "plexUnlinked": "Plex SSO ontkoppeld",
       "userAction": "Gebruikersactie",
       "ratingUpdated": "Beoordeling bijgewerkt",
-      "guardTriggered": "Beveiliging geactiveerd"
+      "guardTriggered": "Beveiliging geactiveerd",
+      "downloadSent": "Download verstuurd",
+      "downloadReplaced": "Download vervangen",
+      "downloadDeleted": "Verwijderd",
+      "downloadApproved": "Goedgekeurd",
+      "downloadSkipped": "Overgeslagen",
+      "downloadFailed": "Download mislukt"
     },
     "status": {
       "completed": "Voltooid",
@@ -2103,7 +2153,8 @@
       "capture": "Geplande en handmatige captures verschijnen hier.",
       "backup": "Geplande, handmatige en automatische back-ups verschijnen hier.",
       "scrobble": "Begin met kijken om hier kijkactiviteit te zien.",
-      "sync": "Voer een synchronisatie uit om hier gebeurtenissen vast te leggen."
+      "sync": "Voer een synchronisatie uit om hier gebeurtenissen vast te leggen.",
+      "download": "Downloads die jij of de automatische piloot start verschijnen hier."
     },
     "pageOf": "Pagina {{page}} van {{pages}}",
     "showing": {
@@ -2191,7 +2242,8 @@
       "capture": "capture",
       "backup": "back-up",
       "scrobble": "scrobble",
-      "sync": "synchronisatie"
+      "sync": "synchronisatie",
+      "download": "download"
     },
     "confirmClear": "Alle gebeurtenissen van het type {{kind}} uit het archief verwijderen?\n\nDit wist de activiteitengeschiedenis van {{kind}}.\nDit kan niet ongedaan worden gemaakt.",
     "archiveCleared_one": "Archief gewist ({{count}} over).",
@@ -2312,7 +2364,8 @@
       "captures": "Captures",
       "backups": "Back-ups",
       "audits": "Audits",
-      "statistics": "Statistieken"
+      "statistics": "Statistieken",
+      "downloads": "Downloads"
     },
     "loadingStats": "Statistieken laden…",
     "statsFailed": "Statistieken laden mislukt. Probeer te vernieuwen.",
@@ -2630,11 +2683,31 @@
       "share": "Aandeel",
       "trend": "Trend",
       "loadFailed": "Statistieken laden mislukt.",
-      "stoppedBefore": "Gestopt voor het einde"
+      "stoppedBefore": "Gestopt voor het einde",
+      "downloadSources": "Waar downloads vandaan kwamen",
+      "noDownloads": "Geen downloads in deze periode."
     },
     "pageLoadFailed": "Gebeurtenissen konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
     "collapse": "Inklappen",
-    "expand": "Uitklappen"
+    "expand": "Uitklappen",
+    "download": {
+      "how": {
+        "watchlist": "Watchlist",
+        "next": "Volgende afleveringen",
+        "missing": "Ontbrekende titels",
+        "stuck": "Vastgelopen download",
+        "manual": "Met de hand"
+      },
+      "found": "Toegevoegd aan {{names}}",
+      "for": "Voor {{names}}",
+      "by": "Door {{names}}",
+      "stuck": "De download zat vast",
+      "sent": "Verstuurd naar {{server}}",
+      "refused": "{{server}} deed het niet",
+      "deletedTitle": "Uit {{server}} gehaald, bestanden bewaard",
+      "deletedFiles": "Bestanden verwijderd op {{server}}",
+      "open": "Titel openen"
+    }
   },
   "playlists": {
     "reconnectNeeded": "Lijsten van {{names}} moeten opnieuw worden verbonden. Voeg je API Read Access Token toe bij Verbindingen en klik opnieuw op Verbinden.",

@@ -17,7 +17,7 @@ from cw_platform.access_policy import request_user
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id
 from services import action_jobs
-from services.request_servers import asks, dropped, library, removal, service
+from services.request_servers import asks, dropped, events, library, removal, service
 from services.request_servers.base import FAILED, MAX_ID, NOT_REQUESTED, Choices, RequestServerError, Result, Title, as_int, as_rows
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
@@ -248,20 +248,20 @@ def _result_row(identity: tuple[str, str], result: Result, what: str, admin: boo
     return out
 
 
-def _deletion(payload: Mapping[str, Any], server: service.Server) -> tuple[str, Callable[[Any, Title], Result]] | None:
+def _deletion(payload: Mapping[str, Any], server: service.Server, person: str) -> tuple[str, Callable[[Any, Title], Result]] | None:
     if payload["op"] == "remove":
         files, block = payload.get("files") is True, payload.get("block") is True
-        return f"remove{' with files' if files else ''}", lambda _client, title: removal.one(server, title, "remove", files=files, block=block)
+        return f"remove{' with files' if files else ''}", lambda _client, title: removal.one(server, title, "remove", files=files, block=block, person=person)
     seasons, episodes = _numbers(payload.get("seasons")), _numbers(payload.get("episodes"))
     if not seasons and not episodes and payload.get("whole") is not True:
         return None
-    return "delete files", lambda _client, title: removal.one(server, title, "delete_files", seasons=seasons, episodes=episodes)
+    return "delete files", lambda _client, title: removal.one(server, title, "delete_files", seasons=seasons, episodes=episodes, person=person)
 
 
-def _management(payload: Mapping[str, Any], server: service.Server | None) -> tuple[str, Callable[[Any, Title], Result]] | None:
+def _management(payload: Mapping[str, Any], server: service.Server | None, person: str) -> tuple[str, Callable[[Any, Title], Result]] | None:
     op, number = str(payload.get("op") or ""), as_int(payload.get("id"))
     if op in removal.OPS and server is not None:
-        return _deletion(payload, server)
+        return _deletion(payload, server, person)
     if op == "monitor" and isinstance(payload.get("monitored"), bool):
         on, seasons, episodes = payload["monitored"], _numbers(payload.get("seasons")), _numbers(payload.get("episodes"))
         return f"monitoring {'on' if on else 'off'}", lambda client, title: client.set_monitored(title, on, seasons, episodes)
@@ -271,7 +271,8 @@ def _management(payload: Mapping[str, Any], server: service.Server | None) -> tu
         return "quality profile", lambda client, title: client.set_quality(title, number)
     guid = str(payload.get("guid") or "")
     if op == "grab" and guid and number > 0:
-        return "release", lambda client, _title: client.grab(guid, number)
+        season, episode = as_int(payload.get("season")), as_int(payload.get("episode"))
+        return "release", lambda client, title: client.grab(title, guid, number, [(season, episode)] if episode else [])
     return None
 
 
@@ -280,14 +281,17 @@ def api_requests_manage(payload: dict[str, Any] = Body(...), request: Request = 
     user = request_user(request)
     if not service.is_admin(user):
         return _failed("admin_required", 403)
-    cfg, identity = load_config() or {}, _server_id(payload.get("server"))
-    kind, tmdb, wanted = _media_type(payload.get("media_type")), as_int(payload.get("tmdb")), _management(payload, service.get_server(cfg, *identity))
+    cfg, identity, op = load_config() or {}, _server_id(payload.get("server")), payload.get("op")
+    server = service.get_server(cfg, *identity)
+    kind, tmdb, wanted = _media_type(payload.get("media_type")), as_int(payload.get("tmdb")), _management(payload, server, events.person(cfg, user))
     if not kind or tmdb <= 0:
         return _failed("title_required")
     if wanted is None:
         return _failed("wrong_action")
     what, run = wanted
     result = service.manage_title(cfg, user, *identity, Title(kind, tmdb=tmdb), run)
+    if op in ("grab", "retry"):
+        events.asked_parts(cfg, user, server, result, op=events.REPLACE if op == "retry" else events.REQUEST)
     return _reply(_result_row(identity, result, f"{what}, {kind} tmdb:{tmdb}", True))
 
 
@@ -306,6 +310,7 @@ def api_requests_episodes(payload: dict[str, Any] = Body(...), request: Request 
         result = service.monitor_episodes(cfg, user, *identity, ids)
         if server is not None and result.outcome != FAILED:
             asks.record_episodes(cfg, asks.owner_of(user), server, result)
+        events.asked_parts(cfg, user, server, result)
         return _result_row(identity, result, f"{len(ids)} episode{'' if len(ids) == 1 else 's'}", service.is_admin(user))
 
     results = _each(send, list(wanted))
@@ -337,6 +342,7 @@ def api_requests_add(payload: dict[str, Any] = Body(...), request: Request = cas
         if server is not None and result.outcome != FAILED:
             library.remember_result(server, title, result)
             asks.record(cfg, asks.owner_of(user), server, title, result, seasons=(result.seasons or choices.seasons or ()) if kind == "show" else (), again=row.get("op") == "search")
+        events.asked(cfg, user, server, title, result, result.seasons or choices.seasons or ())
         return _result_row(identity, result, f"{kind} tmdb:{tmdb}", service.is_admin(user))
 
     results = _each(lambda identity: action_jobs.account_run(identity, send), list(rows))
@@ -374,9 +380,10 @@ def api_requests_bulk(payload: dict[str, Any] = Body(...), request: Request = ca
             if server is not None:
                 library.remember_result(server, title, result)
                 asks.record(cfg, asks.owner_of(user), server, title, result)
+            events.asked(cfg, user, server, title, result)
 
         out = service.request_titles(
-            cfg, user, *identity, titles, done=done, stopping=action_jobs.stopping,
+            cfg, user, *identity, titles, done=done, failed=lambda title, result: events.asked(cfg, user, server, title, result), stopping=action_jobs.stopping,
             step=lambda at: action_jobs.account_step(identity, at, len(titles)),
         )
         action_jobs.account_step(identity, len(titles) - out["left"], len(titles))

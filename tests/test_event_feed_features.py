@@ -87,11 +87,11 @@ def test_scrobbles_have_their_own_feed_and_the_full_feed_is_unchanged(client: Te
     calls.clear()
     everything = _items(client, "limit=8")
     assert {item["id"] for item in everything} >= {1, 2, 3}
-    assert [call["domain"] for call in calls] == ["sync", "scrobble", "capture", "backup"]
+    assert [call["domain"] for call in calls] == ["sync", "scrobble", "capture", "backup", "download"]
     assert all("operation" not in call for call in calls)
     calls.clear()
     _items(client, "feature=unknown")
-    assert len(calls) == 4
+    assert len(calls) == 5
 
 
 def test_scrobble_feed_items_carry_the_episode_and_sync_items_do_not() -> None:

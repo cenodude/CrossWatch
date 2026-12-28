@@ -254,7 +254,7 @@ test('activity links show their sync thread and cloud filters reset to all types
   assert.deepEqual(errors,[]);
 });
 
-test('captures and backups have their own tabs and detail',async t=>{
+test('captures, backups and downloads have their own tabs and detail',async t=>{
   const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1440,height:960}});
@@ -263,14 +263,17 @@ test('captures and backups have their own tabs and detail',async t=>{
   const capture={id:51,domain:'capture',feature:'capture',status:'failed',severity:'error',summary:'Watchlist capture, Plex failed',event_count:1,first_event_at:1794568000,last_event_at:1794568000,source_provider:'PLEX',source_instance:'default'};
   const backup={id:52,domain:'backup',feature:'backup',status:'completed',summary:'Full backup',event_count:1,first_event_at:1794567000,last_event_at:1794567000};
   const captureEvent={id:7,domain:'capture',feature:'capture',event_type:'capture_failed',severity:'error',created_at:1794568000,source_provider:'PLEX',source_instance:'default',source_kind:'scheduler',title:'Watchlist capture, Plex failed',reason:'Provider not configured',detail:JSON.stringify({capture_feature:'watchlist',items:0})};
+  const download={id:53,domain:'download',feature:'downloads',operation:'request',status:'completed',title:'The Matrix',year:1999,summary:'The Matrix',event_count:1,first_event_at:1794567000,last_event_at:1794567000,source_provider:'TRAKT',source_instance:'default',destination_provider:'RADARR',destination_instance:'default'};
+  const downloadEvent={id:8,domain:'download',feature:'downloads',event_type:'download_request',operation:'request',created_at:1794567000,source_kind:'watchlist',title:'The Matrix',year:1999,media_type:'movie',destination_provider:'RADARR',destination_instance:'default',detail:JSON.stringify({people:['Alice'],accounts:['Trakt list','<b>Plex</b>'],server:'Radarr 4K',found_at:1794566000})};
   await page.route('http://events.test/**',async route=>{
     const url=new URL(route.request().url());
     if(url.pathname.startsWith('/assets/')) return route.fulfill({body:await readFile(new URL('..'+url.pathname,import.meta.url)),contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript'});
     if(url.pathname.startsWith('/api/')) {
       queries.push({path:url.pathname,...Object.fromEntries(url.searchParams)});
       let json={ok:true,items:[],pairs:[]};
-      if(url.pathname==='/api/events/groups') json=url.searchParams.get('domain')==='backup'?{items:[backup],total:1}:{items:[capture],total:1};
+      if(url.pathname==='/api/events/groups') json=url.searchParams.get('domain')==='download'?{items:[download],total:1}:url.searchParams.get('domain')==='backup'?{items:[backup],total:1}:{items:[capture],total:1};
       if(url.pathname==='/api/events/groups/51') json={group:capture,events:[captureEvent]};
+      if(url.pathname==='/api/events/groups/53') json={group:download,events:[downloadEvent]};
       return route.fulfill({json});
     }
     return route.fulfill({contentType:'text/html',body:'<!doctype html><html data-tab="events"><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/themes/tokens.css"><link rel="stylesheet" href="/assets/css/pages.css"><link rel="stylesheet" href="/assets/css/page-theme.css"><style>body{margin:20px;background:#080a0d;font-family:Arial,sans-serif}*{box-sizing:border-box}.material-symbols-rounded{font-size:0!important}</style></head><body><main id="page-events"></main></body></html>'});
@@ -296,6 +299,11 @@ test('captures and backups have their own tabs and detail',async t=>{
   await page.locator('#ev-list .ev-row[data-id="52"]').waitFor();
   assert.ok(queries.some(q=>q.path==='/api/events/groups'&&q.domain==='backup'));
   assert.equal(await page.locator('#ev-list .ev-row[data-id="51"]').count(),0);
+  await page.locator('.ev-vtab[data-v="download"]').click();
+  await page.locator('#ev-list .ev-row[data-id="53"]').click();
+  await page.locator('#ev-detail .ev-timeline').waitFor();
+  assert.deepEqual(await page.locator('#ev-detail .ev-tl-title').allTextContents(),['Added to Trakt list, <b>Plex</b>','Sent to Radarr 4K']);
+  assert.match(await page.locator('#ev-detail').innerText(),/For Alice/);
   assert.deepEqual(errors,[]);
 });
 

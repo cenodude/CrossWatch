@@ -620,10 +620,10 @@ DEFAULT_CFG: dict[str, Any] = {
     },
 
     "downloads": {
-        "profile": "",                                  # User profile whose history and watchlist the rules follow, empty = all
+        "profile": "",                                  # User profile whose history the rules follow, empty = all
         "stuck": {"enabled": False, "hours": 6},        # Replace downloads that stay stuck
         "next": {"enabled": False, "episodes": 3},      # Keep the next episodes of watched shows ready
-        "watchlist": {"enabled": False},                # Download titles that are new on the watchlist
+        "watchlist": {"enabled": False, "ask_over": 10, "accounts": {}},  # Download new watchlist titles; accounts: {"TRAKT:default": ["movie", "show"]}
         "missing": {"enabled": False, "count": 5, "hours": 12},  # Search a few missing titles at a time
     },
 

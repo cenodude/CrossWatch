@@ -912,6 +912,10 @@
         "showWatched_one": "Hiện {{count}} mục đã xem",
         "showWatched_other": "Hiện {{count}} mục đã xem",
         "hideWatched": "Ẩn mục đã xem",
+        "hiddenTitle": "Thông báo đã ẩn",
+        "showHidden_one": "Hiện {{count}} thông báo đã ẩn",
+        "showHidden_other": "Hiện {{count}} thông báo đã ẩn",
+        "showAgain": "Hiện lại",
         "landedOne": "{{title}} đã sẵn sàng để xem.",
         "landedMany_one": "{{count}} tựa đã sẵn sàng để xem.",
         "landedMany_other": "{{count}} tựa đã sẵn sàng để xem.",
@@ -954,7 +958,7 @@
         "eventDeleted": "Đã xóa",
         "nothingHappened": "Chưa có gì xảy ra.",
         "partly": "Xong {{done}} trên {{count}}.",
-        "follows": "Theo lịch sử và danh sách xem của",
+        "follows": "Theo lịch sử của",
         "everyone": "Mọi người",
         "hours_one": "{{count}} giờ",
         "hours_other": "{{count}} giờ",
@@ -965,15 +969,13 @@
         "field": {
           "hours": "Thời gian",
           "episodes": "Số tập",
-          "count": "Số lượng"
+          "count": "Số lượng",
+          "ask_over": "Bao nhiêu mục"
         },
         "preview": "Xem trước",
         "previewHide": "Ẩn",
         "previewing": "Đang kiểm tra...",
         "previewNothing": "Hiện tại nó sẽ không làm gì.",
-        "previewSettling": "Danh sách xem đang được đọc. Hãy thử lại sau giây lát.",
-        "previewBaseline_one": "Bắt đầu từ bây giờ. {{count}} tựa đã có trong danh sách xem được giữ nguyên, chỉ tải tựa mới.",
-        "previewBaseline_other": "Bắt đầu từ bây giờ. {{count}} tựa đã có trong danh sách xem được giữ nguyên, chỉ tải tựa mới.",
         "inTime": "sau {{time}}",
         "runNow": "Chạy ngay",
         "running": "Đang chạy...",
@@ -1000,7 +1002,7 @@
           },
           "watchlist": {
             "title": "Tải những gì tôi thêm vào danh sách xem",
-            "text": "Khi có phim hoặc chương trình mới trong danh sách xem, gửi đến đúng máy chủ.",
+            "text": "Hỏi tôi trước khi có hơn {{ask_over}} mới cùng lúc.",
             "runAsk": "Tải ngay các tựa mới trong danh sách xem?",
             "did": "Từ danh sách xem"
           },
@@ -1140,7 +1142,44 @@
             "rating": "Đánh giá của bạn",
             "watched": "Xem gần nhất"
           }
-        }
+        },
+        "listNotSynced": "Chưa đồng bộ",
+        "listNone": "Chưa có cặp đồng bộ nào có danh sách xem. Tài khoản của các cặp đó sẽ hiện ở đây.",
+        "listPairs": "Mở các cặp đồng bộ",
+        "listChoose": "Chọn phim hoặc chương trình cho ít nhất một tài khoản.",
+        "listTurn_one": "{{count}} mục đang chờ đến lượt, tối đa {{max}} mỗi ngày.",
+        "listTurn_other": "{{count}} mục đang chờ đến lượt, tối đa {{max}} mỗi ngày.",
+        "waitTitle_one": "{{count}} mục mới đang chờ bạn trả lời",
+        "waitTitle_other": "{{count}} mục mới đang chờ bạn trả lời",
+        "waitLook": "Xem",
+        "waitAll": "Tải tất cả",
+        "waitNone": "Bỏ qua tất cả",
+        "waitGet": "Tải xuống",
+        "waitSkip": "Bỏ qua",
+        "waitAllAsk_one": "Tải {{count}} mục?",
+        "waitAllAsk_other": "Tải tất cả {{count}} mục? Mỗi ngày gửi tối đa {{max}} mục.",
+        "waitNoneAsk_one": "Bỏ qua {{count}} mục? Tự động sẽ không hỏi lại.",
+        "waitNoneAsk_other": "Bỏ qua tất cả {{count}} mục? Tự động sẽ không hỏi lại.",
+        "waitSent_one": "{{count}} mục sẽ được tải.",
+        "waitSent_other": "{{count}} mục sẽ được tải.",
+        "waitSkipped_one": "Đã bỏ qua {{count}} mục.",
+        "waitSkipped_other": "Đã bỏ qua {{count}} mục.",
+        "previewNoList": "Trước tiên hãy chọn phim hoặc chương trình cho một tài khoản.",
+        "previewStart_one": "{{name}}: {{count}} mục hiện có được giữ nguyên, chỉ tải mục mới.",
+        "previewStart_other": "{{name}}: {{count}} mục hiện có được giữ nguyên, chỉ tải mục mới.",
+        "leftOut": "Đã loại ra",
+        "left": {
+          "there": "Đã có trên máy chủ",
+          "watched": "Đã xem",
+          "dropped": "Đã bỏ dở",
+          "excluded": "Nằm trong danh sách loại trừ của máy chủ",
+          "no_match": "Không tìm thấy kết quả khớp",
+          "no_server": "Không có máy chủ phù hợp",
+          "refused": "Bạn đã bỏ qua",
+          "settling": "Sẽ sớm kiểm tra lại",
+          "unread": "Chưa kiểm tra được"
+        },
+        "inEvents": "Xem trong Sự kiện"
       },
       "delete": {
         "files": "Xóa tệp",
@@ -1174,7 +1213,6 @@
       "everyone": "Mọi người",
       "admin": "Quản trị viên",
       "sumNone": "Hiện không có gì đang trên đường về.",
-      "sumEmpty": "Mọi thứ bạn yêu cầu sẽ hiện ở đây.",
       "sumComing_one": "{{count}} tựa đang trên đường về.",
       "sumComing_other": "{{count}} tựa đang trên đường về.",
       "sumReady_one": "{{count}} đã sẵn sàng để xem.",
@@ -1234,6 +1272,12 @@
       "removed": "Đã gỡ khỏi danh sách.",
       "nexts": "Tập tiếp theo của những gì bạn đang xem",
       "watchlist": "Từ danh sách xem của bạn",
+      "popular": "Phổ biến tuần này",
+      "popularMovies": "Phim lẻ phổ biến tuần này",
+      "popularShows": "Phim bộ phổ biến tuần này",
+      "topMovie": "Phim lẻ hạng {{rank}} tuần này",
+      "topShow": "Phim bộ hạng {{rank}} tuần này",
+      "askThis": "Yêu cầu tựa này",
       "done": "Đã xem",
       "doneShow_one": "Hiện {{count}} mục đã xem",
       "doneShow_other": "Hiện {{count}} mục đã xem",
@@ -2038,7 +2082,13 @@
       "plexUnlinked": "Đã hủy liên kết Plex SSO",
       "userAction": "Thao tác người dùng",
       "ratingUpdated": "Đã cập nhật đánh giá",
-      "guardTriggered": "Bảo vệ đã kích hoạt"
+      "guardTriggered": "Bảo vệ đã kích hoạt",
+      "downloadSent": "Đã gửi yêu cầu tải",
+      "downloadReplaced": "Đã thay bản tải",
+      "downloadDeleted": "Đã xóa",
+      "downloadApproved": "Đã duyệt",
+      "downloadSkipped": "Đã bỏ qua",
+      "downloadFailed": "Tải thất bại"
     },
     "status": {
       "completed": "Hoàn tất",
@@ -2103,7 +2153,8 @@
       "capture": "Bản chụp theo lịch và thủ công sẽ xuất hiện ở đây.",
       "backup": "Bản sao lưu theo lịch, thủ công và tự động sẽ xuất hiện ở đây.",
       "scrobble": "Hãy bắt đầu xem gì đó để thấy hoạt động xem ở đây.",
-      "sync": "Chạy đồng bộ để bắt đầu ghi nhận sự kiện ở đây."
+      "sync": "Chạy đồng bộ để bắt đầu ghi nhận sự kiện ở đây.",
+      "download": "Các lượt tải do bạn hoặc Tự động bắt đầu sẽ hiện ở đây."
     },
     "pageOf": "Trang {{page}}/{{pages}}",
     "showing": {
@@ -2191,7 +2242,8 @@
       "capture": "bản chụp",
       "backup": "sao lưu",
       "scrobble": "ghi nhận lượt xem",
-      "sync": "đồng bộ"
+      "sync": "đồng bộ",
+      "download": "tải xuống"
     },
     "confirmClear": "Xóa mọi sự kiện {{kind}} khỏi kho lưu trữ?\n\nThao tác này xóa lịch sử hoạt động {{kind}}.\nKhông thể hoàn tác.",
     "archiveCleared_one": "Đã dọn kho lưu trữ (còn {{count}}).",
@@ -2312,7 +2364,8 @@
       "captures": "Bản chụp",
       "backups": "Sao lưu",
       "audits": "Kiểm tra",
-      "statistics": "Thống kê"
+      "statistics": "Thống kê",
+      "downloads": "Tải xuống"
     },
     "loadingStats": "Đang tải thống kê…",
     "statsFailed": "Không thể tải thống kê. Hãy thử làm mới.",
@@ -2499,7 +2552,7 @@
       "lookupFailed": "Không thể tra cứu. Có thể bạn không có quyền truy cập dịch vụ này.",
       "failures": "Thất bại",
       "syncActivity": "Hoạt động đồng bộ",
-      "show": "Phim bộ",
+      "show": "Hiện",
       "period": "Khoảng thời gian",
       "hideActivity": "Ẩn hoạt động đồng bộ",
       "calendarLabel": "Lịch hoạt động, cuộn để xem thêm tuần",
@@ -2630,11 +2683,31 @@
       "share": "Tỷ lệ",
       "trend": "Xu hướng",
       "loadFailed": "Không thể tải thống kê.",
-      "stoppedBefore": "Đã dừng trước khi hoàn tất"
+      "stoppedBefore": "Đã dừng trước khi hoàn tất",
+      "downloadSources": "Nguồn của các lượt tải",
+      "noDownloads": "Không có lượt tải nào trong giai đoạn này."
     },
     "pageLoadFailed": "Không thể tải sự kiện. Hãy làm mới trang và thử lại.",
     "collapse": "Thu gọn",
-    "expand": "Mở rộng"
+    "expand": "Mở rộng",
+    "download": {
+      "how": {
+        "watchlist": "Danh sách xem",
+        "next": "Các tập tiếp theo",
+        "missing": "Mục còn thiếu",
+        "stuck": "Bản tải bị kẹt",
+        "manual": "Thủ công"
+      },
+      "found": "Đã thêm vào {{names}}",
+      "for": "Cho {{names}}",
+      "by": "Bởi {{names}}",
+      "stuck": "Bản tải bị kẹt",
+      "sent": "Đã gửi đến {{server}}",
+      "refused": "{{server}} không thực hiện",
+      "deletedTitle": "Đã gỡ khỏi {{server}}, giữ lại tệp",
+      "deletedFiles": "Đã xóa tệp trên {{server}}",
+      "open": "Mở mục"
+    }
   },
   "playlists": {
     "reconnectNeeded": "Danh sách {{names}} cần kết nối lại. Hãy thêm Mã truy cập đọc API trong Kết nối và nhấn Kết nối lại.",

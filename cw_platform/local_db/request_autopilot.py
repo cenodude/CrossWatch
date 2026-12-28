@@ -45,6 +45,10 @@ def seen(base: str | Path, rule: str, place: Place) -> dict[str, int]:
     return {str(row[0]): int(row[1]) for row in rows}
 
 
+def older(base: str | Path, rule: str, before: int) -> bool:
+    return _open(base).execute("SELECT 1 FROM request_autopilot_seen WHERE rule=? AND at<=? LIMIT 1", (rule, before)).fetchone() is not None
+
+
 def mark(base: str | Path, rule: str, place: Place, items: Iterable[str], now: int) -> None:
     conn = _open(base)
     with conn:

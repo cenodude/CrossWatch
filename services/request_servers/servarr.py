@@ -3,8 +3,10 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -13,6 +15,7 @@ from services.request_servers import problems
 from services.request_servers.base import (
     FAILED,
     UPDATED,
+    Asked,
     Choices,
     Client,
     RequestServerError,
@@ -47,6 +50,7 @@ EVENTS = {
 WIKI = "https://wiki.servarr.com/"
 GRABBED = 1
 WORKING = ("queued", "started")
+STARTS_WITHIN = 120
 BROKEN = ("failed", "aborted", "cancelled", "orphaned")
 
 
@@ -172,6 +176,8 @@ class ServarrClient(Client):
     edit_ids = ""
     item_path = ""
     block_field = ""
+    exclusion_path = ""
+    exclusion_id = ""
 
     def find(self, title: Title) -> dict[str, Any] | None:
         raise NotImplementedError
@@ -242,8 +248,34 @@ class ServarrClient(Client):
         times = [at for row in sent if (at := moment(row.get("queued")))]
         return Search(numbers, tuple(items), min(times, default=""), whole) if numbers and items else None
 
+    def grabbed(self, since: int) -> list[dict[str, Any]]:
+        start = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = as_rows(self.call("GET", f"{API}/history/since", params={"date": start, "eventType": GRABBED, **self.include}))
+        return [{"id": as_int(row.get(self.history_item)), "item_id": as_int(row.get(self.item_param)), "at": epoch(row.get("date")), "media": self.media(row)} for row in rows]
+
+    @staticmethod
+    def on_add(created: Any) -> Search | None:
+        number, since = (as_int(created.get("id")), moment(created.get("added"))) if isinstance(created, dict) else (0, "")
+        return Search((), (number,), since, True) if number and since else None
+
+    def _is_about(self, command: dict[str, Any], items: Sequence[int]) -> bool:
+        body = command.get("body")
+        if not isinstance(body, dict):
+            return False
+        several = body.get(f"{self.item_param}s")
+        return any(as_int(value) in items for value in (body.get(self.item_param), *(several if isinstance(several, list) else ())))
+
+    def _search_states(self, commands: Sequence[int], items: Sequence[int], since: str) -> tuple[list[str], bool]:
+        rows = as_rows(self.call("GET", f"{API}/command"))
+        if commands:
+            return [str(row.get("status") or "").lower() for row in rows if as_int(row.get("id")) in commands], False
+        about = [(str(row.get("name") or ""), str(row.get("status") or "").lower()) for row in rows if self._is_about(row, items)]
+        searches = [state for name, state in about if "search" in name.lower()]
+        starting = not searches and (any(state in WORKING for _name, state in about) or time.time() - epoch(since) < STARTS_WITHIN)
+        return searches, starting
+
     def search_result(self, commands: Sequence[int], items: Sequence[int], since: str, *, whole: bool = False) -> dict[str, Any]:
-        states = [str(row.get("status") or "").lower() for row in as_rows(self.call("GET", f"{API}/command")) if as_int(row.get("id")) in commands]
+        states, starting = self._search_states(commands, items, since)
         found: dict[int, str] = {}
         if since:
             for row in as_rows(self.call("GET", f"{API}/history/since", params={"date": since, "eventType": GRABBED})):
@@ -251,7 +283,7 @@ class ServarrClient(Client):
                 if number in items and moment(row.get("date"))[:19] >= since[:19]:
                     found.setdefault(number, file_quality(row))
         return {
-            "done": not any(state in WORKING for state in states),
+            "done": not starting and not any(state in WORKING for state in states),
             "broken": any(state in BROKEN for state in states),
             "found": [{"id": number, "quality": quality} for number, quality in found.items()],
         }
@@ -281,6 +313,9 @@ class ServarrClient(Client):
     def size_of(item: dict[str, Any]) -> int:
         stats = item.get("statistics")
         return as_int(item.get("sizeOnDisk") or (stats.get("sizeOnDisk") if isinstance(stats, dict) else 0))
+
+    def excluded(self) -> set[int]:
+        return {number for row in self.rows(f"{API}{self.exclusion_path}") if (number := as_int(row.get(self.exclusion_id))) > 0}
 
     def remove_item(self, item_id: int, *, files: bool, block: bool) -> None:
         params = {"deleteFiles": "true" if files else "false", self.block_field: "true" if block else "false"}
@@ -315,18 +350,25 @@ class ServarrClient(Client):
         made = self.call("POST", f"{API}/tag", json={"label": name})
         return as_int(made.get("id")) if isinstance(made, dict) else 0
 
+    @staticmethod
+    def about(item: Mapping[str, Any], title: Title) -> Title:
+        return replace(title, title=str(item.get("title") or "") or title.title, year=as_int(item.get("year")) or title.year)
+
     def cancel(self, title: Title, queue_id: int, *, again: bool) -> Result:
+        asked: list[Asked] = []
         try:
-            item_id = as_int(self.existing(title).get("id"))
+            item = self.existing(title)
+            item_id = as_int(item.get("id"))
             row = next((row for row in self.downloads(item_id) if row["id"] == queue_id), None)
             if row is None:
                 return Result(FAILED, reason="download_gone", item_id=item_id)
+            asked.append((self.about(item, title), row["parts"]))
             params = {"removeFromClient": "true", "blocklist": "true" if again else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
             search = self.search_again(item_id, row["episodes"], row["seasons"]) if again else None
         except RequestServerError as exc:
-            return failure(exc)
-        return Result(UPDATED, item_id=item_id, searching=again, search=search)
+            return replace(failure(exc), asked=asked)
+        return Result(UPDATED, item_id=item_id, searching=again, search=search, asked=asked)
 
     def _releases(self, **params: Any) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -347,12 +389,14 @@ class ServarrClient(Client):
             })
         return sorted(out, key=lambda row: row["rejected"])[:MAX_RELEASES]
 
-    def grab(self, guid: str, indexer_id: int) -> Result:
+    def grab(self, title: Title, guid: str, indexer_id: int, parts: Sequence[tuple[int, int]] = ()) -> Result:
+        asked: list[Asked] = []
         try:
+            asked.append((self.about(self.existing(title), title), list(parts)))
             self.call("POST", f"{API}/release", json={"guid": guid, "indexerId": indexer_id})
         except RequestServerError as exc:
-            return Result(FAILED, reason="release_gone", message=exc.message) if exc.code == "not_found" else failure(exc)
-        return Result(UPDATED)
+            return replace(Result(FAILED, reason="release_gone", message=exc.message) if exc.code == "not_found" else failure(exc), asked=asked)
+        return Result(UPDATED, asked=asked)
 
     def downloads(self, item_id: int) -> list[dict[str, Any]]:
         rows = as_rows(self.call("GET", f"{API}/queue/details", params={self.item_param: item_id, **self.queue_extra}))
@@ -360,11 +404,12 @@ class ServarrClient(Client):
         seen: dict[str, dict[str, Any]] = {}
         for row in rows:
             download_id = str(row.get("downloadId") or "")
-            episode, season = as_int(row.get("episodeId")), row.get("seasonNumber")
+            episode, season, part = as_int(row.get("episodeId")), row.get("seasonNumber"), self.queue_episode(row)
             if download_id and download_id in seen:
                 first = seen[download_id]
                 if episode and episode not in first["episodes"]:
                     first["episodes"].append(episode)
+                    first["parts"].extend([(part["season"], part["number"])] if part else [])
                 if season is not None and as_int(season) not in first["seasons"]:
                     first["seasons"].append(as_int(season))
                 continue
@@ -373,7 +418,8 @@ class ServarrClient(Client):
                 "id": as_int(row.get("id")),
                 "episodes": [episode] if episode else [],
                 "seasons": [as_int(season)] if season is not None else [],
-                "episode": self.queue_episode(row),
+                "episode": part,
+                "parts": [(part["season"], part["number"])] if part else [],
                 "name": str(row.get("title") or ""),
                 "percent": max(0, min(100, round((size - left) * 100 / size))) if size > 0 else 0,
                 "time_left": str(row.get("timeleft") or ""),
@@ -442,12 +488,15 @@ class ServarrClient(Client):
         }
 
     def settle(self, queue_id: int, *, again: bool, block: bool) -> Result:
+        asked: list[Asked] = []
         try:
             groups, _more = self._queue_groups()
             group = next((group for group in groups if any(as_int(row.get("id")) == queue_id for row in group)), None)
             if group is None:
                 return Result(FAILED, reason="download_gone")
             parts = [self.media(row) for row in group]
+            about = Title(parts[0]["type"], title=parts[0]["title"] or str(group[0].get("title") or ""), year=parts[0]["year"], tmdb=parts[0]["tmdb"], tvdb=parts[0]["tvdb"])
+            asked.append((about, sorted({(part["season"], part["episode"]) for part in parts if part.get("episode")})))
             params = {"removeFromClient": "true", "blocklist": "true" if block else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
             item_id = parts[0]["item_id"]
@@ -455,8 +504,8 @@ class ServarrClient(Client):
             if searching:
                 search = self.search_again(item_id, sorted({part["episode_id"] for part in parts if part.get("episode_id")}), sorted({part["season"] for part in parts if part.get("episode_id")}))
         except RequestServerError as exc:
-            return failure(exc)
-        return Result(UPDATED, item_id=item_id, searching=searching, search=search)
+            return replace(failure(exc), asked=asked)
+        return Result(UPDATED, item_id=item_id, searching=searching, search=search, asked=asked)
 
     def grab_now(self, queue_id: int) -> Result:
         try:
@@ -470,7 +519,7 @@ class ServarrClient(Client):
             search = self.search_ids(ids)
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, searching=True, search=search)
+        return Result(UPDATED, searching=True, search=search, looked=True)
 
     def search_titles(self, ids: Sequence[int]) -> Result:
         return self.find_items(ids)

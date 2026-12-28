@@ -24,6 +24,8 @@ from ..reason_labels import friendly_reason
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 
+DOWNLOAD_DOMAIN = "download"
+JOB_DOMAINS = ("capture", "backup", DOWNLOAD_DOMAIN)
 _GROUP_LOCK = threading.RLock()
 _PArgs = ParamSpec("_PArgs")
 _Result = TypeVar("_Result")
@@ -190,7 +192,7 @@ def _is_playlist_batch_event(r: Any) -> bool:
 
 
 def group_hash(r: Any) -> str:
-    if str(_g(r, "domain") or "").strip().lower() in ("audit", "capture", "backup"):
+    if str(_g(r, "domain") or "").strip().lower() in ("audit", *JOB_DOMAINS):
         ident = str(_g(r, "event_hash") or _g(r, "id") or _g(r, "created_at") or "").strip()
         dom = str(_g(r, "domain") or "").strip().lower()
         return hashlib.sha256(f"\x00{dom}\x1f{ident}".encode("utf-8", "replace")).hexdigest()
@@ -247,7 +249,7 @@ def group_hash(r: Any) -> str:
 def _derive_status(events: list[dict[str, Any]], extra_problems: int = 0) -> str:
     types = {e.get("event_type") for e in events}
 
-    if any(str(e.get("domain") or "").strip().lower() in ("capture", "backup") for e in events):
+    if any(str(e.get("domain") or "").strip().lower() in JOB_DOMAINS for e in events):
         last = max(events, key=lambda e: int(e.get("created_at") or 0))
         return "failed" if str(last.get("event_type") or "").endswith("_failed") else "completed"
 
@@ -440,7 +442,7 @@ def _summarize(status: str, events: list[dict[str, Any]], feature: str, dst: str
     last = events[-1] if events else {}
     feat_disp = str(feature or "").title()
 
-    if any(str(e.get("domain") or "").strip().lower() in ("capture", "backup") for e in events):
+    if any(str(e.get("domain") or "").strip().lower() in JOB_DOMAINS for e in events):
         return str(last.get("title") or last.get("event_type") or "Capture").strip()
 
     if any(str(e.get("domain") or "").strip().lower() == "audit" for e in events):

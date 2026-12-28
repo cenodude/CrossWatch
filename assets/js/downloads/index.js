@@ -43,7 +43,7 @@ const fresh = () => ({
   next: null, watchlist: null, answered: new Set(), fresh: new Set(), busy: new Set(), painted: new Map(), tops: new Map(),
   list: { mode: "missing", order: "newest", rows: [], pages: new Map(), errors: new Map(), loading: false, picked: new Set(), picking: null, follow: false, turn: 0, asked: false, run: 0 },
   log: { rows: [], pages: new Map(), errors: new Map(), loading: false, filter: "all", turn: 0, asked: false, run: 0 },
-  pilot: { data: null, previews: new Map(), error: "", timer: 0 },
+  pilot: { data: null, previews: new Map(), error: "", timer: 0, saving: Promise.resolve(), all: false, turn: 0 },
 });
 
 const profile = () => String(window.CW?.OverviewProfile?.id || "").trim();
@@ -124,6 +124,9 @@ function paint(name, html) {
   if (active) [...node.querySelectorAll("[data-key]")].find((row) => row.dataset.key === active)?.focus({ preventScroll: true });
 }
 
+const notesOf = (server, hidden) => (S.states.get(server.id)?.health || []).filter((note) => !!note.hidden === hidden);
+const hiddenNotes = () => visible().map((server) => ({ server, notes: notesOf(server, true) })).filter(({ notes }) => notes.length);
+
 function notices() {
   const rows = [];
   const settings = `<a class="cw-btn" href="#settings/providers">${view.icon("settings")}<span>${esc(P("openConnections"))}</span></a>`;
@@ -131,9 +134,11 @@ function notices() {
     const row = { id: server.id, server, title: nameOf(server) };
     if (S.errors.has(server.id)) rows.push({ ...row, symbol: "cloud_off", text: errorText(S.errors.get(server.id), server.label), action: `${button("again", "refresh", T("profile.media.tryAgain"), {}, { key: `again-${server.id}` })}${settings}` });
     else if (server.setup_needed) rows.push({ ...row, symbol: "settings", text: T("library.downloads.errors.setup", { name: server.label }), action: settings });
-    const notes = S.states.get(server.id)?.health || [];
+    const notes = notesOf(server, false);
     if (notes.length) rows.push({ ...row, id: `health-${server.id}`, notes });
   }
+  const waiting = S.pilot.data?.watchlist.wait || 0;
+  if (waiting) rows.push({ id: "waiting", symbol: "bookmark_add", title: P("waitTitle", { count: waiting }), text: P("rule.watchlist.title"), action: view.button("go-waiting", "arrow_forward", P("waitLook"), {}, { key: "go-waiting" }) });
   const places = disks(visible("storage"), S.states, S.queues);
   const names = view.diskNames(places, S.servers);
   for (const [index, row] of places.entries()) {
@@ -205,11 +210,14 @@ function drawStage() {
   return paint("stage", view.idleStage({ arrival: found.find((group) => !group.watched) || found[0], coming, scenery: S.next?.[0]?.media || S.watchlist?.[0], today: today() }));
 }
 
+const hiddenCount = () => (S.query ? 0 : hiddenNotes().reduce((sum, { notes }) => sum + notes.length, 0));
+
 function drawNeeds() {
   const hit = hits();
   const stuck = problems(visible("queue"), S.queues).filter(({ transfer }) => hit(transfer.media.title, transfer.name));
   const rows = [...stuck.map((row) => view.problemRow(row, { busy })), ...(S.query ? [] : notices().map(view.noticeRow))];
-  paint("needs", view.needs(S.allNeeds ? rows : rows.slice(0, FIRST_NEEDS), stuck.filter((row) => row.transfer.problem.fix).length, rows.length, { busy }));
+  paint("needs", view.needs(S.allNeeds ? rows : rows.slice(0, FIRST_NEEDS), stuck.filter((row) => row.transfer.problem.fix).length, rows.length, { busy, hidden: hiddenCount() }));
+  return rows.length;
 }
 
 function shownNext() {
@@ -220,14 +228,14 @@ function shownNext() {
 function drawOverview() {
   const hit = hits();
   drawStage();
-  drawNeeds();
+  const needed = drawNeeds();
   const found = arrivals(visible("arrivals"), S.arrivals, { watched: S.watched || !!S.query });
   paint("ready", view.ready({ groups: found.groups.filter((group) => hit(group.media.title)), hidden: found.hidden }, { fresh: S.fresh, watched: S.watched }));
   const days = upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf);
   paint("coming", view.comingUp(S.query ? days.map((entry) => ({ ...entry, rows: entry.rows.filter((row) => hit(row.media.title)) })) : days, today()));
   const kinds = new Set(visible().map((server) => server.media_type));
   paint("worth", view.worth(shownNext(), (S.watchlist || []).filter((item) => kinds.has(item.type) && hit(item.title)), { busy, marks: finder.marks }).trim());
-  paint("storage", S.query ? "" : view.storage(disks(visible("storage"), S.states, S.queues), S.servers));
+  paint("storage", S.query ? "" : view.storage(disks(visible("storage"), S.states, S.queues), S.servers) + (needed ? "" : view.hiddenButton(hiddenCount())));
   paint("nothing", S.query && ["stage", "needs", "ready", "coming", "worth"].every((name) => slot(name).hidden) ? view.noMatch(S.query) : "");
 }
 
@@ -261,7 +269,7 @@ function drawActivity() {
   paint("activity", view.activity({ rows: box.filter === "all" ? joinArrivals(rows) : rows, more: hasMore(box, "activity"), loading: box.loading, held: box.run >= IN_A_ROW, errors: listErrors(box), today: today(), place: placeOf, query: S.query }));
 }
 
-const drawPilot = () => paint("autopilot", view.autopilot({ data: S.pilot.data, profiles: S.profiles, previews: S.pilot.previews, busy, now: Date.now(), error: S.pilot.error, place: (id) => nameOf(serverOf(id)) }));
+const drawPilot = () => paint("autopilot", view.autopilot({ data: S.pilot.data, profiles: S.profiles, previews: S.pilot.previews, busy, now: Date.now(), error: S.pilot.error, allWaiting: S.pilot.all, place: (id) => nameOf(serverOf(id)) }));
 
 function draw() {
   if (!root || !S.servers) return;
@@ -503,13 +511,15 @@ function restart() {
 
 async function readPilot() {
   const mine = S;
+  const { turn } = S.pilot;
   const data = await read("autopilot");
-  if (S !== mine) return;
+  if (S !== mine || turn !== S.pilot.turn) return;
   takePilot(data);
 }
 
 function takePilot(data) {
   clearTimeout(S.pilot.timer);
+  S.pilot.turn += 1;
   if (data?.ok) Object.assign(S.pilot, { data, error: "" });
   else if (!S.pilot.data) S.pilot.error = P("failed");
   if (S.pilot.data?.running.length && S.tab === "autopilot" && shown()) S.pilot.timer = setTimeout(() => void readPilot(), PILOT_AFTER);
@@ -730,8 +740,28 @@ function openProblem(node) {
 }
 
 function openNotice(node) {
+  if (node.dataset.notice === "waiting") return goWaiting();
   const row = notices().find((entry) => entry.id === node.dataset.notice);
   if (row) openSheet(view.noticeSheet(row));
+}
+
+async function setNote(node) {
+  const mine = S;
+  const { server, text } = node.dataset;
+  const hidden = !!node.dataset.hidden;
+  node.disabled = true;
+  const data = await send("notes", { server, text, hidden });
+  if (S !== mine) return;
+  node.disabled = false;
+  if (!data.ok) return void toast(P("failed"), false);
+  for (const note of S.states.get(server)?.health || []) if (note.text === text) note.hidden = hidden;
+  draw();
+  const dialog = node.closest("dialog");
+  const section = node.closest(".dlc-said");
+  node.closest(".dlc-note-row").remove();
+  if (!section.querySelector(".dlc-note-row")) section.remove();
+  if (!dialog?.querySelector(".dlc-note-row")) return void dialog?.close();
+  dialog.querySelector("h2").focus({ preventScroll: true });
 }
 
 function hold(event) {
@@ -774,7 +804,8 @@ async function preview(rule) {
   const data = await send("autopilot/preview", { rule });
   if (S !== mine || previews.get(rule) !== mark) return undefined;
   previews.set(rule, data.ok ? data : { error: P("failed") });
-  return draw();
+  draw();
+  return rule === "watchlist" && data.ok ? readPilot() : undefined;
 }
 
 async function runRule(rule) {
@@ -809,12 +840,54 @@ async function saveRule(node) {
   else draw();
 }
 
+function pickList(node) {
+  const { account, kind } = node.dataset;
+  const mine = S;
+  const key = `list|${account}|${kind}`;
+  if (busy(key)) return;
+  S.busy.add(key);
+  draw();
+  S.pilot.saving = S.pilot.saving.then(async () => {
+    if (S !== mine) return;
+    const chosen = S.pilot.data.settings.watchlist.accounts;
+    const kinds = chosen[account] || [];
+    const data = await send("autopilot", { watchlist: { accounts: { ...chosen, [account]: kinds.includes(kind) ? kinds.filter((value) => value !== kind) : [...kinds, kind] } } });
+    if (S !== mine) return;
+    S.busy.delete(key);
+    S.pilot.previews.delete("watchlist");
+    if (!data.ok) toast(P("notSaved"), false);
+    takePilot(data.ok ? data : null);
+  });
+}
+
+async function answerWaiting(node) {
+  const { op, account = "", item = "" } = node.dataset;
+  const mine = S;
+  const key = item ? `wait|${account}|${item}` : "wait-all";
+  const { wait: count, per_day: max } = S.pilot.data.watchlist;
+  if (busy(key) || (!item && !(await sure(P(op === "skip" ? "waitNone" : "waitAll"), P(op === "skip" ? "waitNoneAsk" : "waitAllAsk", { count, max })))) || S !== mine) return;
+  S.busy.add(key);
+  draw();
+  const data = await send("autopilot/waiting", { op, account, item });
+  if (S !== mine) return;
+  S.busy.delete(key);
+  S.pilot.previews.delete("watchlist");
+  toast(data.ok ? P(op === "skip" ? "waitSkipped" : "waitSent", { count: data.done }) : P("failed"), !!data.ok);
+  takePilot(data);
+}
+
+function goWaiting() {
+  setTab("autopilot");
+  requestAnimationFrame(() => { const head = root?.querySelector("#dlc-wait"); head?.scrollIntoView({ block: "center" }); head?.focus({ preventScroll: true }); });
+}
+
 function click(event) {
   const node = event.target.closest?.("[data-act]");
   if (!node || !root.contains(node) || !S || node.disabled) return undefined;
   const { act: what } = node.dataset;
   const dialog = node.closest("dialog");
   if (what === "sheet-close") return void closeSheet(node);
+  if (what === "note") return void setNote(node);
   if (dialog) return void closeSheet(node).then(() => S && run(what, node));
   return run(what, node);
 }
@@ -833,6 +906,7 @@ function run(what, node) {
   if (what === "go-needs") return goNeeds();
   if (what === "problem") return openProblem(node);
   if (what === "notice") return openNotice(node);
+  if (what === "hidden-notes") return openSheet(view.hiddenSheet(hiddenNotes()));
   if (what === "open-group") {
     const { group } = node.dataset;
     const row = missingGroups().find((one) => one.key === group);
@@ -873,6 +947,11 @@ function run(what, node) {
   if (what === "event") { S.log.filter = node.dataset.value; return fill(); }
   if (what === "preview") return void preview(node.dataset.rule);
   if (what === "run") return void runRule(node.dataset.rule);
+  if (what === "list-kind") return pickList(node);
+  if (what === "wait-one" || what === "wait-all") return void answerWaiting(node);
+  if (what === "wait-more") { S.pilot.all = true; return draw(); }
+  if (what === "go-waiting") return goWaiting();
+  if (what === "events") return void window.openEvents?.({ domain: "download", visibility: "all" });
   return undefined;
 }
 

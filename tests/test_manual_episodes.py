@@ -584,7 +584,7 @@ def test_trending_needs_a_tmdb_key_and_returns_search_shaped_rows(monkeypatch) -
     assert json.loads(bytes(metaAPI.api_metadata_trending(typ="movie", limit=12).body)) == {"ok": False, "error": "TMDb key missing"}
     seen: list[str] = []
 
-    def fetch(url, params, timeout=20.0):
+    def fetch(url, params, timeout=20.0, max_retries=None):
         seen.append(url)
         return {"results": [{"id": 5, "name": "Ember Road", "first_air_date": "2026-03-01", "overview": "x", "poster_path": "/p.jpg", "vote_average": 7.4}, {"id": 6, "adult": True, "name": "Hidden"}, {"name": "No id"}]}
 

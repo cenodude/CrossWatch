@@ -149,7 +149,6 @@ def test_a_title_goes_with_only_what_was_chosen(page: Page, value: Any) -> None:
     assert out["ok"] and out["done"] == 2 and sorted(page.arr.movies) == [2, 3]
     assert [params for method, _path, params, _body in page.arr.calls if method == "DELETE"] == [{"deleteFiles": chosen, "addImportExclusion": chosen}] * 2
     assert page.row(FILMS, 1) is None and page.row(FILMS, 2) is not None
-    assert {"movie:11", "movie:14"} <= set(request_autopilot.seen(config_module.CONFIG, "watchlist", autopilot.NOWHERE))
 
 
 def test_another_title_behind_the_same_number_is_never_deleted(page: Page) -> None:

@@ -46,6 +46,8 @@ class Radarr(ServarrClient):
     edit_ids = "movieIds"
     item_path = "/movie"
     block_field = "addImportExclusion"
+    exclusion_path = "/exclusions"
+    exclusion_id = "tmdbId"
     include = {"includeMovie": "true"}
     unknown_items = "includeUnknownMovieItems"
     missing_sort = "movieMetadata.digitalRelease"
@@ -217,7 +219,7 @@ class Radarr(ServarrClient):
             if exc.code in UNCERTAIN_CODES:
                 return self._recheck(title, exc, ADDED, searching=search)
             return failure(rejected_placement(exc))
-        return Result(ADDED, item_id=as_int(created.get("id")) if isinstance(created, dict) else 0, searching=search)
+        return Result(ADDED, item_id=as_int(created.get("id")) if isinstance(created, dict) else 0, searching=search, search=self.on_add(created) if search else None)
 
     def monitor(self, title: Title, choices: Choices) -> Result:
         try:
@@ -235,7 +237,7 @@ class Radarr(ServarrClient):
         if not changed and not search:
             reason = "available" if movie.get("hasFile") else "" if movie.get("isAvailable") else "not_released"
             return Result(ALREADY_THERE, reason=reason, item_id=item_id)
-        return Result(UPDATED, reason="" if search or movie.get("isAvailable") else "not_released", item_id=item_id, searching=search, search=running)
+        return Result(UPDATED, reason="" if search or movie.get("isAvailable") else "not_released", item_id=item_id, searching=search, search=running, looked=not changed)
 
     @staticmethod
     def _existing(movie: dict[str, Any]) -> Result:

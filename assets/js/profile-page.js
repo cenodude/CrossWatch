@@ -735,6 +735,7 @@
     if (kind === "playlist") return T("profile.activity.kind.playlist");
     if (kind === "capture") return T("profile.activity.kind.capture");
     if (kind === "backup") return T("profile.activity.kind.backup");
+    if (kind === "download") return T("profile.activity.kind.download");
     return T("profile.activity.kind.sync");
   };
   const activityTone = (row) => {
@@ -11556,6 +11557,11 @@
       if (done.length) downloads.sent.set(entry.key, done.some((result) => result.searching) ? "searching" : "requested");
       else downloads.sent.delete(entry.key);
       paintDownloads();
+      if (done.some((result) => result.searching)) void items.followSearch(done, { title: `${entry.title} S${entry.season}.E${entry.episode}`, type: "show", tmdb: entry.tmdb }).then((found) => {
+        if (!found) return;
+        downloads.sent.delete(entry.key);
+        void loadDownloads(true, 0);
+      });
       const failed = results.filter((result) => !result.ok);
       if (failed.length) toast(failed.map((result) => items.downloadError(result.reason, label(result))).join(" "), true);
       if (failed.length || done.some((result) => result.reason === "available")) void loadDownloads(true, 0);

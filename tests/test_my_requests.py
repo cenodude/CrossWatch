@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from cw_platform import config_base as config
 from cw_platform.local_db import request_asks as store
-from services.request_servers import asks, autopilot, library, service
+from services.request_servers import asks, library, service
 from services.request_servers.base import ADDED, ALREADY_THERE, FAILED, UPDATED, Result, Title
 from services.request_servers.radarr import Radarr
 from services.request_servers.sonarr import Sonarr
@@ -355,15 +355,6 @@ def test_ask_again_adds_a_removed_title_and_searches_the_rest(site: Site) -> Non
     assert server.sent("POST")[-1]["json"] == {"name": "MoviesSearch", "movieIds": [7]}
 
 
-def test_the_watchlist_rule_asks_for_its_profile(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
-    server = service.get_server(site.cfg, "radarr")
-    assert server is not None
-    monkeypatch.setattr(service, "request_title", lambda *_args: Result(ADDED, item_id=7))
-    for profile in (ALICE, ""):
-        autopilot._request(site.cfg, server, Title("movie", "Dune", tmdb=438631), profile)
-    assert {(row["owner"], row["via"]) for row in store.read(config.CONFIG, limit=9)} == {(f"p:{ALICE}", "autopilot"), ("admin", "autopilot")}
-
-
 def test_downloads_page_names_who_asked(site: Site) -> None:
     _ask(site, KID, 438631)
     _ask(site, OWNER, 438631)
@@ -394,3 +385,25 @@ def test_an_unusable_database_never_stops_a_request(site: Site, monkeypatch: pyt
     site.server.on("POST", "/api/v3/movie", (201, {"id": 7}))
     assert site.post("add", DUNE)["ok"]
     assert site.http.get("/api/requests/mine").status_code == 503
+
+
+def test_popular_titles_come_with_what_is_already_there(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import myRequestsAPI
+
+    asked: list[str] = []
+
+    def trending(_cfg: Any, kind: str, limit: int, *, max_retries: int | None = None) -> list[dict[str, Any]] | None:
+        asked.append(kind)
+        return [{"type": kind, "tmdb": number, "title": f"{kind} {number}"} for number in (1, 2)][:limit] if kind == "movie" else None
+
+    def attach(_cfg: Any, _user: Any, items: list[dict[str, Any]]) -> None:
+        items[0]["download"] = "available"
+
+    monkeypatch.setattr(myRequestsAPI, "trending_titles", trending)
+    monkeypatch.setattr(library, "attach", attach)
+    body = site.get("/popular")
+    assert [(row["tmdb"], row["rank"], row.get("download", "")) for row in body["titles"]] == [(1, 1, "available"), (2, 2, "")]
+    assert sorted(asked) == ["movie", "show"]
+    site.user, asked[:] = LOST, []
+    assert site.get("/popular") == {"ok": False, "error": "no_profile"}
+    assert asked == []

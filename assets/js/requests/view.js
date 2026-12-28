@@ -2,11 +2,11 @@
 /* CrossWatch - My requests page markup */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { T, agoText, art, backdrop, button, chips, code, cover, data, dayName, dayOf, emptyState, esc, figures, filterButton, heading, icon, markText, noMatch, openData, partsText, searchText, serverName, timeText, titleButton, toolbar, typeChips, worth } from "../downloads/view.js";
-import { partOf, progressOf } from "./model.js";
+import { T, agoText, art, backdrop, button, chips, code, cover, data, dayName, dayOf, emptyState, esc, filterButton, heading, icon, logo, markText, noMatch, openData, partsText, searchText, serverName, timeText, titleButton, toolbar, typeChips, wishCard, worth } from "../downloads/view.js";
+import { partOf, progressOf, titleKey } from "./model.js";
 
 export const R = (key, vars) => T(`library.requests.${key}`, vars);
-export { T, button, dayOf, emptyState, esc, figures, filterButton, icon, noMatch, searchText, serverName, toolbar, typeChips };
+export { T, backdrop, button, dayOf, emptyState, esc, filterButton, icon, noMatch, searchText, serverName, toolbar, typeChips };
 
 const FILM = 24;
 const SHELF = 60;
@@ -103,6 +103,35 @@ export function welcome(scenery, write) {
     <div class="dlc-stage-foot">${write ? `<div class="req-act">${button("ask", "search", R("ask"), {}, { primary: true, key: "welcome-ask" })}</div>` : ""}</div></article>`;
 }
 
+const score = (value) => new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
+const light = () => document.documentElement.dataset.cwTheme === "flat-light";
+export const ahead = (media) => [backdrop(media), ...(light() ? [] : [logo(media)])].forEach((src) => { new Image().src = src; });
+const scene = (media, last) => `<img class="is-colour" src="${esc(backdrop(media))}" alt="" decoding="async" onload="this.dataset.on=1" onerror="${last ? "this.parentNode.replaceChildren()" : "this.remove()"}">`;
+
+export function spotlight(items, item, V, { before = null, still = false } = {}) {
+  const facts = [item.year ? esc(item.year) : "", item.score ? `${icon("star")}${esc(score(item.score))}` : ""].filter(Boolean);
+  const many = items.length > 1;
+  return `<article class="dlc-stage req-stage req-spot is-idle${still ? " is-still" : ""}"${many ? " data-no-swipe" : ""}><div class="dlc-stage-art" aria-hidden="true">${before ? scene(before, false) : ""}${scene(item, true)}</div>
+    <div class="dlc-stage-body">
+      <p class="dlc-state">${icon(item.rank ? "trending_up" : "bookmark")}<span>${esc(item.rank ? R(item.type === "movie" ? "topMovie" : "topShow", { rank: item.rank }) : R("watchlist"))}</span></p>
+      <h2><button type="button" class="dlc-title" data-act="open"${data({ ...openData(item), key: "stage-title" })}>${light() ? "" : `<img class="req-logo" src="${esc(logo(item))}" alt="" decoding="async" onload="this.dataset.on=1" onerror="this.remove()">`}<span>${esc(item.title)}</span></button></h2>
+      ${facts.length ? `<p class="req-facts">${facts.map((text) => `<span>${text}</span>`).join("")}</p>` : ""}
+      ${item.overview ? `<p class="req-about">${esc(item.overview)}</p>` : ""}
+      <div class="req-act">${V.write ? button("request", "download", R("askThis"), openData(item), { primary: true, key: "spot-ask" }) : ""}${button("open", "info", T("dashboard.details.view"), openData(item), { quiet: true, key: "spot-open" })}</div>
+    </div>
+    ${many ? `<ol class="req-picks dlc-scroll" data-no-swipe aria-label="${esc(R(item.rank ? "popular" : "watchlist"))}">${items.map((one) => `<li><button type="button" data-act="spot" data-spot="${esc(titleKey(one))}" data-key="spot-${esc(titleKey(one))}" aria-pressed="${one === item}" aria-label="${esc(one.title)}" title="${esc(one.title)}">${cover(one, "w185")}<i></i></button></li>`).join("")}</ol>` : ""}</article>`;
+}
+
+const noteOf = (item) => item.asked && !["available", "partly_available"].includes(item.download)
+  ? `<span class="cw-dl-label">${icon("check")}<span>${esc(R("step.asked"))}</span></span>` : window.CW?.ItemActions?.downloadLabel?.(item) || "";
+
+export function popular(titles, V) {
+  return ["movie", "show"].map((type) => {
+    const rows = titles.filter((item) => item.type === type);
+    return rows.length ? `<section>${heading(R(type === "movie" ? "popularMovies" : "popularShows"))}<ol class="dlc-shelf dlc-scroll req-top" data-scroll="popular-${type}">${rows.map((item) => wishCard(item, { write: V.write, name: "top", rank: item.rank, ask: item.free, note: noteOf(item) })).join("")}</ol></section>` : "";
+  }).join("");
+}
+
 export function film(groups, active) {
   if (groups.length < 2) return "";
   return `<ol class="dlc-film dlc-scroll" data-scroll="film" aria-label="${esc(R("coming"))}">${groups.slice(0, FILM).map((group) => `<li><button type="button" class="dlc-frame is-${esc(group.live.state)}" data-hold data-act="lead" data-group="${esc(group.key)}" data-key="film-${esc(group.key)}" aria-pressed="${group.key === active}">
@@ -161,7 +190,7 @@ export const ideas = (shows, wanted, V) => worth(shows, wanted, { busy: V.busy, 
 export const scope = (everyone) => chips("scope", ["mine", "everyone"].map((value) => ({ value, text: R(value) })), everyone ? "everyone" : "mine", R("show"));
 
 export function summary(found, any) {
-  if (!any) return R("sumEmpty");
+  if (!any) return "";
   const parts = [];
   if (found.coming.length) parts.push(R("sumComing", { count: found.coming.length }));
   if (found.ready.length) parts.push(R("sumReady", { count: found.ready.length }));

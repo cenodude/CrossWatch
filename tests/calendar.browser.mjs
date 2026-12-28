@@ -322,6 +322,17 @@ for (const [theme, width] of [["original", 1600], ["flat-dark", 1000], ["flat-li
   assert.equal(requests.calls.length, 3);
 });
 
+test("Calendar tells what a search did", async t => {
+  const requests = sonarr();
+  Object.assign(requests.reply.results[0], {search:{commands:[4], items:[2], since:"2026-12-16T12:00:00Z"}});
+  const {page} = await fixture(t, "flat-dark", 1100, requests);
+  await page.route("**/api/requests/mine/search?*", route => route.fulfill({json:{ok:true, done:true, broken:false, found:[]}}));
+  assert.equal(await page.evaluate(() => typeof window.cxToast), "undefined");
+  await download(page, "13:28:3").getByRole("button", {name:"Search"}).click();
+  await page.locator(".cw-ia-toast").filter({hasText:/Nothing found for .*S28\.E3/}).waitFor();
+  await download(page, "13:28:3").getByRole("button", {name:"Search"}).waitFor();
+});
+
 test("Calendar month tiles carry the download icon", async t => {
   const requests = sonarr();
   requests.rows.push({tmdb:19, season:4, episode:2, date:"2026-12-16", state:"missing", on:[{server:"SONARR:default", id:6}]});

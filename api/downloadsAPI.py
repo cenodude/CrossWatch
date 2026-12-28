@@ -17,10 +17,10 @@ from _logging import log
 from cw_platform import config_base
 from cw_platform.access_policy import signed_in_user
 from cw_platform.config_base import load_config
-from cw_platform.local_db import request_library
+from cw_platform.local_db import request_library, request_notes
 from cw_platform.modules_registry import REQUEST_SERVERS
 from cw_platform.provider_instances import list_user_profiles, normalize_instance_id, normalize_overview_scope
-from services.request_servers import asks, autopilot, catalog, library, marks, removal, service
+from services.request_servers import asks, autopilot, catalog, events, library, marks, removal, service, watchlist
 from services.request_servers.base import FAILED, RequestServerError, Result, as_int, as_rows
 from services.request_servers.personal import Viewer
 
@@ -36,6 +36,7 @@ MAX_SHELF = 500
 NEXT_SHOWS = 12
 NEXT_EPISODES = 5
 LOG_ROWS = 60
+NOTE = 400
 ORDERS = ("newest", "oldest", "title", "waiting")
 
 
@@ -110,10 +111,35 @@ def api_downloads_queue(server: str = Query(..., max_length=80), request: Reques
 
 @router.get("/state")
 def api_downloads_state(server: str = Query(..., max_length=80), request: Request = cast(Request, None)) -> JSONResponse:
-    def run(_cfg: dict[str, Any], client: Any) -> dict[str, Any]:
-        return {"health": client.health(), "storage": client.storage() if "storage" in client.features else []}
+    def run(cfg: dict[str, Any], client: Any) -> dict[str, Any]:
+        return {"health": _notes(cast(service.Server, _server(cfg, server)), client.health()), "storage": client.storage() if "storage" in client.features else []}
 
     return _read(request, server, "health", run)
+
+
+def _notes(server: service.Server, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    try:
+        hidden = request_notes.hidden(config_base.CONFIG, (server.kind, server.instance), {row["text"] for row in rows})
+    except (sqlite3.Error, RuntimeError):
+        hidden = set()
+    return [{**row, "hidden": row["text"] in hidden} for row in rows]
+
+
+@router.post("/notes")
+def api_downloads_notes(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    server, text = _server(load_config() or {}, payload.get("server")), str(payload.get("text") or "")
+    if server is None:
+        return _failed("not_configured", 404)
+    if not text or len(text) > NOTE:
+        return _failed("item_required")
+    change = request_notes.hide if payload.get("hidden") is True else request_notes.show
+    try:
+        change(config_base.CONFIG, (server.kind, server.instance), text)
+    except (sqlite3.Error, RuntimeError):
+        return _failed("not_saved", 200)
+    return _reply({"ok": True})
 
 
 @router.get("/arrivals")
@@ -155,7 +181,7 @@ def api_downloads_search(
     server: str = Query(..., max_length=80), commands: str = Query(..., max_length=1200), items: str = Query(..., max_length=2400),
     since: str = Query("", max_length=40), whole: bool = Query(False), request: Request = cast(Request, None),
 ) -> JSONResponse:
-    return _read(request, server, "missing", lambda _cfg, client: service.search_result(client, commands, items, since, whole=whole))
+    return _read(request, server, "missing", lambda cfg, _client: events.followed(cast(service.Server, _server(cfg, server)), commands, items, since, whole=whole))
 
 
 @router.get("/activity")
@@ -221,6 +247,8 @@ def api_downloads_act(payload: dict[str, Any] = Body(...), request: Request = ca
         client, out = server.client(), []
         for batch in batches:
             result = _action(client, op, batch)
+            if op in ("episodes", "search", "retry"):
+                events.asked_parts(cfg, signed_in_user(request), server, result, op=events.REPLACE if op == "retry" else events.REQUEST)
             ok = result.outcome != FAILED
             log(f"Downloads page: {op} {len(batch)}{f', {result.reason}' if result.reason else ''} ({server.instance})", level="INFO" if ok else "WARN", module=server.kind.upper())
             out.append({"server": name, "ids": batch, "ok": ok, "reason": result.reason, "message": result.message, "searching": result.searching, "search": result.search.as_dict() if result.search else None})
@@ -271,9 +299,9 @@ def api_downloads_library_ids(request: Request, profile: str = Query("", max_len
         return _failed("not_saved", 200)
 
 
-def _removed(server: service.Server, op: str, value: Any, ids: list[int]) -> dict[str, Any]:
+def _removed(server: service.Server, op: str, value: Any, ids: list[int], person: str) -> dict[str, Any]:
     chosen = value if isinstance(value, dict) else {}
-    out = removal.titles(server, op, ids, files=chosen.get("files") is True, block=chosen.get("block") is True)
+    out = removal.titles(server, op, ids, files=chosen.get("files") is True, block=chosen.get("block") is True, person=person)
     reason = out.error.reason if out.error else ""
     log(f"Downloads library: {op}{' with files' if op == 'remove' and chosen.get('files') is True else ''} {len(out.done)} of {len(ids)}{f', {reason}' if reason else ''} ({server.instance})", level="WARN" if reason else "INFO", module=server.kind.upper())
     return {"ok": not reason, "error": reason, "message": out.error.message if out.error else "", "undo": [], "search": None, "done": len(out.done), "skipped": out.skipped, "size": out.size, "stopped": out.stopped}
@@ -307,8 +335,10 @@ def api_downloads_library_act(payload: dict[str, Any] = Body(...), request: Requ
     if server is None:
         return _failed("not_configured", 404)
     if op in removal.OPS:
-        return _reply(_removed(server, op, value, ids))
+        return _reply(_removed(server, op, value, ids, events.person(cfg, signed_in_user(request))))
     result, undo = catalog.change(server, op, value, ids)
+    if op == "search":
+        events.asked_parts(cfg, signed_in_user(request), server, result)
     ok = result.outcome != FAILED
     log(f"Downloads library: {op} {len(ids)}{f', {result.reason}' if result.reason else ''} ({server.instance})", level="INFO" if ok else "WARN", module=server.kind.upper())
     return _reply({"ok": ok, "error": result.reason, "message": result.message, "undo": undo, "search": result.search.as_dict() if result.search else None})
@@ -332,7 +362,11 @@ def api_downloads_library_filters(payload: dict[str, Any] = Body(...), request: 
 
 
 def _rules(cfg: Mapping[str, Any]) -> dict[str, Any]:
-    return {"ok": True, "settings": autopilot.settings(cfg), "limits": autopilot.LIMITS, "running": autopilot.running(), "log": autopilot.journal(LOG_ROWS, service.list_servers(cfg))}
+    chosen = autopilot.settings(cfg)
+    return {
+        "ok": True, "settings": chosen, "limits": autopilot.LIMITS, "running": autopilot.running(), "log": autopilot.journal(LOG_ROWS, service.list_servers(cfg)),
+        "watchlist": {**watchlist.overview(cfg, chosen["watchlist"]), "waiting": watchlist.waiting(cfg, chosen["watchlist"]), "per_day": autopilot.PER_DAY["watchlist"]},
+    }
 
 
 @router.get("/autopilot")
@@ -374,6 +408,25 @@ def api_downloads_autopilot_run(payload: dict[str, Any] = Body(...), request: Re
     if not autopilot.start(cfg, rule, at_once=True):
         return _failed("busy", 409)
     return _reply({"ok": True})
+
+
+@router.post("/autopilot/waiting")
+def api_downloads_autopilot_waiting(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    op, cfg = str(payload.get("op") or ""), load_config() or {}
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    if op not in ("download", "skip"):
+        return _failed("wrong_action")
+    chosen = autopilot.settings(cfg)["watchlist"]
+    media = watchlist.answer(cfg, chosen, op == "download", str(payload.get("account") or ""), str(payload.get("item") or ""))
+    done = media["count"] if media else 0
+    if media:
+        events.record(events.APPROVE if op == "download" else events.SKIP, "watchlist", media, people=[events.person(cfg, signed_in_user(request))])
+    log(f"Autopilot (watchlist): {done} waiting {'approved' if op == 'download' else 'skipped'}", level="INFO", module="DOWNLOADS")
+    if done and op == "download":
+        autopilot.wake("watchlist")
+        autopilot.start(cfg, "watchlist")
+    return _reply({**_rules(cfg), "done": done})
 
 
 __all__ = ["router"]

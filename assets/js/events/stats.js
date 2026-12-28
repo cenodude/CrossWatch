@@ -17,10 +17,13 @@ const SERIES = [
   { key: "ratings", label: T("events.feature.ratings"), color: "var(--ev-warn)" },
   { key: "capture", label: T("events.tabs.captures"), color: "rgb(var(--cw-feature-history-rgb))" },
   { key: "backup", label: T("events.tabs.backups"), color: "rgb(var(--cw-feature-collection-rgb))" },
+  { key: "download", label: T("events.tabs.downloads"), color: "color-mix(in srgb,rgb(var(--cw-feature-playlists-rgb)) 55%,var(--ev-muted))" },
   { key: "audit", label: T("events.tabs.audits"), color: "var(--ev-muted)" },
 ];
 const OUTCOME_COLOR = { completed: "var(--ev-ok)", warning: "var(--ev-warn)", failed: "var(--ev-err)", active: "var(--ev-accent)", skipped: "var(--ev-muted)", stopped: "rgb(var(--cw-feature-history-rgb))", informational: "var(--ev-info)" };
 const TYPE_COLOR = Object.fromEntries(SERIES.map(s => [s.key, s.color]));
+
+const HOW = new Set(["watchlist", "next", "missing", "stuck", "manual"]);
 
 const nf = new Intl.NumberFormat(I18N()?.locale);
 const OUTCOME_LABEL = { completed: T("events.status.completed"), warning: T("events.quick.attention"), failed: T("events.outcome.failed"), active: T("events.outcome.inProgress"), skipped: T("events.outcome.skipped"), stopped: T("events.stats.stoppedBefore"), informational: T("events.outcome.informational") };
@@ -59,11 +62,11 @@ const niceScale = (v, ticks = 4) => {
   return { max: Math.max(step, Math.ceil(v / step) * step), step };
 };
 
-function stackedTrend(rows, bucket) {
+function stackedTrend(rows, bucket, series) {
   const W = 1000, H = 170, padL = 40, padR = 44, padT = 8, padB = 20;
   if (!rows.length) return `<div class="stat-empty">${TH("events.stats.noActivity")}</div>`;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const totals = rows.map(r => SERIES.reduce((total, s) => total + Number(r[s.key] || 0), 0));
+  const totals = rows.map(r => series.reduce((total, s) => total + Number(r[s.key] || 0), 0));
   const sc = niceScale(Math.max(1, ...totals));
   const maxV = sc.max;
   const n = rows.length;
@@ -82,7 +85,7 @@ function stackedTrend(rows, bucket) {
 
   const bars = rows.map((r, i) => {
     let acc = 0;
-    const segs = SERIES.map((s) => {
+    const segs = series.map((s) => {
       const v = r[s.key] || 0;
       if (v <= 0) return "";
       const y0 = yv(acc), y1 = yv(acc + v);
@@ -170,12 +173,15 @@ export default function createStatsView(host, { fetchJson }) {
     last = d;
     const k = d.kpis || {};
     const bucket = (d.range || {}).bucket || 86400;
+    const downloads = d.downloads?.shown ? d.downloads : null;
+    const series = SERIES.filter((s) => s.key !== "download" || downloads);
     const kpis = [
       kpiTile("sync", T("events.stats.syncRuns"), fmtNum(k.sync_runs?.value), k.sync_runs?.delta),
       kpiTile("play_circle", T("events.kind.watching"), fmtNum(k.scrobbles?.value), k.scrobbles?.delta),
       kpiTile("star", T("events.feature.ratings"), fmtNum(k.ratings?.value), k.ratings?.delta),
       kpiTile("photo_camera", T("events.tabs.captures"), fmtNum(k.captures?.value), k.captures?.delta),
       kpiTile("backup", T("events.tabs.backups"), fmtNum(k.backups?.value), k.backups?.delta),
+      ...(downloads ? [kpiTile("download", T("events.tabs.downloads"), fmtNum(k.downloads?.value), k.downloads?.delta)] : []),
       kpiTile("shield", T("events.tabs.audits"), fmtNum(k.audits?.value), k.audits?.delta),
       kpiTile("timer", T("events.stats.avgDuration"), fmtDur(k.avg_duration?.value), k.avg_duration?.delta == null ? null : -k.avg_duration.delta),
       kpiTile("error", T("events.titles.failures"), fmtNum(k.failures?.value), k.failures?.delta == null ? null : -k.failures.delta, "warn"),
@@ -185,7 +191,7 @@ export default function createStatsView(host, { fetchJson }) {
       kpiTile("list_alt", T("events.stats.allActivities"), fmtNum(k.activities?.value), k.activities?.delta),
     ].join("");
 
-    const legend = SERIES.map((s) => `<div class="stat-lg-item"><span class="stat-lg-dot" style="background:${s.color}"></span><span class="stat-lg-lb">${esc(s.label)}</span></div>`).join("") +
+    const legend = series.map((s) => `<div class="stat-lg-item"><span class="stat-lg-dot" style="background:${s.color}"></span><span class="stat-lg-lb">${esc(s.label)}</span></div>`).join("") +
       `<div class="stat-lg-item"><span class="stat-lg-line"></span><span class="stat-lg-lb">${TH("events.stats.successRate")}</span></div>`;
 
     const routes = (d.routes || []).map((r) => {
@@ -209,13 +215,22 @@ export default function createStatsView(host, { fetchJson }) {
     const waPts = (d.trend || []).map((r) => ({ t: r.t, v: r.watcher }));
     const durPts = (d.duration_series || []).map((r) => ({ t: r.t, v: r.avg }));
 
+    const sent = (downloads?.sources || []).reduce((total, row) => total + row.count, 0);
+    const sources = (downloads?.sources || []).map((row) => {
+      const share = (row.count / sent) * 100;
+      return `<tr><td><span class="stat-source">${row.provider ? routeTilesHTML({ provider: row.provider, instance: row.instance }, []) : ""}<span>${esc(row.label || (HOW.has(row.how) ? T(`events.download.how.${row.how}`) : row.how))}</span></span></td><td class="stat-rt-num">${fmtNum(row.count)}</td><td class="stat-rt-bar"><span class="stat-bar"><span class="stat-bar-fill" style="width:${Math.max(2, share).toFixed(0)}%"></span></span><span class="stat-rt-pct">${share.toFixed(0)}%</span></td></tr>`;
+    }).join("") || `<tr><td colspan="3" class="stat-empty-cell">${TH("events.stats.noDownloads")}</td></tr>`;
+    const downloadCard = downloads ? `<section class="stat-card stat-card-wide"><div class="stat-card-head"><h4>${TH("events.stats.downloadSources")}</h4></div>
+          <table class="stat-table"><thead><tr><th>${TH("events.k.source")}</th><th>${TH("events.stats.count")}</th><th>${TH("events.stats.share")}</th></tr></thead><tbody>${sources}</tbody>${downloads.deleted ? `<tfoot><tr><td>${TH("events.badge.downloadDeleted")}</td><td class="stat-rt-num">${fmtNum(downloads.deleted)}</td><td></td></tr></tfoot>` : ""}</table>
+        </section>` : "";
+
     host.innerHTML = `
       <div class="stat-wrap">
         <div class="stat-kpis">${kpis}</div>
 
         <section class="stat-card stat-card-wide">
           <div class="stat-card-head"><div><h4>${TH("events.stats.trends")}</h4><p>${TH("events.stats.trendsHint")}</p><p>${TH("events.stats.rateHint")}</p></div><div class="stat-legend stat-legend-row">${legend}</div></div>
-          ${stackedTrend(d.trend || [], bucket)}
+          ${stackedTrend(d.trend || [], bucket, series)}
         </section>
 
         <div class="stat-grid3">
@@ -225,6 +240,8 @@ export default function createStatsView(host, { fetchJson }) {
             <table class="stat-table"><thead><tr><th>${TH("events.k.route")}</th><th>${TH("events.stats.volume")}</th><th>${TH("events.stats.success")}</th></tr></thead><tbody>${routes}</tbody></table>
           </section>
         </div>
+
+        ${downloadCard}
 
         <div class="stat-grid2">
           <section class="stat-card"><div class="stat-card-head"><h4>${TH("events.stats.webhook")}</h4></div>${area(whPts, "var(--ev-warn)", bucket, "")}</section>

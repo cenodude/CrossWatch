@@ -7,7 +7,7 @@ import { firstType, isoDay, matcher } from "../downloads/model.js";
 import { wireRows } from "../downloads/rows.js";
 import { wireStageSwipe } from "../downloads/swipe.js";
 import { put } from "../downloads/view.js";
-import { arrange, hero, keepSeen, notAsked, partOf, titleKey } from "./model.js";
+import { arrange, haveOf, hero, keepSeen, notAsked, partOf, spotlight, titleKey } from "./model.js";
 import * as view from "./view.js";
 
 const { R, T, button, esc } = view;
@@ -18,6 +18,7 @@ const ROUNDS = 4;
 const SHINE = 6000;
 const TYPING = 160;
 const MOVING = ["downloading", "importing"];
+const OPEN = ["", "not_monitored"];
 
 let root = null;
 let toast = () => {};
@@ -101,29 +102,65 @@ function draw() {
   const hit = matcher(S.query);
   const fits = (media) => (!S.type || media.type === S.type) && hit(media.title);
   paint("summary", esc(view.summary(groups, any)));
-  paint("figures", view.figures([
-    { symbol: "downloading", text: groups.coming.length ? String(groups.coming.length) : "", label: R("sumComing", { count: groups.coming.length }) },
-    { symbol: "play_circle", text: groups.ready.length ? String(groups.ready.length) : "", label: R("sumReady", { count: groups.ready.length }) },
-  ]));
-  root.querySelector("[data-tools]").hidden = !S.rows.size && !S.query && !S.everyone;
+  root.querySelector("[data-tools]").hidden = !S.rows.size && !S.query && !S.type && !S.everyone;
   paint("types", view.typeChips(S.servers, S.type));
   paint("views", S.admin && S.people.some((person) => person.id !== "admin") ? view.scope(S.everyone) : "");
   paint("filter", S.everyone && S.people.length > 1 ? view.filterButton(Number(!!S.person)) : "");
   paint("notice", S.errors.size ? [...S.errors.keys()].map((id) => `<p>${view.icon("cloud_off")}<span>${esc(R("down", { name: nameOf(id) }))}</span>${button("reload", "refresh", T("profile.media.tryAgain"), {}, { quiet: true, key: `retry-${id}` })}</p>`).join("") : "");
   const top = hero(groups, S.lead, V.today, view.dayOf);
+  const asked = haveOf([...S.rows.values()].filter((row) => row.mine));
   const wanted = S.everyone ? [] : notAsked(S.watchlist, [...S.rows.values()], new Set(S.servers.map((server) => server.media_type))).filter(fits);
   const nexts = S.everyone ? [] : S.nexts.filter((show) => fits(show.media));
+  const popular = S.everyone ? [] : (S.popular || []).filter(fits).map((item) => ({ ...item, asked: asked.has(titleKey(item)), download: asked.get(titleKey(item)) || item.download })).map((item) => ({ ...item, free: !item.asked && OPEN.includes(item.download) }));
+  S.picks = top || any || S.query || !S.popular ? [] : spotlight(popular.filter((item) => item.free), wanted);
   if (top) paint("stage", view.stage(top, V, groups.coming.length > 1) + view.film(groups.coming, top.group.key));
-  else if (any || S.query) paint("stage", S.query && !any && !wanted.length && !nexts.length ? view.noMatch(S.query) : "");
+  else if (any || S.query) paint("stage", S.query && !any && !wanted.length && !nexts.length && !popular.length ? view.noMatch(S.query) : "");
   else if (S.everyone && S.person) paint("stage", view.emptyState("inbox", R("nobody", { name: V.people.get(S.person)?.label || "" })));
-  else paint("stage", S.type && S.rows.size ? "" : view.welcome(wanted[0] || nexts[0]?.media, V.write));
+  else if (S.type && S.rows.size) paint("stage", "");
+  else if (S.picks.length) paintSpot(V);
+  else paint("stage", S.everyone || (S.popular && S.known) ? view.welcome(nexts[0]?.media, V.write) : waiting());
   paint("wrong", view.wrong(groups.wrong, V));
   paint("ready", view.ready(groups.ready, V));
   paint("looking", view.looking(groups.looking, V));
   paint("soon", view.soon(groups.soon, V));
   paint("ideas", S.everyone ? "" : view.ideas(nexts, wanted, V));
+  paint("popular", view.popular(popular, V));
   paint("done", view.done(groups.done, V, S.done) + (S.cut ? `<p class="dlc-note">${esc(R("cut"))}</p>` : ""));
   tick();
+}
+
+function paintSpot(V) {
+  const at = Math.max(0, S.picks.findIndex((item) => titleKey(item) === S.spot));
+  const item = S.picks[at];
+  if (S.spot !== titleKey(item)) Object.assign(S, { spot: titleKey(item), before: null });
+  paint("stage", view.spotlight(S.picks, item, V, { before: S.before, still: S.still }));
+  if (!S.still && S.picks.length > 1) view.ahead(S.picks[(at + 1) % S.picks.length]);
+}
+
+function showSpot(key) {
+  const before = S.picks.find((item) => titleKey(item) === S.spot);
+  if (!before || key === S.spot) return;
+  Object.assign(S, { spot: key, before });
+  const left = root.querySelector(".req-picks")?.scrollLeft || 0;
+  draw();
+  const strip = root.querySelector(".req-picks");
+  const frame = strip?.querySelector('[aria-pressed="true"]');
+  if (!frame) return;
+  strip.scrollLeft = left;
+  strip.scrollTo({ left: frame.parentElement.offsetLeft - strip.offsetLeft - 12, behavior: "smooth" });
+}
+
+function moveSpot(step) {
+  if (S.picks.length < 2) return;
+  const at = S.picks.findIndex((item) => titleKey(item) === S.spot);
+  showSpot(titleKey(S.picks[(at + step + S.picks.length) % S.picks.length]));
+}
+
+function turn(event) {
+  if (event.animationName !== "req-turn" || !S?.picks.length || S.still) return;
+  S.turns += 1;
+  if (S.turns >= S.picks.length) S.still = true;
+  moveSpot(1);
 }
 
 function tick() {
@@ -235,12 +272,24 @@ async function readIdeas(seq) {
   await Promise.all([
     read("next", { profile: String(window.CW?.OverviewProfile?.id || "") }).then((data) => { if (current(seq) && data.ok) S.nexts = data.shows; }),
     read("/api/profile/watchlist", { download: "missing", page_size: "24" }).then((data) => {
-      if (!current(seq) || !Array.isArray(data?.items)) return;
-      S.watchlist = data.items.map((item) => ({ type: item.type === "movie" ? "movie" : "show", tmdb: String(item.tmdb || item.ids?.tmdb || ""), title: item.title || "", year: item.year || "" })).filter((item) => /^\d+$/.test(item.tmdb));
+      if (!current(seq)) return;
+      S.known = true;
+      if (Array.isArray(data?.items)) S.watchlist = data.items.map((item) => ({ type: item.type === "movie" ? "movie" : "show", tmdb: String(item.tmdb || item.ids?.tmdb || ""), title: item.title || "", year: item.year || "" })).filter((item) => /^\d+$/.test(item.tmdb));
+      draw();
     }),
   ]);
   if (current(seq)) draw();
 }
+
+async function readPopular(seq) {
+  const data = await read("popular");
+  if (!current(seq)) return;
+  if (data.ok) S.popular = data.titles.map((row) => ({ type: row.type, tmdb: String(row.tmdb), title: row.title, year: row.year || "", overview: row.overview, score: Number(row.vote_average) || 0, rank: row.rank, download: row.download || "" }));
+  else S.popular ||= [];
+  draw();
+}
+
+const waiting = () => `<div class="dlc-stage is-loading" role="status"><span class="dlc-sr">${esc(T("library.downloads.page.reading"))}</span></div>`;
 
 function page(html) {
   S.painted.clear();
@@ -280,6 +329,7 @@ async function load(changed = false) {
         if (current(seq)) draw();
       }),
     S.everyone ? null : readIdeas(seq),
+    S.everyone ? null : readPopular(seq),
   ]);
   if (current(seq)) S.complete = true;
 }
@@ -387,6 +437,13 @@ async function soon() {
   }
 }
 
+function moveStage(step) {
+  if (!S.picks.length) return moveLead(step);
+  S.still = true;
+  moveSpot(step);
+  return window.CW?.MobileUI?.feedback?.();
+}
+
 function moveLead(step) {
   const groups = found().coming;
   if (groups.length < 2) return;
@@ -411,6 +468,8 @@ function click(event) {
   const node = event.target.closest?.("[data-act]");
   if (!node || !root.contains(node) || !S) return undefined;
   const { act } = node.dataset;
+  if (node.closest(".req-spot")) S.still = true;
+  if (act === "spot") return showSpot(node.dataset.spot);
   if (act === "refresh" || act === "reload") return void refresh();
   if (act === "ask") return window.CW?.ItemActions?.openDownload({ type: firstType(S.servers) });
   if (act === "scope") return setScope(node.dataset.value === "everyone");
@@ -453,9 +512,9 @@ function newFinder() {
 function frame() {
   if (slot("stage")) return;
   const part = (name) => `<section class="dlc-part is-${name}" data-slot="${name}" hidden></section>`;
-  page(`<div class="dlc-top"><div class="dlc-titles"><h1>${esc(R("title"))}</h1><div class="dlc-figures-top" data-slot="figures" hidden></div><p class="dlc-sr" data-slot="summary" role="status"></p></div><div class="dlc-top-tools">${S.admin ? `<a class="cw-btn is-quiet req-all" href="/#downloads?returnTo=%2Frequests">${view.icon("download")}<span>${esc(R("all"))}</span></a>` : ""}${button("refresh", "refresh", T("library.downloads.page.refresh"), {}, { only: true, key: "refresh" })}${writes() ? button("ask", "add_circle", R("ask"), {}, { primary: true, key: "ask", cls: "cw-hub-quick-add" }) : ""}</div></div>
+  page(`<div class="dlc-top"><div class="dlc-titles"><h1>${esc(R("title"))}</h1><p data-slot="summary" role="status"></p></div><div class="dlc-top-tools">${S.admin ? `<a class="cw-btn is-quiet req-all" href="/#downloads?returnTo=%2Frequests">${view.icon("download")}<span>${esc(R("all"))}</span></a>` : ""}${button("refresh", "refresh", T("library.downloads.page.refresh"), {}, { only: true, key: "refresh" })}${writes() ? button("ask", "add_circle", R("ask"), {}, { primary: true, key: "ask", cls: "cw-hub-quick-add" }) : ""}</div></div>
     ${view.toolbar()}<div class="req-notice" role="status" data-slot="notice" hidden></div>
-    <div class="req-parts">${["stage", "wrong", "ready", "looking", "soon", "ideas", "done"].map(part).join("")}</div>`);
+    <div class="req-parts">${["stage", "wrong", "ready", "looking", "soon", "ideas", "popular", "done"].map(part).join("")}</div>`);
 }
 
 function wake() {
@@ -471,18 +530,19 @@ export async function mount(host, { notify } = {}) {
   toast = notify || toast;
   S = {
     seq: 0, reading: false, complete: false, servers: null, people: [], admin: false, everyone: false, person: "", type: "", query: "", cut: false, since: 0, rows: new Map(), live: new Map(), seen: new Map(), errors: new Map(),
-    nexts: [], watchlist: [], groups: new Map(), busy: new Set(), fresh: new Set(), painted: new Map(), lead: "", done: false, timer: 0, polling: -1, polledAt: 0, loadedAt: 0,
+    nexts: [], watchlist: [], popular: null, known: false, picks: [], spot: "", before: null, still: false, turns: 0, groups: new Map(), busy: new Set(), fresh: new Set(), painted: new Map(), lead: "", done: false, timer: 0, polling: -1, polledAt: 0, loadedAt: 0,
   };
   finder = newFinder();
   root.addEventListener("click", click);
   root.addEventListener("input", input);
+  root.addEventListener("animationend", turn);
   root.addEventListener("cw:hold", (event) => menu(event.target));
-  wireStageSwipe(root, moveLead, undefined);
+  wireStageSwipe(root, moveStage, undefined);
   rowSteps = wireRows(root);
   window.CW?.MobileUI?.pullRefresh?.({ blocked: () => !shown() || !S.servers, through: ".dlc-stage", refresh: (done) => void refresh().finally(done) });
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("cw:downloads-changed", () => { if (S.servers) void soon(); });
   setInterval(tick, 1000);
-  page(`<div class="dlc-stage is-loading" role="status"><span class="dlc-sr">${esc(T("library.downloads.page.reading"))}</span></div>`);
+  page(waiting());
   await load();
 }

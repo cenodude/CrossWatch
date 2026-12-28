@@ -208,7 +208,7 @@
       "collectionHint": "Element zu Sammlungen hinzufügen",
       "notSaved": "Eine oder mehrere Änderungen konnten nicht gespeichert werden.",
       "notLoaded": "Die angeforderten Informationen konnten nicht geladen werden.",
-      "show": "Anzeigen",
+      "show": "Serie",
       "movie": "Film",
       "noArt": "Kein Bild",
       "chooseRating": "Bewertung wählen",
@@ -574,7 +574,7 @@
       "thisItem": "dieses Element",
       "updated": "{{when}} aktualisiert",
       "movie": "Film",
-      "show": "Anzeigen",
+      "show": "Serie",
       "anime": "Anime",
       "detailsLabel": "Details der Watchlist-Vorschau",
       "unknown": "Unbekannter Titel",
@@ -912,6 +912,10 @@
         "showWatched_one": "{{count}} gesehenen anzeigen",
         "showWatched_other": "{{count}} gesehene anzeigen",
         "hideWatched": "Gesehene ausblenden",
+        "hiddenTitle": "Ausgeblendete Meldungen",
+        "showHidden_one": "{{count}} ausgeblendete Meldung anzeigen",
+        "showHidden_other": "{{count}} ausgeblendete Meldungen anzeigen",
+        "showAgain": "Wieder anzeigen",
         "landedOne": "{{title}} ist bereit zum Anschauen.",
         "landedMany_one": "{{count}} Titel ist bereit zum Anschauen.",
         "landedMany_other": "{{count}} Titel sind bereit zum Anschauen.",
@@ -954,7 +958,7 @@
         "eventDeleted": "Gelöscht",
         "nothingHappened": "Hier ist noch nichts passiert.",
         "partly": "{{done}} von {{count}} erledigt.",
-        "follows": "Verlauf und Watchlist folgen von",
+        "follows": "Verlauf folgen von",
         "everyone": "Allen",
         "hours_one": "{{count}} Stunde",
         "hours_other": "{{count}} Stunden",
@@ -965,15 +969,13 @@
         "field": {
           "hours": "Zeit",
           "episodes": "Folgen",
-          "count": "Wie viele"
+          "count": "Wie viele",
+          "ask_over": "Wie viele Titel"
         },
         "preview": "Vorschau",
         "previewHide": "Ausblenden",
         "previewing": "Es wird geprüft, was sie tun würde...",
         "previewNothing": "Im Moment würde sie nichts tun.",
-        "previewSettling": "Deine Watchlist wird noch gelesen. Versuche es gleich noch einmal.",
-        "previewBaseline_one": "Es gilt ab jetzt. Der {{count}} Titel, der schon auf deiner Watchlist steht, bleibt unberührt, nur neue werden heruntergeladen.",
-        "previewBaseline_other": "Es gilt ab jetzt. Die {{count}} Titel, die schon auf deiner Watchlist stehen, bleiben unberührt, nur neue werden heruntergeladen.",
         "inTime": "in {{time}}",
         "runNow": "Jetzt ausführen",
         "running": "Läuft...",
@@ -1000,7 +1002,7 @@
           },
           "watchlist": {
             "title": "Herunterladen, was ich auf die Watchlist setze",
-            "text": "Wenn ein Film oder eine Serie neu auf der Watchlist steht, an den richtigen Server senden.",
+            "text": "Frag mich zuerst, wenn mehr als {{ask_over}} auf einmal neu sind.",
             "runAsk": "Die neuen Titel deiner Watchlist jetzt herunterladen?",
             "did": "Von der Watchlist"
           },
@@ -1140,7 +1142,44 @@
             "rating": "Deine Bewertung",
             "watched": "Zuletzt gesehen"
           }
-        }
+        },
+        "listNotSynced": "Noch nicht synchronisiert",
+        "listNone": "Noch kein Sync-Paar hat eine Watchlist. Die Konten dieser Paare erscheinen hier.",
+        "listPairs": "Sync-Paare öffnen",
+        "listChoose": "Wähle für mindestens ein Konto Filme oder Serien.",
+        "listTurn_one": "{{count}} Titel ist noch an der Reihe, höchstens {{max}} pro Tag.",
+        "listTurn_other": "{{count}} Titel sind noch an der Reihe, höchstens {{max}} pro Tag.",
+        "waitTitle_one": "{{count}} neuer Titel wartet auf deine Antwort",
+        "waitTitle_other": "{{count}} neue Titel warten auf deine Antwort",
+        "waitLook": "Ansehen",
+        "waitAll": "Alle herunterladen",
+        "waitNone": "Alle überspringen",
+        "waitGet": "Herunterladen",
+        "waitSkip": "Überspringen",
+        "waitAllAsk_one": "{{count}} Titel herunterladen?",
+        "waitAllAsk_other": "Alle {{count}} Titel herunterladen? Es werden höchstens {{max}} pro Tag gesendet.",
+        "waitNoneAsk_one": "{{count}} Titel überspringen? Der Autopilot fragt nicht noch einmal.",
+        "waitNoneAsk_other": "Alle {{count}} Titel überspringen? Der Autopilot fragt nicht noch einmal.",
+        "waitSent_one": "{{count}} Titel wird heruntergeladen.",
+        "waitSent_other": "{{count}} Titel werden heruntergeladen.",
+        "waitSkipped_one": "{{count}} Titel übersprungen.",
+        "waitSkipped_other": "{{count}} Titel übersprungen.",
+        "previewNoList": "Wähle zuerst Filme oder Serien für ein Konto.",
+        "previewStart_one": "{{name}}: Der {{count}} Titel, der jetzt darauf steht, bleibt unberührt, nur neue werden heruntergeladen.",
+        "previewStart_other": "{{name}}: Die {{count}} Titel, die jetzt darauf stehen, bleiben unberührt, nur neue werden heruntergeladen.",
+        "leftOut": "Ausgelassen",
+        "left": {
+          "there": "Bereits auf dem Server",
+          "watched": "Bereits gesehen",
+          "dropped": "Abgebrochen",
+          "excluded": "Auf der Ausschlussliste des Servers",
+          "no_match": "Kein Treffer gefunden",
+          "no_server": "Kein Server dafür",
+          "refused": "Von dir übersprungen",
+          "settling": "Wird bald erneut geprüft",
+          "unread": "Konnte noch nicht geprüft werden"
+        },
+        "inEvents": "In Ereignissen anzeigen"
       },
       "delete": {
         "files": "Dateien löschen",
@@ -1174,7 +1213,6 @@
       "everyone": "Von allen",
       "admin": "Administrator",
       "sumNone": "Gerade ist nichts unterwegs.",
-      "sumEmpty": "Alles, was du dir wünschst, erscheint hier.",
       "sumComing_one": "{{count}} Titel ist unterwegs.",
       "sumComing_other": "{{count}} Titel sind unterwegs.",
       "sumReady_one": "{{count}} ist bereit zum Anschauen.",
@@ -1234,6 +1272,12 @@
       "removed": "Aus der Liste entfernt.",
       "nexts": "Nächste Folgen deiner Serien",
       "watchlist": "Von deiner Watchlist",
+      "popular": "Diese Woche beliebt",
+      "popularMovies": "Beliebte Filme diese Woche",
+      "popularShows": "Beliebte Serien diese Woche",
+      "topMovie": "Platz {{rank}} der Filme diese Woche",
+      "topShow": "Platz {{rank}} der Serien diese Woche",
+      "askThis": "Diesen Titel wünschen",
       "done": "Gesehen",
       "doneShow_one": "{{count}} gesehenen Titel zeigen",
       "doneShow_other": "{{count}} gesehene Titel zeigen",
@@ -1903,7 +1947,7 @@
       "nothingWritten": "Nach {{name}} wird nichts zurückgeschrieben.",
       "reviewImport": "Import prüfen",
       "startImport": "Import starten",
-      "show": "Anzeigen",
+      "show": "Serie",
       "progress": "Fortschritt",
       "nextUp": "Als Nächstes",
       "status": "Status",
@@ -2038,7 +2082,13 @@
       "plexUnlinked": "Plex-SSO getrennt",
       "userAction": "Benutzeraktion",
       "ratingUpdated": "Bewertung aktualisiert",
-      "guardTriggered": "Schutz ausgelöst"
+      "guardTriggered": "Schutz ausgelöst",
+      "downloadSent": "Download gesendet",
+      "downloadReplaced": "Download ersetzt",
+      "downloadDeleted": "Gelöscht",
+      "downloadApproved": "Genehmigt",
+      "downloadSkipped": "Übersprungen",
+      "downloadFailed": "Download fehlgeschlagen"
     },
     "status": {
       "completed": "Abgeschlossen",
@@ -2103,7 +2153,8 @@
       "capture": "Geplante und manuelle Erfassungen erscheinen hier.",
       "backup": "Geplante, manuelle und automatische Backups erscheinen hier.",
       "scrobble": "Schau etwas, um hier deine Aktivität zu sehen.",
-      "sync": "Führe einen Abgleich aus, damit hier Ereignisse erfasst werden."
+      "sync": "Führe einen Abgleich aus, damit hier Ereignisse erfasst werden.",
+      "download": "Downloads, die du oder der Autopilot startet, erscheinen hier."
     },
     "pageOf": "Seite {{page}} von {{pages}}",
     "showing": {
@@ -2191,7 +2242,8 @@
       "capture": "Erfassung",
       "backup": "Backup",
       "scrobble": "Scrobble",
-      "sync": "Abgleich"
+      "sync": "Abgleich",
+      "download": "Download"
     },
     "confirmClear": "Alle {{kind}}-Ereignisse aus dem Archiv löschen?\n\nDamit wird der {{kind}}-Aktivitätsverlauf geleert.\nDas lässt sich nicht rückgängig machen.",
     "archiveCleared_one": "Archiv geleert ({{count}} verbleibend).",
@@ -2312,7 +2364,8 @@
       "captures": "Erfassungen",
       "backups": "Sicherungen",
       "audits": "Prüfprotokolle",
-      "statistics": "Statistik"
+      "statistics": "Statistik",
+      "downloads": "Downloads"
     },
     "loadingStats": "Lade Statistik…",
     "statsFailed": "Statistik konnte nicht geladen werden. Versuche neu zu laden.",
@@ -2484,9 +2537,9 @@
       "showAllCount_one": "Alle {{count}} anzeigen",
       "showAllCount_other": "Alle {{count}} anzeigen",
       "noDestination": "Noch kein Ziel",
-      "showTmdb": "TMDB anzeigen",
-      "showImdb": "IMDb anzeigen",
-      "showTvdb": "TVDB anzeigen",
+      "showTmdb": "TMDB der Serie",
+      "showImdb": "IMDb der Serie",
+      "showTvdb": "TVDB der Serie",
       "lookingUp": "Wird nachgeschlagen…",
       "noExplain": "Noch kein Ziel zum Erklären.",
       "nothingEarlier": "Nichts Früheres zu diesem Titel.",
@@ -2630,11 +2683,31 @@
       "share": "Teilen",
       "trend": "Trend",
       "loadFailed": "Statistik konnte nicht geladen werden.",
-      "stoppedBefore": "Vor dem Abschluss gestoppt"
+      "stoppedBefore": "Vor dem Abschluss gestoppt",
+      "downloadSources": "Woher die Downloads kamen",
+      "noDownloads": "Keine Downloads in diesem Zeitraum."
     },
     "pageLoadFailed": "Ereignisse konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
     "collapse": "Einklappen",
-    "expand": "Ausklappen"
+    "expand": "Ausklappen",
+    "download": {
+      "how": {
+        "watchlist": "Watchlist",
+        "next": "Nächste Folgen",
+        "missing": "Fehlende Titel",
+        "stuck": "Hängender Download",
+        "manual": "Von Hand"
+      },
+      "found": "Hinzugefügt zu {{names}}",
+      "for": "Für {{names}}",
+      "by": "Von {{names}}",
+      "stuck": "Der Download hing fest",
+      "sent": "An {{server}} gesendet",
+      "refused": "{{server}} hat es nicht ausgeführt",
+      "deletedTitle": "Aus {{server}} entfernt, Dateien behalten",
+      "deletedFiles": "Dateien auf {{server}} gelöscht",
+      "open": "Titel öffnen"
+    }
   },
   "playlists": {
     "reconnectNeeded": "{{names}}-Listen müssen neu verbunden werden. Trage unter Verbindungen dein API Read Access Token ein und klicke erneut auf Verbinden.",

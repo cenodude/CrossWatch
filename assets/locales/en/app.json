@@ -1044,6 +1044,7 @@
         "playlist": "Playlist",
         "capture": "Capture",
         "backup": "Backup",
+        "download": "Download",
         "sync": "Sync"
       },
       "none": "No recent activity yet.",

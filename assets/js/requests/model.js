@@ -72,3 +72,16 @@ export function notAsked(items, rows, kinds) {
   const asked = new Set(rows.filter((row) => row.mine).map((row) => titleKey(row.media)));
   return items.filter((item) => kinds.has(item.type) && !asked.has(titleKey(item)));
 }
+
+export function haveOf(rows) {
+  const out = new Map();
+  for (const row of rows) {
+    const key = titleKey(row.media);
+    if (out.get(key) !== "available") out.set(key, HAVE.includes(row.state) ? row.state : out.get(key) || "");
+  }
+  return out;
+}
+
+export function spotlight(popular, wanted, most = 8) {
+  return (popular.length ? [...popular].sort((a, b) => a.rank - b.rank) : wanted).slice(0, most);
+}

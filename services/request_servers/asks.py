@@ -17,7 +17,7 @@ from cw_platform import config_base
 from cw_platform.access_policy import managed_profile_id, profile_label_for_id
 from cw_platform.local_db import request_asks as store
 from cw_platform.user_profile_avatars import profile_avatar_url
-from services.request_servers import library, service
+from services.request_servers import events, library, service
 from services.request_servers.base import (
     ALREADY_THERE,
     AVAILABLE,
@@ -250,14 +250,19 @@ def again(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, number: int) -
     place, seasons, parts = (row["kind"], row["instance"]), tuple(row["seasons"]), row["episodes"]
     server = assigned(cfg, user, place)
     title = service.complete_title(Title(row["media_type"], title=row["title"], year=row["year"], tmdb=row["tmdb"], tvdb=row["tvdb"]))
-    if server.client().progress(title, seasons, parts)["state"] == NOT_REQUESTED:
+    fresh = server.client().progress(title, seasons, parts)["state"] == NOT_REQUESTED
+    if fresh:
         result = service.request_title(cfg, user, *place, title, Choices(seasons=tuple(sorted({*seasons, *(season for season, _number in parts)})) or None))
     elif parts:
         result = service.monitor_episodes(cfg, user, *place, server.client().episode_ids(title, parts))
+        events.asked_parts(cfg, user, server, result)
         if seasons and result.outcome != FAILED:
             result = service.monitor_title(cfg, user, *place, title, Choices(seasons=seasons, search=True))
+            events.asked(cfg, user, server, title, result, seasons)
     else:
         result = service.monitor_title(cfg, user, *place, title, Choices(seasons=seasons or None, search=True))
+    if not parts or fresh:
+        events.asked(cfg, user, server, title, result, seasons)
     if result.outcome != FAILED:
         library.remember_result(server, title, result)
         _LOG.debug("asked again for request %s", number)

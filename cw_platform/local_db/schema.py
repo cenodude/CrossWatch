@@ -545,6 +545,7 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         ) WITHOUT ROWID""")
         conn.execute("CREATE TABLE IF NOT EXISTS request_mark_sources (profile TEXT PRIMARY KEY, signal TEXT NOT NULL) WITHOUT ROWID")
         conn.execute("CREATE TABLE IF NOT EXISTS request_filters (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, query TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_hidden_notes (kind TEXT NOT NULL, instance TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(kind,instance,text)) WITHOUT ROWID")
         conn.execute("""CREATE TABLE IF NOT EXISTS request_dropped (
             kind TEXT NOT NULL, instance TEXT NOT NULL, title_key TEXT NOT NULL, address TEXT NOT NULL, item_id INTEGER NOT NULL,
             tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(kind,instance,title_key)
@@ -557,6 +558,14 @@ def apply_schema(conn: sqlite3.Connection) -> int:
             rule TEXT NOT NULL, kind TEXT NOT NULL, instance TEXT NOT NULL, item TEXT NOT NULL, at INTEGER NOT NULL,
             PRIMARY KEY(rule,kind,instance,item)
         ) WITHOUT ROWID""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_watchlist (
+            account TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, imdb TEXT NOT NULL,
+            state TEXT NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL, ids TEXT NOT NULL, at INTEGER NOT NULL,
+            gone INTEGER NOT NULL, PRIMARY KEY(account,item)
+        ) WITHOUT ROWID""")
+        for name, real in (("tmdb", "tmdb>0"), ("tvdb", "tvdb>0"), ("imdb", "imdb<>''"), ("state", "state<>'old'")):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS idx_request_watchlist_{name} ON request_watchlist({name}) WHERE {real}")
+        conn.execute("CREATE TABLE IF NOT EXISTS request_watchlist_accounts (account TEXT PRIMARY KEY, since INTEGER NOT NULL, marker INTEGER NOT NULL) WITHOUT ROWID")
         conn.execute("""CREATE TABLE IF NOT EXISTS request_asks (
             id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, instance TEXT NOT NULL,
             media_type TEXT NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL,
