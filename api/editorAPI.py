@@ -29,7 +29,7 @@ from cw_platform.orchestrator._pairs_utils import _DECLARED_TYPE_ALIASES, declar
 from cw_platform.orchestrator._unresolved import clear_unresolved_all_scopes
 from cw_platform.orchestrator._snapshots import module_checkpoint
 from cw_platform.orchestrator._state_store import StateStore
-from cw_platform.playlists import PlaylistSnapshot, supports_playlists
+from cw_platform.playlists import PlaylistSnapshot, is_write_only_playlist, supports_playlists
 from cw_platform.rating_scales import rating_scale, rating_supported
 from cw_platform import playlists_runner
 from cw_platform.tracker_store import record_changes
@@ -824,6 +824,8 @@ def _playlist_endpoint(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any]:
     playlist_id = str(ep.get("playlist_id") or "").strip()
     if not playlist_id:
         raise HTTPException(status_code=400, detail="Playlist endpoint has no provider playlist id")
+    if is_write_only_playlist(ops, playlist_id):
+        raise HTTPException(status_code=400, detail="This list cannot be read, so it cannot be edited here")
     inst = normalize_instance_id(ep.get("instance"))
     view = build_provider_config_view(cfg, provider, inst)
     return {"endpoint": dict(ep), "provider": provider, "instance": inst, "playlist_id": playlist_id, "ops": ops, "view": view}
@@ -905,7 +907,7 @@ def _merge_result_warnings(result: dict[str, Any], source: Any) -> None:
 def api_editor_playlist_endpoints(request: Request = cast(Request, None)) -> dict[str, Any]:
     cfg = load_config() or {}
     endpoints = _filter_targets_for_request(cfg, request, playlist_svc.list_endpoints(cfg))
-    return {"ok": True, "endpoints": endpoints}
+    return {"ok": True, "endpoints": [ep for ep in endpoints if ep.get("can_read") is not False]}
 
 
 @router.get("/playlists/{endpoint_id}")

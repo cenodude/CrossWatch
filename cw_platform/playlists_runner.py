@@ -24,6 +24,7 @@ from .playlists import (
     PlaylistSnapshot,
     PlaylistUnavailableError,
     is_named_playlist_id,
+    is_write_only_playlist,
     builtin_rulesets,
     normalize_ruleset,
     resolve_create_privacy,
@@ -31,6 +32,7 @@ from .playlists import (
     validate_ruleset,
 )
 from .provider_instances import build_provider_config_view, normalize_instance_id
+from .run_control import finish_before_cancel
 from .interactive_reads import read_once, replaying
 from .playlist_exclusions import matcher as exclusion_matcher
 
@@ -329,7 +331,35 @@ def _typed_baseline(baseline: set[str], items: Mapping[str, Any]) -> set[str]:
     return (typed - set(aliased)) | {dst_key for keys in aliased.values() for dst_key in keys}
 
 
-def save_baseline(mapping: Mapping[str, Any], managed: set[str], *, meta: Mapping[str, Any] | None = None) -> None:
+def known_items(mapping: Mapping[str, Any]) -> list[PlaylistItem]:
+    known = _state_entry(mapping).get("known")
+    rows = known.get("items") if isinstance(known, Mapping) else None
+    return [PlaylistItem(key=str(key), item=dict(row.get("item") or {}), provider_media_id=row.get("id"))
+            for key, row in (rows or {}).items() if isinstance(row, Mapping)]
+
+
+def _shared_ids(cfg: Mapping[str, Any], mapping: Mapping[str, Any]) -> set[str]:
+    own = scope_key(mapping)
+    target = mapping.get("target") or {}
+    place = (str(target.get("provider") or "").upper(), normalize_instance_id(target.get("instance")), str(target.get("playlist_id") or ""))
+    out: set[str] = set()
+    for profile in list_mapping_profiles(cfg):
+        other = resolve_mapping(cfg, profile)
+        if not other or not other["enabled"] or scope_key(other) == own:
+            continue
+        there = other["target"]
+        if (str(there.get("provider") or "").upper(), normalize_instance_id(there.get("instance")), str(there.get("playlist_id") or "")) != place:
+            continue
+        managed = load_baseline(other)
+        out |= {str(it.provider_media_id) for it in known_items(other) if it.key in managed and it.provider_media_id}
+    return out
+
+
+def _known_state(items: Mapping[str, PlaylistItem], checkpoint: str | None) -> dict[str, Any]:
+    return {"checkpoint": checkpoint, "items": {key: {"item": dict(it.item or {}), "id": it.provider_media_id} for key, it in items.items()}}
+
+
+def save_baseline(mapping: Mapping[str, Any], managed: set[str], *, meta: Mapping[str, Any] | None = None, known: Mapping[str, Any] | None = None) -> None:
     data = _load_all_state()
     key = scope_key(mapping)
     raw_entry = data.get(key)
@@ -337,6 +367,8 @@ def save_baseline(mapping: Mapping[str, Any], managed: set[str], *, meta: Mappin
     entry["managed"] = sorted(managed)
     entry["updated_at"] = int(time.time())
     entry["meta"] = dict(meta or {})
+    if known is not None:
+        entry["known"] = dict(known)
     data[key] = entry
     _save_all_state(data)
 
@@ -449,6 +481,21 @@ def _read_source_playlist(ops, cfg, playlist_id, instance):
     if isinstance(snap, PlaylistSnapshot) and (snap.resource.extra or {}).get("absent"):
         raise PlaylistUnavailableError(f"source playlist not found: {snap.resource.name}")
     return snap
+
+
+def _read_known(ops: Any, cfg: Mapping[str, Any], mapping: Mapping[str, Any], playlist_id: str, instance: str) -> PlaylistSnapshot:
+    known = _state_entry(mapping).get("known")
+    checkpoint = known.get("checkpoint") if isinstance(known, Mapping) else None
+    return read_once(["playlist_known", _playlist_provider(ops), instance, playlist_id, scope_key(mapping)],
+                     lambda: ops.check_playlist_items(cfg, playlist_id, known_items(mapping), checkpoint=checkpoint, instance=instance))
+
+
+def _known_checkpoint(ops: Any, cfg: Mapping[str, Any], playlist_id: str, instance: str) -> str | None:
+    try:
+        with finish_before_cancel():
+            return ops.check_playlist_items(cfg, playlist_id, [], instance=instance).checkpoint
+    except Exception:
+        return None
 
 
 def _find_resource(ops: Any, cfg: Mapping[str, Any], instance: str, playlist_id: str):
@@ -1100,7 +1147,17 @@ def build_plan(
     if not dst_pl and not pending_review:
         raise PlaylistRunError("mapping target playlist id missing")
 
-    dst_resource = PlaylistResource(provider=dst, id="pending", name=str((target.get("pending_create") or {}).get("name") or "New playlist"), instance=dst_inst, can_add=True) if pending_review else _find_resource(dst_ops, dst_cfg, dst_inst, dst_pl)
+    dst_resource = PlaylistResource(provider=dst, id="pending", name=str((target.get("pending_create") or {}).get("name") or "New playlist"), instance=dst_inst, can_add=True) if pending_review else None
+    known_snap: PlaylistSnapshot | None = None
+    pending_type = str((target.get("pending_create") or {}).get("media_type") or "") if pending_review else ""
+    if is_write_only_playlist(dst_ops, dst_pl or f"{pending_type}:"):
+        if membership == MEMBERSHIP_MIRROR:
+            raise PlaylistRunError("exact copy is not available for this destination")
+        if not pending_review:
+            known_snap = _read_known(dst_ops, dst_cfg, mapping, dst_pl, dst_inst)
+            dst_resource = known_snap.resource
+    if dst_resource is None:
+        dst_resource = _find_resource(dst_ops, dst_cfg, dst_inst, dst_pl)
     if dst_resource is None and is_named_playlist_id(dst_pl):
         dst_resource = _read_playlist(dst_ops, dst_cfg, dst_pl, dst_inst).resource
     if dst_resource is None:
@@ -1111,7 +1168,7 @@ def build_plan(
         raise PlaylistRunError("target playlist is read only")
     _merge_warnings(plan.warnings, dst_resource)
 
-    dst_snap: PlaylistSnapshot = PlaylistSnapshot(resource=dst_resource) if pending_review else _read_playlist(dst_ops, dst_cfg, dst_pl, dst_inst)
+    dst_snap: PlaylistSnapshot = known_snap or (PlaylistSnapshot(resource=dst_resource) if pending_review else _read_playlist(dst_ops, dst_cfg, dst_pl, dst_inst))
 
     src_by_key = src_snap.by_key()
     dst_by_key = dst_snap.by_key()
@@ -1133,6 +1190,10 @@ def build_plan(
         removals = sorted(k for k in (baseline & dst_set) if k in dst_by_key and not any_key_overlap(_playlist_item_keys(dst_by_key[k]), src_aliases))
     elif membership == MEMBERSHIP_MIRROR:
         removals = sorted(k for k in dst_set if k in dst_by_key and not any_key_overlap(_playlist_item_keys(dst_by_key[k]), src_aliases))
+
+    shared_ids = _shared_ids(cfg, mapping) if known_snap else set()
+    released = {k for k in removals if dst_by_key[k].provider_media_id in shared_ids}
+    removals = [k for k in removals if k not in released]
 
     plan.additions = additions
     plan.removals = removals
@@ -1166,9 +1227,14 @@ def build_plan(
         "dst_resource": dst_resource,
         "baseline": baseline,
         "dst_set": dst_set,
+        "dst_by_key": dst_by_key,
+        "dst_checkpoint": dst_snap.checkpoint,
         "src_set": src_set,
         "src_keys": src_keys,
         "src_by_key": src_by_key,
+        "src_aliases": src_aliases,
+        "shared_ids": shared_ids,
+        "released_keys": released,
         "dst_keys": dst_snap.ordered_keys(),
         "seeded_keys": {k for k in seeded_keys if k in dst_set},
         "pending_review": pending_review,
@@ -1547,7 +1613,7 @@ def run_mapping(
                 plan.reorder_count = 0
 
     applied_add_keys: set[str] = set(ctx.get("seeded_keys") or ())
-    applied_remove_keys: set[str] = set()
+    applied_remove_keys: set[str] = set(ctx["released_keys"])
     if applied_add_keys:
         result["created"] = True
         result["seeded"] = len(applied_add_keys)
@@ -1575,6 +1641,11 @@ def run_mapping(
         _record_events(_event_rows(mapping_id=mapping_id, ctx=ctx, operation="add", items=[it for it in plan.add_items if canonical_key(it) in seeded]))
         plan.add_items = [it for it in plan.add_items if canonical_key(it) not in seeded]
 
+    known: dict[str, PlaylistItem] | None = dict(ctx["dst_by_key"]) if is_write_only_playlist(dst_ops, dst_pl) else None
+    owned_ids = {it.provider_media_id for key, it in (known or {}).items() if key in baseline and it.provider_media_id} | ctx["shared_ids"]
+    if known is not None:
+        applied_add_keys |= {key for key, it in known.items() if it.provider_media_id in ctx["shared_ids"] and any_key_overlap(_playlist_item_keys(it), ctx["src_aliases"])}
+
     if plan.add_items:
         add_res = dst_ops.add_playlist_items(dst_cfg, dst_pl, plan.add_items, instance=dst_inst) or {}
         result["added"] += int(add_res.get("count") or 0)
@@ -1584,6 +1655,14 @@ def run_mapping(
         if not confirmed and result["added"]:
             confirmed = {canonical_key(it) for it in plan.add_items}
         applied_add_keys |= confirmed
+        if known is not None:
+            item_ids = add_res.get("item_ids") or {}
+            tagged = confirmed | set(add_res.get("present_keys") or [])
+            applied_add_keys |= {key for key in tagged if item_ids.get(key) in owned_ids}
+            for it in plan.add_items:
+                key = canonical_key(it)
+                if key in tagged:
+                    known[key] = PlaylistItem(key=key, item=dict(it), provider_media_id=item_ids.get(key))
         if add_res.get("capacity"):
             result["warnings"].append(f"capacity:{add_res.get('capacity')}")
         added_items = [it for it in plan.add_items if canonical_key(it) in confirmed]
@@ -1599,8 +1678,15 @@ def run_mapping(
                 spotlight=_spotlight_items(added_items),
             )
 
-    if remove_items and applied_add_keys:
-        save_baseline(mapping, baseline | applied_add_keys, meta={"membership": plan.membership, "order": plan.order, "last_added": result["added"], "last_removed": 0})
+    if remove_items and (applied_add_keys or known is not None):
+        save_baseline(mapping, baseline | applied_add_keys, meta={"membership": plan.membership, "order": plan.order, "last_added": result["added"], "last_removed": 0},
+                      known=None if known is None else _known_state(known, None))
+
+    if known is not None and remove_items:
+        leaving = {canonical_key(it) for it in remove_items}
+        staying = {it.provider_media_id for key, it in known.items() if key not in leaving and it.provider_media_id}
+        applied_remove_keys |= {key for key in leaving if key in known and known[key].provider_media_id in staying}
+        remove_items = [it for it in remove_items if canonical_key(it) not in applied_remove_keys]
 
     if remove_items:
         rm_res = dst_ops.remove_playlist_items(dst_cfg, dst_pl, remove_items, instance=dst_inst) or {}
@@ -1610,7 +1696,7 @@ def run_mapping(
         confirmed_rm = set(rm_res.get("confirmed_keys") or [])
         if not confirmed_rm and result["removed"]:
             confirmed_rm = {canonical_key(it) for it in remove_items}
-        applied_remove_keys = confirmed_rm
+        applied_remove_keys |= confirmed_rm
         removed_items = [it for it in remove_items if canonical_key(it) in confirmed_rm]
         _record_events(_event_rows(mapping_id=mapping_id, ctx=ctx, operation="remove", items=removed_items))
         if result["removed"]:
@@ -1666,9 +1752,22 @@ def run_mapping(
     new_managed = (baseline | applied_add_keys) - applied_remove_keys
     if plan.membership == MEMBERSHIP_MIRROR:
         new_managed = (ctx["src_set"] & ((ctx["dst_set"] | applied_add_keys) - applied_remove_keys))
+    known_state: dict[str, Any] | None = None
+    if known is not None:
+        known = {key: it for key, it in known.items() if key not in applied_remove_keys}
+        wanted = [it for key, it in known.items() if key in ctx["dst_set"] and any_key_overlap(_playlist_item_keys(it), ctx["src_aliases"])]
+        if wanted and interactive is None:
+            kept = dst_ops.keep_playlist_items(dst_cfg, dst_pl, wanted, instance=dst_inst)
+            result["added"] += int(kept.get("restored") or 0)
+            known = {key: it for key, it in known.items() if key not in set(kept.get("gone_keys") or ())}
+        changed = bool(result["added"] or result["removed"] or result["unresolved"])
+        checkpoint = _known_checkpoint(dst_ops, dst_cfg, dst_pl, dst_inst) if changed else ctx["dst_checkpoint"]
+        known_state = _known_state(known, checkpoint)
+        new_managed &= set(known)
     save_baseline(
         mapping,
         new_managed,
+        known=known_state,
         meta={
             "membership": plan.membership,
             "order": plan.order,

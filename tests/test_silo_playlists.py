@@ -87,7 +87,7 @@ def test_resources_list_favorites_own_shared_and_smart(server: FakeServer) -> No
     from cw_platform.playlists import playlist_capabilities, supports_playlists
 
     assert supports_playlists(_ops())
-    assert playlist_capabilities(_ops())["unordered_endpoint_types"] == ["favorites"]
+    assert playlist_capabilities(_ops())["unordered_endpoint_types"] == ["favorites", "tag"]
     res = {r.id: r for r in _ops().list_playlist_resources(CFG, instance="default")}
 
     assert list(res)[0] == "favorites" and res["favorites"].writable and not res["favorites"].can_reorder

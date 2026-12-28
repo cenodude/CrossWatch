@@ -545,7 +545,7 @@ def test_playlists_sync_wizard_creates_lists_and_sync_in_one_flow():
     assert "async function wizardEnsureEndpoint" in js
     assert 'membership: mode, order: "ignore", enabled: true' in js
     assert "await API.publish(target.instance" in js
-    assert 'input.disabled = discovery && input.value !== "mirror";' in js
+    assert 'input.disabled = input.value === "mirror" ? writeOnly : discovery;' in js
     assert "return !resource.discovery && !resource.smart && !!(resource.can_add || resource.can_remove);" in js
 
 

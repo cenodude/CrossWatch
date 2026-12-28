@@ -9,6 +9,8 @@ import {chromium} from "playwright";
 
 const styles = ["themes/tokens", "css/base", "crosswatch", "css/layout", "css/components", "css/pages", "css/page-theme", "fonts/material-symbols-rounded", "ui-shell", "themes/flat", "themes/original-coverage"];
 const list = (id, name, type, writable = true) => ({provider:"PLEX", instance:"default", id, name, kind:"regular", endpoint_type:type, media_types:["movie", "show"], writable, can_add:writable, can_remove:writable, extra:{endpoint_type:type}});
+const siloTag = {...list("tag:gore", "gore", "tag"), provider:"SILO", can_read:false};
+const siloLists = [{...list("collection:c1", "Family", "collection"), provider:"SILO"}, siloTag];
 const resources = [list("__watchlist__", "Watchlist", "watchlist"), list("50", "Weekend", "playlist"), list("collection:1:9", "Marvel", "collection"), list("label:Kids", "Kids", "label"), list("label:Kids watchlist", "Kids watchlist", "label", false)];
 
 async function open(t, width) {
@@ -26,9 +28,10 @@ async function open(t, width) {
     }
     if (url.pathname.startsWith("/api/")) {
       const json = {ok:true};
-      if (url.pathname.endsWith("/providers")) json.providers = [{provider:"PLEX", label:"Plex", create_endpoint_types:["playlist", "tag"], instance:"default", configured:true}];
-      if (url.pathname.endsWith("/endpoints")) json.endpoints = [{id:"EP-01", name:"Kids label", provider:"PLEX", instance:"default", playlist_id:"label:Kids watchlist", playlist_name:"Kids watchlist", playlist_type:"label", item_count:2}];
-      if (url.pathname.endsWith("/resources")) json.resources = resources;
+      if (url.pathname.endsWith("/providers")) json.providers = [{provider:"PLEX", label:"Plex", create_endpoint_types:["playlist", "tag"], instance:"default", configured:true}, {provider:"SILO", label:"Silo", create_endpoint_types:["collection", "tag"], capabilities:{write_only_endpoint_types:["tag"]}, instance:"default", configured:true}];
+      if (url.pathname.endsWith("/endpoints")) json.endpoints = [{id:"EP-01", name:"Kids label", provider:"PLEX", instance:"default", playlist_id:"label:Kids watchlist", playlist_name:"Kids watchlist", playlist_type:"label", item_count:2}, {id:"EP-02", name:"Silo tag", provider:"SILO", instance:"default", playlist_id:"tag:gore", playlist_name:"gore", playlist_type:"tag", can_read:false, can_add:true, can_remove:true, item_count:1}, {id:"EP-03", name:"Family", provider:"SILO", instance:"default", playlist_id:"collection:c1", playlist_name:"Family", playlist_type:"collection", can_add:true, can_remove:true, item_count:1}];
+      if (url.pathname.endsWith("/mappings")) json.mappings = [{id:"MAP-01", name:"MAP-01", source_endpoint:"EP-01", target_endpoints:["EP-02"], membership:"managed_only", order:"ignore", enabled:true}];
+      if (url.pathname.endsWith("/resources")) json.resources = url.searchParams.get("provider") === "SILO" || url.pathname.includes("SILO") ? siloLists : resources;
       if (route.request().method() === "POST" && url.pathname.endsWith("/resources")) { json.resource = list("tag:New", route.request().postDataJSON().name, "tag"); created.push(route.request().postDataJSON()); }
       return route.fulfill({json});
     }
@@ -97,6 +100,52 @@ describe("Labels and tags in the playlist pickers", {concurrency:2}, () => {
     assert.equal(await made.locator(".cw-beta-badge").count(), 1);
     assert.deepEqual([created[0].media_type, created[0].name], ["tag", long]);
     if (process.env.CW_SHOTS) await page.screenshot({path:`${process.env.CW_SHOTS}/created-${width}.png`});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+  });
+
+  for (const width of [390, 1440]) test(`${width}: a list that cannot be read is only a destination, without exact copy`, async t => {
+    const {page, errors, act} = await open(t, width);
+    await act("sync-wizard");
+    const pick = (id, value) => page.locator(id).evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event("change", {bubbles:true})); }, value);
+    const values = id => page.locator(`${id} option`).evaluateAll(nodes => nodes.map(node => node.value));
+    const mirror = page.locator('input[name="pl-wz-mode"][value="mirror"]');
+    await pick("#pl-wz-src-account", "SILO|default");
+    await page.waitForFunction(() => document.querySelector('#pl-wz-src-list option[value="collection:c1"]'));
+    assert.deepEqual(await values("#pl-wz-src-list"), ["collection:c1"]);
+    await pick("#pl-wz-src-account", "PLEX|default");
+    await page.waitForFunction(() => document.querySelector('#pl-wz-src-list option[value="label:Kids"]'));
+    await pick("#pl-wz-dst-account", "SILO|default");
+    await page.waitForFunction(() => document.querySelector('#pl-wz-dst-list option[value="tag:gore"]'));
+    assert.deepEqual(await values("#pl-wz-dst-list"), ["__new__", "collection:c1", "tag:gore"]);
+    await pick("#pl-wz-dst-list", "collection:c1");
+    await mirror.evaluate(node => node.click());
+    assert.equal(await mirror.isChecked(), true);
+    await pick("#pl-wz-dst-list", "tag:gore");
+    assert.deepEqual([await mirror.isDisabled(), await mirror.isChecked(), await page.locator('input[name="pl-wz-mode"][value="managed_only"]').isChecked()], [true, false, true]);
+    assert.match(await page.locator("#pl-wz-note").textContent(), /Exact copy is not available/);
+    if (process.env.CW_SHOTS) await page.screenshot({path:`${process.env.CW_SHOTS}/silo-tag-${width}.png`});
+    await pick("#pl-wz-dst-list", "__new__");
+    await pick("#pl-wz-src-list", "label:Kids");
+    assert.equal(await page.locator("#pl-wz-new-type").inputValue(), "tag");
+    assert.equal(await mirror.isDisabled(), true);
+    await pick("#pl-wz-new-type", "collection");
+    assert.equal(await mirror.isDisabled(), false);
+    assert.equal(await page.locator("#pl-wz-note").textContent(), "");
+    await page.reload();
+    await page.getByText("Label (Beta)").first().waitFor();
+    await page.locator(`[data-action="mapping-edit"]`).first().waitFor({state:"attached"});
+    await act("mapping-edit");
+    assert.equal(await page.locator("#pl-se-mode-mirror").isDisabled(), true);
+    await page.locator("[data-sync-advanced]").click();
+    await page.locator("#pl-map-source").waitFor({state:"attached"});
+    const off = id => page.locator(`${id} option`).evaluateAll(nodes => nodes.filter(node => node.disabled).map(node => node.value));
+    assert.deepEqual(await off("#pl-map-source"), ["EP-02"]);
+    assert.deepEqual(await off("#pl-map-membership"), ["mirror"]);
+    assert.equal(await page.locator("#pl-map-ruleset").isDisabled(), true);
+    await pick("#pl-map-targets", "EP-03");
+    assert.deepEqual(await off("#pl-map-membership"), []);
+    assert.equal(await page.locator("#pl-map-ruleset").isDisabled(), false);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
   });

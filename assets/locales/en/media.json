@@ -2790,6 +2790,7 @@
       "noneFound": "No lists found",
       "useExisting": "Use an existing list",
       "discoveryExact": "This source is a discovery list, so the destination is always an exact copy.",
+      "noExactCopy": "Exact copy is not available, because this service cannot list the titles of a tag.",
       "afterCreate": "After creating, run Review and sync once to fill the list, then paste the address into your tool.",
       "chooseSource": "Choose the list to read.",
       "chooseDestination": "Choose the destination list.",
