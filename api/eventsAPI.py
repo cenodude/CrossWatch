@@ -15,6 +15,8 @@ _LOG = logging.getLogger("crosswatch.api.events")
 import time as _time
 
 from cw_platform.event_archive import (
+    DOWNLOAD_DOMAIN,
+    JOB_DOMAINS,
     get_conn,
     statistics as _statistics,
     recent as _recent,
@@ -47,7 +49,8 @@ from cw_platform.event_archive.groups import _UNRESOLVED_TYPES_SQL, _run_feature
 from cw_platform.event_archive import titles as _titles
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, profile_label_for_id, request_is_monitor, request_user, user_can_access_instance
 from cw_platform.config_base import load_config
-from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, instances_for_user_profile, normalize_instance_id, normalize_overview_scope, provider_display_key
+from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, instances_for_user_profile, normalize_instance_id, normalize_overview_scope, place_display_label, provider_display_key
+from cw_platform.modules_registry import provider_display_label
 from cw_platform.reason_labels import friendly_reason
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -129,7 +132,7 @@ def _group_has_allowed_event(cfg: dict[str, Any], request: Request | None, group
     return any(isinstance(row, dict) and _event_row_allowed(cfg, request, row, False) for row in rows)
 
 
-_ADMIN_ONLY_DOMAINS = ("audit", "backup")
+_ADMIN_ONLY_DOMAINS = ("audit", "backup", "download")
 
 
 def _admin_only_row(row: Any) -> bool:
@@ -407,6 +410,8 @@ def _capture_in_feed(group: dict[str, Any], events: list[dict[str, Any]]) -> boo
     if str(group.get("status") or "").strip().lower() == "failed":
         return True
     last = events[-1] if events else {}
+    if str(group.get("domain") or "") == DOWNLOAD_DOMAIN:
+        return str(last.get("source_kind") or "") != "manual" and str(group.get("operation") or "") in ("request", "replace")
     return (
         str(last.get("source_kind") or "").strip().lower() == "scheduler"
         and str(last.get("event_type") or "") in ("capture_completed", "backup_completed")
@@ -442,6 +447,11 @@ def _feed_item(group: dict[str, Any], events: list[dict[str, Any]]) -> dict[str,
         kind = "backup" if is_backup else "capture"
         icon = "backup" if is_backup else "photo_camera"
         badge = "Backup" if is_backup else "Capture"
+        title = summary or badge
+    elif domain == DOWNLOAD_DOMAIN:
+        kind = "download"
+        icon = "download"
+        badge = "Download"
         title = summary or badge
     elif scheduler_mode:
         kind = "scheduler"
@@ -527,6 +537,21 @@ def _scoped_statistics(cfg: dict[str, Any], request: Request | None, since: int,
     )
 
 
+def _with_downloads(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    found = payload.get("downloads")
+    if not isinstance(found, dict):
+        return payload
+    from services.request_servers.service import list_servers
+
+    sources = [
+        {**row, "label": place_display_label(cfg, row["provider"], provider_display_label(row["provider"]), row["instance"]) if row["provider"] else ""}
+        for row in found["sources"]
+    ]
+    count = (payload.get("kpis") or {}).get("downloads") or {}
+    shown = bool(sources or found["deleted"] or count.get("value") or count.get("prev") or list_servers(cfg))
+    return {**payload, "downloads": {**found, "sources": sources, "shown": shown}}
+
+
 @router.get("/statistics")
 def events_statistics(
     range: str = Query("30d"),
@@ -544,7 +569,7 @@ def events_statistics(
     bs = _BUCKETS.get(str(bucket or "").lower()) if bucket else None
     if _admin_only_hidden(request) or _default_overview_requested(request):
         return _ok(_scoped_statistics(load_config() or {}, request, s, u, bs))
-    return _ok(_statistics(since=s, until=u, bucket=bs))
+    return _ok(_with_downloads(load_config() or {}, _statistics(since=s, until=u, bucket=bs)))
 
 
 _CALENDAR_MIN_DAYS = 7
@@ -742,7 +767,7 @@ def events_feed(
 
     sample_limit = max(50, min(500, int(limit or 8) * 20))
     rows: list[dict[str, Any]] = []
-    for domain in ("scrobble",) if wanted == "scrobble" else ("sync", "scrobble", "capture", "backup"):
+    for domain in ("scrobble",) if wanted == "scrobble" else ("sync", "scrobble", *JOB_DOMAINS):
         payload = _list_groups(visibility=visibility, order="newest", limit=sample_limit, offset=0, domain=domain)
         for group in payload.get("items") or []:
             if not isinstance(group, dict):
@@ -756,7 +781,7 @@ def events_feed(
             default_scope_backup = domain == "backup" and normalize_overview_scope(profile) == DEFAULT_OVERVIEW_SCOPE
             if scoped and not default_scope_backup and not (_row_matches_profile_filter(group, profile_filter) or any(_row_matches_profile_filter(event, profile_filter) for event in events)):
                 continue
-            if domain in ("capture", "backup") and not _capture_in_feed(group, events):
+            if domain in JOB_DOMAINS and not _capture_in_feed(group, events):
                 continue
             rows.append(_feed_item(group, events))
 
@@ -765,7 +790,7 @@ def events_feed(
     picked: list[dict[str, Any]] = []
     jobs = 0
     for item in rows:
-        if item.get("kind") in ("capture", "backup"):
+        if item.get("kind") in JOB_DOMAINS:
             if jobs >= job_cap:
                 continue
             jobs += 1

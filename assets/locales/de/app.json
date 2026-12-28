@@ -1044,6 +1044,7 @@
         "playlist": "Playlist",
         "capture": "Erfassung",
         "backup": "Sicherung",
+        "download": "Download",
         "sync": "Abgleich"
       },
       "none": "Noch keine letzte Aktivität.",

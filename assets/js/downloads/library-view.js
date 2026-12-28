@@ -2,7 +2,7 @@
 /* CrossWatch - Library tab markup */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { T, P, button, chips, cover, data, emptyState, esc, icon, markText, number, sizeText, when } from "./view.js";
+import { T, P, button, chips, cover, data, emptyState, esc, icon, markText, number, sizeText, tileTags, when } from "./view.js";
 
 export const L = (key, vars) => P(`lib.${key}`, vars);
 export const ORDERS = { title: false, added: true, year: true, size: true, rating: true, watched: true };
@@ -38,12 +38,11 @@ const facts = { size: (row) => sizeText(row.size), added: (row) => dayText(row.a
 
 const tick = (key, name, on) => `<input type="checkbox" data-pick="${esc(key)}" data-key="pick-${esc(key)}" aria-label="${esc(`${T("common.selection.select")}: ${name}`)}"${on ? " checked" : ""}>`;
 const pick = (key, name, on) => `<label class="cw-tl-select" title="${esc(T("common.selection.select"))}">${tick(key, name, on)}${icon("check")}</label>`;
-const badge = (symbol, label) => `<b title="${esc(label)}">${icon(symbol)}<span class="dlc-sr">${esc(label)}</span></b>`;
 
 export function tile(row, { key, on, mark, place, order }) {
-  const badges = `${row.watched === "yes" ? badge("visibility", watchedText(row)) : ""}${row.monitored ? "" : badge("bookmark_remove", T("library.downloads.notMonitored"))}`;
+  const tags = tileTags([row.watched === "yes" && [icon("visibility"), watchedText(row)], !row.monitored && [icon("search_off"), T("library.downloads.notMonitored")]], "lib-open", { cell: key });
   const say = mark ? `<span class="dlc-tile-say">${mark.state === "searching" ? icon("progress_activity") : ""}<span>${esc(markText(mark))}</span></span>` : row.status === "complete" ? "" : `<span class="dlc-tile-say">${icon(STATUS[row.status])}<span>${esc(statusText(row))}</span></span>`;
-  return `<li class="dlc-tile${mark ? ` is-${mark.state}` : ""}${on ? " is-on" : ""}" data-hold data-cell="${esc(key)}"><div class="dlc-tile-art"><button type="button" class="dlc-tile-open" data-act="lib-open" data-cell="${esc(key)}" data-key="lib-${esc(key)}" aria-label="${esc(row.title)}">${cover(row)}</button>${pick(key, row.title, on)}${badges ? `<span class="dlc-tile-tags">${badges}</span>` : ""}${say}</div>
+  return `<li class="dlc-tile${mark ? ` is-${mark.state}` : ""}${on ? " is-on" : ""}" data-hold data-cell="${esc(key)}"><div class="dlc-tile-art"><button type="button" class="dlc-tile-open" data-act="lib-open" data-cell="${esc(key)}" data-key="lib-${esc(key)}" aria-label="${esc(row.title)}">${cover(row)}</button>${pick(key, row.title, on)}${tags}${say}</div>
     <strong>${esc(row.title)}</strong><small>${esc([place, row.year || "", (facts[order] || facts.size)(row)].filter(Boolean).join(" · "))}</small></li>`;
 }
 

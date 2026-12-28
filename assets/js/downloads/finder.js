@@ -71,5 +71,5 @@ export function createFinder({ read, settled, coming, change, alive = () => true
 }
 
 export function searchParts(results) {
-  return (results || []).filter((row) => row.ok && row.search?.commands?.length).map((row) => ({ server: row.server || `${row.provider}:${row.instance}`, ...row.search }));
+  return (results || []).filter((row) => row.ok && row.search?.items?.length).map((row) => ({ server: row.server || `${row.provider}:${row.instance}`, ...row.search }));
 }

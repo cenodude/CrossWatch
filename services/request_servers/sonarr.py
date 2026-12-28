@@ -108,6 +108,8 @@ class Sonarr(ServarrClient):
     edit_ids = "seriesIds"
     item_path = "/series"
     block_field = "addImportListExclusion"
+    exclusion_path = "/importlistexclusion"
+    exclusion_id = "tvdbId"
     include = {"includeSeries": "true", "includeEpisode": "true"}
     unknown_items = "includeUnknownSeriesItems"
     missing_sort = "episodes.airDateUtc"
@@ -149,12 +151,17 @@ class Sonarr(ServarrClient):
                 if as_int(row.get("id")) in ids and as_int(row.get("seasonNumber")):
                     seasons.setdefault((as_int(row.get("seriesId")), as_int(row.get("seasonNumber"))), []).append(as_int(row.get("id")))
             for (series_id, number), found in seasons.items():
-                if series_id and len(found) >= SEASON_FROM:
+                if series_id and len(found) >= SEASON_FROM and self._season_missing(series_id, number) <= set(found):
                     sent.append(self.command("SeasonSearch", seriesId=series_id, seasonNumber=number))
                     single = [episode for episode in single if episode not in found]
         if single:
             sent.append(self.command("EpisodeSearch", episodeIds=single))
         return self.started(sent, ids)
+
+    def _season_missing(self, series_id: int, season: int) -> set[int]:
+        now = datetime.now(timezone.utc)
+        rows = as_rows(self.call("GET", f"{API}/episode", params={"seriesId": series_id, "seasonNumber": season}))
+        return {as_int(row.get("id")) for row in rows if as_int(row.get("seasonNumber")) == season and row.get("monitored") and not row.get("hasFile") and _has_aired(row, now)}
 
     def after(self, item_id: int, season: int, episode: int, count: int) -> list[dict[str, Any]]:
         now, out = datetime.now(timezone.utc), []
@@ -304,7 +311,7 @@ class Sonarr(ServarrClient):
                 sent.append(self.command("SeriesSearch", seriesId=series_id))
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, searching=True, search=self.started(sent, ids, whole=True))
+        return Result(UPDATED, searching=True, search=self.started(sent, ids, whole=True), looked=True)
 
     def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> Search | None:
         sent = []
@@ -480,7 +487,7 @@ class Sonarr(ServarrClient):
                 return self._recheck(title, exc, Result(ADDED, seasons=chosen, missing_seasons=missing, searching=search))
             return failure(rejected_placement(exc))
         item_id = as_int(created.get("id")) if isinstance(created, dict) else 0
-        return Result(ADDED, item_id=item_id, seasons=chosen, missing_seasons=missing, searching=search)
+        return Result(ADDED, item_id=item_id, seasons=chosen, missing_seasons=missing, searching=search, search=self.on_add(created) if search else None)
 
     def monitor(self, title: Title, choices: Choices) -> Result:
         try:
@@ -501,7 +508,7 @@ class Sonarr(ServarrClient):
             return Result(ALREADY_THERE, reason="available", item_id=item_id)
         wanted = [as_int(row.get("id")) for row in self._episodes(item_id) if row.get("monitored") and not row.get("hasFile") and as_int(row.get("id"))]
         search = self.started([self.command("SeriesSearch", seriesId=item_id)], wanted)
-        return Result(UPDATED, item_id=item_id, searching=True, search=search)
+        return Result(UPDATED, item_id=item_id, searching=True, search=search, looked=True)
 
     def calendar(self, start: date, end: date) -> list[dict[str, Any]]:
         params = {
@@ -528,6 +535,7 @@ class Sonarr(ServarrClient):
         return out
 
     def monitor_episodes(self, ids: Sequence[int]) -> Result:
+        changed, asked = False, []
         try:
             rows = [row for row in as_rows(self.call("GET", f"{API}/episode", params={"episodeIds": list(ids)})) if as_int(row.get("id")) in ids]
             if not rows:
@@ -536,7 +544,6 @@ class Sonarr(ServarrClient):
             if not rows:
                 return Result(ALREADY_THERE, reason="available")
             wanted = {as_int(row.get("id")) for row in rows}
-            changed, asked = False, []
             for series_id in sorted({as_int(row.get("seriesId")) for row in rows}):
                 series = self.call("GET", f"{API}/series/{series_id}")
                 if not isinstance(series, dict):
@@ -557,8 +564,8 @@ class Sonarr(ServarrClient):
             aired = sorted(as_int(row.get("id")) for row in rows if _has_aired(row, now))
             search = self.started([self.command("EpisodeSearch", episodeIds=aired)], aired) if aired else None
         except RequestServerError as exc:
-            return failure(exc)
-        return Result(UPDATED if off or changed or aired else ALREADY_THERE, searching=bool(aired), asked=asked, search=search)
+            return replace(failure(exc), asked=asked)
+        return Result(UPDATED if off or changed or aired else ALREADY_THERE, searching=bool(aired), asked=asked, search=search, looked=not (off or changed))
 
     def got(self, item_id: int, seasons: Sequence[int], episodes: Sequence[tuple[int, int]]) -> dict[int, list[int]]:
         out: dict[int, list[int]] = {}
@@ -641,7 +648,7 @@ class Sonarr(ServarrClient):
         if not changed and not off and not searched:
             reason = "" if open_seasons or not episodes else "available"
             return Result(ALREADY_THERE, reason=reason, item_id=item_id, seasons=chosen, missing_seasons=missing)
-        return Result(UPDATED, item_id=item_id, seasons=chosen, missing_seasons=missing, searching=bool(searched), search=search)
+        return Result(UPDATED, item_id=item_id, seasons=chosen, missing_seasons=missing, searching=bool(searched), search=search, looked=not (changed or off))
 
     @staticmethod
     def _existing(series: dict[str, Any]) -> Result:

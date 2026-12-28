@@ -12,7 +12,7 @@ from typing import Any
 
 from cw_platform import config_base
 from cw_platform.local_db import request_autopilot, request_library
-from services.request_servers import library, service
+from services.request_servers import events, library, service
 from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Title, Wiped, as_int, failure
 
 _LOG = logging.getLogger("crosswatch.request_servers")
@@ -39,20 +39,18 @@ def _saved(run: Any) -> None:
         _LOG.warning("a deleted title could not be saved: %s", exc)
 
 
-def _keep_away(server: service.Server, item: Mapping[str, Any]) -> None:
-    media, tmdb = "movie" if server.kind == "radarr" else "show", as_int(item.get("tmdbId"))
-    if tmdb:
-        _saved(lambda: request_autopilot.mark(config_base.CONFIG, "watchlist", ("", ""), [f"{media}:{tmdb}"], int(time.time())))
+def _tell(server: service.Server, item: Mapping[str, Any], how: str, person: str, error: Result | None = None, **more: Any) -> None:
+    media = {"type": "movie" if server.kind == "radarr" else "show", "tmdb": as_int(item.get("tmdbId")), "tvdb": as_int(item.get("tvdbId")), "title": item.get("title"), "year": item.get("year")}
+    events.record(events.DELETE, events.MANUAL, media, server, ok=error is None, reason=error.reason if error else "", people=[person], removed=how, **more)
 
 
-def _remove(server: service.Server, client: Any, item: Mapping[str, Any], *, files: bool, block: bool) -> int:
+def _remove(client: Any, item: Mapping[str, Any], *, files: bool, block: bool) -> int:
     number = as_int(item.get("id"))
     try:
         client.remove_item(number, files=files, block=block)
     except RequestServerError:
         if client.item(number) is not None:
             raise
-    _keep_away(server, item)
     return client.size_of(item) if files else 0
 
 
@@ -63,7 +61,7 @@ def _wipe(server: service.Server, client: Any, item: dict[str, Any], seasons: Se
     return wiped
 
 
-def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool = False, block: bool = False) -> Outcome:
+def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool = False, block: bool = False, person: str = "") -> Outcome:
     base, place, client, out = config_base.CONFIG, library.place_of(server), server.client(), Outcome()
     try:
         known = request_library.current(base, place, ids)
@@ -73,6 +71,8 @@ def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool =
     unclear, wrong = False, 0
     for number in ids:
         error: Result | None = None
+        item: dict[str, Any] | None = None
+        size, before = 0, len(out.done)
         try:
             item = client.item(number) if number in known else None
             if item is None:
@@ -82,13 +82,14 @@ def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool =
                     out.skipped += 1
                 continue
             if as_int(item.get(field_name)) != known[number][row_name]:
+                item = None
                 raise RequestServerError("title_changed")
             if op == "remove":
-                out.size += _remove(server, client, item, files=files, block=block)
+                size = _remove(client, item, files=files, block=block)
                 out.done.append(number)
             else:
                 wiped = _wipe(server, client, item)
-                out.size += wiped.size
+                size = wiped.size
                 error = wiped.error
                 if wiped.files and not error:
                     out.done.append(number)
@@ -96,6 +97,9 @@ def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool =
                     out.skipped += 1
         except RequestServerError as exc:
             error = failure(exc)
+        out.size += size
+        if item is not None and (error or len(out.done) > before):
+            _tell(server, item, op, person, error, files=files or op != "remove", size=size)
         if error is None:
             wrong = 0
             continue
@@ -110,18 +114,25 @@ def titles(server: service.Server, op: str, ids: Sequence[int], *, files: bool =
     return out
 
 
-def one(server: service.Server, title: Title, op: str, *, seasons: Sequence[int] = (), episodes: Sequence[int] = (), files: bool = False, block: bool = False) -> Result:
+def one(server: service.Server, title: Title, op: str, *, seasons: Sequence[int] = (), episodes: Sequence[int] = (), files: bool = False, block: bool = False, person: str = "") -> Result:
     client, place = server.client(), library.place_of(server)
+    item: dict[str, Any] = {}
     try:
         item = client.existing(title)
         number = as_int(item.get("id"))
         if op == "remove":
-            _remove(server, client, item, files=files, block=block)
+            size = _remove(client, item, files=files, block=block)
+            _tell(server, item, op, person, files=files, size=size)
             _saved(lambda: request_library.removed(config_base.CONFIG, place, [number]))
             return Result(UPDATED, item_id=number)
         wiped = _wipe(server, client, item, seasons, episodes)
     except RequestServerError as exc:
-        return failure(exc)
+        error = failure(exc)
+        if item:
+            _tell(server, item, op, person, error)
+        return error
+    if wiped.files or wiped.error:
+        _tell(server, item, op, person, wiped.error, files=True, size=wiped.size, seasons=list(seasons), episodes=len(episodes))
     whole = not (seasons or episodes or wiped.error)
     if wiped.files:
         _saved(lambda: request_library.emptied(config_base.CONFIG, place, [number]) if whole else request_library.stale(config_base.CONFIG, place))

@@ -1737,6 +1737,7 @@ export default {
       accounts.forEach((ref) => results.set(providerKey(ref), found.get(providerKey(ref)) || { ...ref, ok: false, reason: "unconfirmed" }));
       state.dl.results = results;
       window.dispatchEvent(new CustomEvent("cw:downloads-changed", { detail: { type, tmdb: String(item.tmdb) } }));
+      void window.CW?.ItemActions?.followSearch?.(data?.results, { title: item.title || "", type, tmdb: item.tmdb });
     };
     const dlSummary = () => T("library.downloads.sent", {count: [...state.dl.results.values()].filter((row) => row.ok).length});
     const dlActivate = (target) => {

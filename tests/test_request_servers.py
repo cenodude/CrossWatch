@@ -431,7 +431,7 @@ def test_releases_never_carry_their_download_address(server: Server) -> None:
     assert [(entry["guid"], entry["rejected"], entry["seeders"]) for entry in found] == [("h", False, None), ("g", True, 4)]
     assert "secret-key" not in json.dumps(found)
     server.on("POST", "/api/v3/release", (404, {"message": "gone"}))
-    assert Radarr(ARR).grab("g", 2).reason == "release_gone"
+    assert Radarr(ARR).grab(MOVIE, "g", 2).reason == "release_gone"
     server.on("GET", "/api/v3/qualityprofile", [{"id": 4}])
     assert Radarr(ARR).set_quality(MOVIE, 9).reason == "quality_profile_missing" and not server.sent("PUT")
 

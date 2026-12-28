@@ -265,7 +265,7 @@ SHOWN_PROBLEMS = 20
 
 def request_titles(
     cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, titles: Sequence[Title],
-    *, done: Callable[[Title, Result], Any], step: Callable[[int], Any], stopping: Callable[[], bool],
+    *, done: Callable[[Title, Result], Any], failed: Callable[[Title, Result], Any], step: Callable[[int], Any], stopping: Callable[[], bool],
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"added": 0, "already": 0, "failed": 0, "left": 0, "reason": "", "problems": []}
     unanswered = 0
@@ -286,6 +286,7 @@ def request_titles(
             continue
         unanswered = unanswered + 1 if result.reason in UNCERTAIN_CODES or result.reason == "unconfirmed" else 0
         out["failed"] += 1
+        failed(full, result)
         if len(out["problems"]) < SHOWN_PROBLEMS:
             out["problems"].append({"title": title.title, "year": title.year, "reason": result.reason})
         if result.reason in STOP_AT_ONCE or unanswered >= STOP_AFTER:

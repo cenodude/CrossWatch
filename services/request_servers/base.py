@@ -80,6 +80,9 @@ class Search:
         return {"commands": list(self.commands), "items": list(self.items), "since": self.since, **({"whole": True} if self.whole else {})}
 
 
+Asked = tuple[Title, list[tuple[int, int]]]
+
+
 @dataclass
 class Result:
     outcome: str
@@ -89,8 +92,9 @@ class Result:
     seasons: list[int] = field(default_factory=list)
     missing_seasons: list[int] = field(default_factory=list)
     searching: bool = False
-    asked: list[tuple[Title, list[tuple[int, int]]]] = field(default_factory=list)
+    asked: list[Asked] = field(default_factory=list)
     search: Search | None = None
+    looked: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {

@@ -11,8 +11,8 @@ export function wireStageSwipe(root, move, signal) {
   };
   root.addEventListener("touchstart", (event) => {
     end();
-    const card = event.target.closest?.(".dlc-stage[data-no-swipe]");
-    if (card && window.CW?.MobileUI?.mobile?.() && event.touches.length === 1) swipe = { card, x: event.touches[0].clientX, y: event.touches[0].clientY, dx: 0, on: false };
+    const card = event.target.closest?.("[data-no-swipe]");
+    if (card?.matches(".dlc-stage") && window.CW?.MobileUI?.mobile?.() && event.touches.length === 1) swipe = { card, x: event.touches[0].clientX, y: event.touches[0].clientY, dx: 0, on: false };
   }, { passive: true, signal });
   root.addEventListener("touchmove", (event) => {
     if (!swipe || event.touches.length !== 1) return;

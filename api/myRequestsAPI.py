@@ -6,16 +6,18 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
 
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse
 
 from _logging import log
+from api.metaAPI import trending_titles
 from cw_platform.access_policy import managed_profile_id, request_user
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id, normalize_overview_scope
-from services.request_servers import asks, autopilot, library, service
+from services.request_servers import asks, autopilot, events, library, service
 from services.request_servers.base import FAILED, RequestServerError, as_int
 from services.request_servers.personal import Viewer
 
@@ -24,6 +26,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 MAX_REMOVED = 500
 NEXT_SHOWS = 8
 NEXT_EPISODES = 3
+POPULAR = 10
 
 
 def _reply(body: Mapping[str, Any], status: int = 200) -> JSONResponse:
@@ -91,12 +94,27 @@ def api_my_requests_next(profile: str = Query("", max_length=80), request: Reque
     return _answer(run)
 
 
+@router.get("/popular")
+def api_my_requests_popular(request: Request = cast(Request, None)) -> JSONResponse:
+    def run() -> dict[str, Any]:
+        cfg, user = load_config() or {}, request_user(request)
+        asks.scope(user, False)
+        kinds = [kind for kind in service.MEDIA_KINDS if service.servers_for(cfg, user, kind)]
+        with ThreadPoolExecutor(max_workers=len(service.MEDIA_KINDS)) as pool:
+            lists = list(pool.map(lambda kind: trending_titles(cfg, kind, POPULAR, max_retries=0) or [], kinds))
+        titles = [{**row, "rank": rank} for rows in lists for rank, row in enumerate(rows, 1)]
+        library.attach(cfg, user, titles)
+        return {"titles": titles}
+
+    return _answer(run)
+
+
 @router.get("/search")
 def api_my_requests_search(
     server: str = Query(..., max_length=80), commands: str = Query(..., max_length=1200), items: str = Query(..., max_length=2400),
-    since: str = Query("", max_length=40), request: Request = cast(Request, None),
+    since: str = Query("", max_length=40), whole: bool = Query(False), request: Request = cast(Request, None),
 ) -> JSONResponse:
-    return _answer(lambda: service.search_result(asks.assigned(load_config() or {}, request_user(request), _place(server)).client(), commands, items, since))
+    return _answer(lambda: events.followed(asks.assigned(load_config() or {}, request_user(request), _place(server)), commands, items, since, whole=whole))
 
 
 @router.post("/again")

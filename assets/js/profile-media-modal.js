@@ -751,7 +751,7 @@
 
   const scrollToTabs = () => root.querySelector(".cw-mm-tabs")?.scrollIntoView?.({ block: "start" });
 
-  const DOWNLOAD_ICONS = { available: "download_done", partly_available: "incomplete_circle", downloading: "downloading", requested: "cloud_download", waiting: "schedule", not_monitored: "bookmark", not_requested: "download", unavailable: "cloud_off" };
+  const DOWNLOAD_ICONS = { available: "download_done", partly_available: "incomplete_circle", downloading: "downloading", requested: "cloud_download", waiting: "schedule", not_monitored: "search_off", not_requested: "download", unavailable: "cloud_off" };
 
   function downloadLook(target) {
     const say = (key, vars) => T(`library.downloads.${key}`, vars);
@@ -1191,7 +1191,7 @@
     if (key === "collection") return plural(have, "service");
     if (key === "synced" && !isMovie() && Array.isArray(entry.episodes)) return plural(entry.episodes.length, "episode");
     if (key === "synced") return plural(entry.count, "play");
-    return `${have} of ${total}`;
+    return T("dashboard.syncbar.progressOf", { done: have, total });
   }
 
   const COLL_PACKAGING = { keep_case: T("profile.media.pack.keepCase"), steelbook: "Steelbook", digipak: "Digipak", mediabook: "Mediabook", slipcover: "Slipcover", box_set: "Box set", other: T("profile.media.pack.other") };

@@ -912,6 +912,10 @@
         "showWatched_one": "显示 {{count}} 项已观看",
         "showWatched_other": "显示 {{count}} 项已观看",
         "hideWatched": "隐藏已观看",
+        "hiddenTitle": "已隐藏的消息",
+        "showHidden_one": "显示 {{count}} 条已隐藏的消息",
+        "showHidden_other": "显示 {{count}} 条已隐藏的消息",
+        "showAgain": "重新显示",
         "landedOne": "《{{title}}》可以观看了。",
         "landedMany_one": "{{count}} 部影片可以观看了。",
         "landedMany_other": "{{count}} 部影片可以观看了。",
@@ -954,7 +958,7 @@
         "eventDeleted": "已删除",
         "nothingHappened": "暂无动态。",
         "partly": "已完成 {{done}} / {{count}}。",
-        "follows": "依据其历史和观看列表",
+        "follows": "依据其历史",
         "everyone": "所有人",
         "hours_one": "{{count}} 小时",
         "hours_other": "{{count}} 小时",
@@ -965,15 +969,13 @@
         "field": {
           "hours": "时间",
           "episodes": "集数",
-          "count": "数量"
+          "count": "数量",
+          "ask_over": "影片数量"
         },
         "preview": "预览",
         "previewHide": "隐藏",
         "previewing": "正在检查将执行的操作...",
         "previewNothing": "目前不会执行任何操作。",
-        "previewSettling": "仍在读取观看列表，请稍后再试。",
-        "previewBaseline_one": "从现在开始生效。观看列表中已有的 {{count}} 部影片保持不变，只下载新增的。",
-        "previewBaseline_other": "从现在开始生效。观看列表中已有的 {{count}} 部影片保持不变，只下载新增的。",
         "inTime": "{{time}} 后",
         "runNow": "立即运行",
         "running": "正在运行...",
@@ -1000,7 +1002,7 @@
           },
           "watchlist": {
             "title": "下载我加入观看列表的影片",
-            "text": "当观看列表新增电影或剧集时，发送到对应服务器。",
+            "text": "一次新增超过 {{ask_over}} 时先询问我。",
             "runAsk": "立即下载观看列表中的新影片？",
             "did": "来自观看列表"
           },
@@ -1140,7 +1142,44 @@
             "rating": "您的评分",
             "watched": "最近观看"
           }
-        }
+        },
+        "listNotSynced": "尚未同步",
+        "listNone": "还没有同步对包含观看列表。这些同步对的账户会显示在这里。",
+        "listPairs": "打开同步对",
+        "listChoose": "请至少为一个账户选择电影或剧集。",
+        "listTurn_one": "{{count}} 项正在排队，每天最多 {{max}} 项。",
+        "listTurn_other": "{{count}} 项正在排队，每天最多 {{max}} 项。",
+        "waitTitle_one": "{{count}} 个新影片等待您的答复",
+        "waitTitle_other": "{{count}} 个新影片等待您的答复",
+        "waitLook": "查看",
+        "waitAll": "全部下载",
+        "waitNone": "全部跳过",
+        "waitGet": "下载",
+        "waitSkip": "跳过",
+        "waitAllAsk_one": "下载 {{count}} 项？",
+        "waitAllAsk_other": "下载全部 {{count}} 项？每天最多发送 {{max}} 项。",
+        "waitNoneAsk_one": "跳过 {{count}} 项？自动模式不会再次询问。",
+        "waitNoneAsk_other": "跳过全部 {{count}} 项？自动模式不会再次询问。",
+        "waitSent_one": "将下载 {{count}} 项。",
+        "waitSent_other": "将下载 {{count}} 项。",
+        "waitSkipped_one": "已跳过 {{count}} 项。",
+        "waitSkipped_other": "已跳过 {{count}} 项。",
+        "previewNoList": "请先为一个账户选择电影或剧集。",
+        "previewStart_one": "{{name}}：现有的 {{count}} 项保持不变，只下载新增的。",
+        "previewStart_other": "{{name}}：现有的 {{count}} 项保持不变，只下载新增的。",
+        "leftOut": "未包含",
+        "left": {
+          "there": "服务器上已有",
+          "watched": "已看过",
+          "dropped": "已弃看",
+          "excluded": "在服务器的排除列表中",
+          "no_match": "未找到匹配项",
+          "no_server": "没有对应的服务器",
+          "refused": "已被您跳过",
+          "settling": "稍后会再次检查",
+          "unread": "暂时无法检查"
+        },
+        "inEvents": "在事件中查看"
       },
       "delete": {
         "files": "删除文件",
@@ -1174,7 +1213,6 @@
       "everyone": "所有人",
       "admin": "管理员",
       "sumNone": "目前没有正在路上的影片。",
-      "sumEmpty": "你请求的影片都会显示在这里。",
       "sumComing_one": "{{count}} 部影片正在路上。",
       "sumComing_other": "{{count}} 部影片正在路上。",
       "sumReady_one": "{{count}} 部可以观看。",
@@ -1234,6 +1272,12 @@
       "removed": "已从列表中移除。",
       "nexts": "你正在看的剧集的下一集",
       "watchlist": "来自你的待看清单",
+      "popular": "本周热门",
+      "popularMovies": "本周热门电影",
+      "popularShows": "本周热门剧集",
+      "topMovie": "本周电影第 {{rank}} 名",
+      "topShow": "本周剧集第 {{rank}} 名",
+      "askThis": "请求这部",
       "done": "已观看",
       "doneShow_one": "显示 {{count}} 部已观看",
       "doneShow_other": "显示 {{count}} 部已观看",
@@ -2038,7 +2082,13 @@
       "plexUnlinked": "Plex SSO 已取消链接",
       "userAction": "用户动作",
       "ratingUpdated": "评分已更新",
-      "guardTriggered": "已触发保护"
+      "guardTriggered": "已触发保护",
+      "downloadSent": "已发送下载",
+      "downloadReplaced": "已替换下载",
+      "downloadDeleted": "已删除",
+      "downloadApproved": "已批准",
+      "downloadSkipped": "已跳过",
+      "downloadFailed": "下载失败"
     },
     "status": {
       "completed": "已完成",
@@ -2103,7 +2153,8 @@
       "capture": "调度和手动快照会显示在这里。",
       "backup": "调度、手动和自动备份会显示在这里。",
       "scrobble": "开始观看内容，就能在这里看到观看活动。",
-      "sync": "运行同步以开始在这里记录事件。"
+      "sync": "运行同步以开始在这里记录事件。",
+      "download": "您或自动模式发起的下载会显示在这里。"
     },
     "pageOf": "第 {{page}} 页，共 {{pages}} 页",
     "showing": {
@@ -2191,7 +2242,8 @@
       "capture": "快照",
       "backup": "备份",
       "scrobble": "播放记录上报",
-      "sync": "同步"
+      "sync": "同步",
+      "download": "下载"
     },
     "confirmClear": "要从归档中删除所有{{kind}}事件吗？\n\n这会清除{{kind}}活动记录。\n此操作无法恢复。",
     "archiveCleared_one": "归档已清除（剩余 {{count}} 个）。",
@@ -2312,7 +2364,8 @@
       "captures": "快照",
       "backups": "备份",
       "audits": "稽核",
-      "statistics": "统计数据"
+      "statistics": "统计数据",
+      "downloads": "下载"
     },
     "loadingStats": "正在加载统计数据…",
     "statsFailed": "无法加载统计数据。请尝试刷新。",
@@ -2499,7 +2552,7 @@
       "lookupFailed": "无法查找。你可能没有此服务的访问权限。",
       "failures": "失败",
       "syncActivity": "同步活动",
-      "show": "剧集",
+      "show": "显示",
       "period": "期间",
       "hideActivity": "隐藏同步活动",
       "calendarLabel": "活动日历，滚动以查看更多周",
@@ -2630,11 +2683,31 @@
       "share": "比例",
       "trend": "趋势",
       "loadFailed": "无法加载统计数据。",
-      "stoppedBefore": "完成前已停止"
+      "stoppedBefore": "完成前已停止",
+      "downloadSources": "下载来源",
+      "noDownloads": "此期间没有下载。"
     },
     "pageLoadFailed": "事件加载失败。请刷新页面后再试一次。",
     "collapse": "收合",
-    "expand": "展开"
+    "expand": "展开",
+    "download": {
+      "how": {
+        "watchlist": "观看列表",
+        "next": "后续剧集",
+        "missing": "缺失影片",
+        "stuck": "卡住的下载",
+        "manual": "手动"
+      },
+      "found": "已添加到 {{names}}",
+      "for": "为 {{names}}",
+      "by": "由 {{names}} 操作",
+      "stuck": "下载卡住了",
+      "sent": "已发送到 {{server}}",
+      "refused": "{{server}} 未执行",
+      "deletedTitle": "已从 {{server}} 移除，保留文件",
+      "deletedFiles": "已删除 {{server}} 上的文件",
+      "open": "打开影片"
+    }
   },
   "playlists": {
     "reconnectNeeded": "{{names}} 列表需要重新连接。请在「连接」中添加你的 API 读取访问令牌，然后再按一次「连接」。",

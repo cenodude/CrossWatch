@@ -70,7 +70,7 @@ async function fixture(t, { titles = [film(1, { title: "<b>Heat</b>" }), film(2,
       return route.fulfill({ json: body });
     }
     if (name === "library/ids") return route.fulfill({ json: { ok: true, ids: Object.groupBy ? Object.fromEntries(Object.entries(Object.groupBy(hits(), (row) => row.server)).map(([key, rows]) => [key, rows.map((row) => row.id)])) : {} } });
-    const json = { servers: { servers: [films, shows], profiles: [] }, queue: { transfers: [] }, state: { health: [], storage: [] }, next: { shows: [] }, watchlist: { items: [] }, autopilot: { settings: {}, limits: {}, running: [], log: [] }, missing: { items: [], page_size: 50, total: 0 }, search: { done: true, broken: false, found: [{ id: 3, quality: "HD" }] } }[name];
+    const json = { servers: { servers: [films, shows], profiles: [] }, queue: { transfers: [] }, state: { health: [], storage: [] }, next: { shows: [] }, watchlist: { items: [] }, autopilot: { settings: {}, limits: {}, running: [], log: [], watchlist: { accounts: [], go: 0, wait: 0, waiting: [], per_day: 25 } }, missing: { items: [], page_size: 50, total: 0 }, search: { done: true, broken: false, found: [{ id: 3, quality: "HD" }] } }[name];
     return route.fulfill({ json: { ok: true, ...json } });
   });
   await page.goto(`${HOST}/#downloads?view=library`);
@@ -97,7 +97,12 @@ test("titles are sent per server and at most a hundred at a time", () => {
 test("every title is there, escaped, and opens its own window", async (t) => {
   const { page, calls, titles } = await fixture(t);
   assert.deepEqual(await titles(), ["<b>Heat</b>", "Film 0002", "Show 3"]);
-  assert.equal(await page.locator('.dlc-tile-tags [title="Not monitored"]').count(), 1);
+  const tag = page.locator(".dlc-tile-tags>b").filter({ hasText: "Not monitored" });
+  assert.equal(await tag.count(), 1);
+  const width = () => tag.locator(".dlc-sr").evaluate((label) => label.getBoundingClientRect().width);
+  assert.equal(await width(), 1);
+  await tag.hover();
+  assert.equal(await width() > 60, true);
   await page.locator('[data-act="lib-open"]').first().click();
   assert.deepEqual(await calls(), [{ opened: "<b>Heat</b>" }]);
   await page.locator('[data-act="lib-mode"][data-value="list"]').click();

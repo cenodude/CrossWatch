@@ -236,6 +236,7 @@ def _tmdb_get_json(
     params: dict[str, Any] | None = None,
     *,
     timeout: float = 20.0,
+    max_retries: int | None = None,
 ) -> Any | None:
     from providers.metadata._meta_TMDB import TmdbProvider
 
@@ -247,7 +248,7 @@ def _tmdb_get_json(
         "metadata": {"backoff_max_retries": retries, "backoff_base_ms": int(base_s * 1000), "backoff_max_ms": int(max_s * 1000)},
     }
     try:
-        return TmdbProvider(lambda: cfg, lambda _: None).get_response(url, query, quiet_404=True, timeout=timeout).data
+        return TmdbProvider(lambda: cfg, lambda _: None).get_response(url, query, quiet_404=True, timeout=timeout, max_retries=max_retries).data
     except Exception:
         return None
 
@@ -2191,21 +2192,14 @@ def api_metadata_search(
     return JSONResponse({"ok": True, "results": out})
 
 
-@router.get("/api/metadata/trending", tags=["metadata"])
-def api_metadata_trending(
-    typ: str = Query("movie"),
-    limit: int = Query(12, ge=1, le=20),
-) -> JSONResponse:
-    cfg = load_config() or {}
+def trending_titles(cfg: dict[str, Any], typ: str, limit: int, *, max_retries: int | None = None) -> list[dict[str, Any]] | None:
     api_key = ((cfg.get("tmdb") or {}).get("api_key") or "").strip()
-    if not api_key:
-        return JSONResponse({"ok": False, "error": "TMDb key missing"}, status_code=200)
     entity = _norm_media_type(typ)
     base = "movie" if entity == "movie" else "tv"
     params: dict[str, Any] = {"api_key": api_key, "language": (cfg.get("ui") or {}).get("locale") or "en-US"}
-    data = _tmdb_get_json(f"https://api.themoviedb.org/3/trending/{base}/week", params, timeout=8)
+    data = _tmdb_get_json(f"https://api.themoviedb.org/3/trending/{base}/week", params, timeout=8, max_retries=max_retries) if api_key else None
     if not isinstance(data, dict):
-        return JSONResponse({"ok": False, "error": "trending failed"}, status_code=200)
+        return None
     out: list[dict[str, Any]] = []
     for raw in data.get("results") or []:
         tmdb_id = raw.get("id")
@@ -2223,6 +2217,20 @@ def api_metadata_trending(
         })
         if len(out) >= limit:
             break
+    return out
+
+
+@router.get("/api/metadata/trending", tags=["metadata"])
+def api_metadata_trending(
+    typ: str = Query("movie"),
+    limit: int = Query(12, ge=1, le=20),
+) -> JSONResponse:
+    cfg = load_config() or {}
+    if not ((cfg.get("tmdb") or {}).get("api_key") or "").strip():
+        return JSONResponse({"ok": False, "error": "TMDb key missing"}, status_code=200)
+    out = trending_titles(cfg, typ, limit)
+    if out is None:
+        return JSONResponse({"ok": False, "error": "trending failed"}, status_code=200)
     return JSONResponse({"ok": True, "results": out})
 
 

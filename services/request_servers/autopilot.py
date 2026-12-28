@@ -15,14 +15,14 @@ from _logging import log
 from cw_platform import config_base
 from cw_platform.local_db import request_autopilot as store
 from cw_platform.local_db import request_titles
-from services.request_servers import asks, library, problems, service
-from services.request_servers.base import FAILED, UNCERTAIN_CODES, RequestServerError, Result, Title, as_int
+from services.request_servers import events, library, problems, service, watchlist
+from services.request_servers.base import FAILED, UNCERTAIN_CODES, RequestServerError, Result, as_int
 from services.request_servers.personal import Viewer
 
 _LOG = logging.getLogger("crosswatch.request_servers")
 
 RULES = ("stuck", "next", "watchlist", "missing")
-LIMITS = {"hours": {"stuck": (1, 72), "missing": (6, 168)}, "episodes": {"next": (1, 10)}, "count": {"missing": (1, 25)}}
+LIMITS = {"hours": {"stuck": (1, 72), "missing": (6, 168)}, "episodes": {"next": (1, 10)}, "count": {"missing": (1, 25)}, "ask_over": {"watchlist": (1, 100)}}
 DAY = 86400
 PER_DAY = {"stuck": 20, "next": 40, "watchlist": 25, "missing": 200}
 SHOWS = 25
@@ -34,7 +34,6 @@ STUCK_EVERY = 10 * 60
 SIGNAL_EVERY = 60
 RETRY_AFTER = 30 * 60
 NOWHERE = ("", "")
-READY = "#ready"
 LAST = "#last"
 CURSOR = "#page"
 
@@ -56,8 +55,6 @@ class Step:
 @dataclass(frozen=True)
 class Plan:
     steps: list[Step]
-    note: str = ""
-    count: int = 0
     unread: tuple[str, ...] = ()
 
 
@@ -78,6 +75,8 @@ def clean(block: Mapping[str, Any]) -> dict[str, Any]:
             if rule in limits:
                 low, high = limits[rule]
                 out[rule][name] = min(high, max(low, as_int(given.get(name)) or default[name]))
+    accounts = block.get("watchlist")
+    out["watchlist"]["accounts"] = watchlist.clean(accounts.get("accounts") if isinstance(accounts, Mapping) else None)
     return out
 
 
@@ -92,14 +91,19 @@ def save(payload: Mapping[str, Any]) -> dict[str, Any]:
     saved, _ = config_base.update_config(apply)
     now = settings(saved)
     for rule in RULES:
-        started = now[rule]["enabled"] and not before[rule]["enabled"]
-        if started and rule in ("stuck", "watchlist") or rule == "watchlist" and now["profile"] != before["profile"]:
+        if rule == "stuck" and now[rule]["enabled"] and not before[rule]["enabled"]:
             store.forget_rule(config_base.CONFIG, rule)
         if now[rule] != before[rule] or now["profile"] != before["profile"]:
-            with _LOCK:
-                _NEXT.pop(rule, None)
-                _SIGNAL.pop(rule, None)
+            wake(rule)
+    if now["watchlist"] != before["watchlist"]:
+        watchlist.prepare(saved, now["watchlist"], before["watchlist"])
     return now
+
+
+def wake(rule: str) -> None:
+    with _LOCK:
+        _NEXT.pop(rule, None)
+        _SIGNAL.pop(rule, None)
 
 
 def _servers(cfg: Mapping[str, Any], feature: str) -> list[service.Server]:
@@ -182,55 +186,6 @@ def plan_next(cfg: dict[str, Any], options: Mapping[str, Any], now: int, profile
     return Plan(steps, unread=tuple(unread))
 
 
-def _key(media: Mapping[str, Any]) -> str:
-    return f"{media['type']}:{media['tmdb']}"
-
-
-def plan_watchlist(cfg: dict[str, Any], now: int, profile: str, *, live: bool) -> Plan:
-    viewer, base = Viewer(cfg, profile), config_base.CONFIG
-    if not viewer.current("watchlist"):
-        return Plan([], note="settling")
-    seen = store.seen(base, "watchlist", NOWHERE)
-    if READY not in seen:
-        rows = list(viewer.wanted())
-        if live:
-            store.mark(base, "watchlist", NOWHERE, [*map(_key, rows), READY], now)
-        return Plan([], note="baseline", count=len(rows))
-    known, steps, there = library.Library(cfg, None), [], []
-    for media in viewer.wanted():
-        if _key(media) in seen:
-            continue
-        ids = {"tmdb": media["tmdb"], "tvdb": media["tvdb"]}
-        if not known.missing({"type": media["type"], "ids": ids}):
-            if media["type"] not in known.unread:
-                there.append(_key(media))
-            continue
-        servers = [server for server in service.preselect(service.servers_for(cfg, None, media["type"]), anime=_anime(cfg, media)) if not service.setup_needed(server.block)]
-        if servers:
-            title = Title(media["type"], title=media["title"], year=media["year"], **ids)
-            steps.append(Step(servers[0], media, _key(media), now, lambda _client, title=title, server=servers[0]: _request(cfg, server, title, profile)))
-    if live and there:
-        store.mark(base, "watchlist", NOWHERE, there, now)
-    return Plan(steps)
-
-
-def _anime(cfg: Mapping[str, Any], media: Mapping[str, Any]) -> bool:
-    servers = service.servers_for(cfg, None, str(media["type"]))
-    if len(servers) < 2 or not any("anime" in server.uses for server in servers):
-        return False
-    from api.manualAPI import _manual_title_is_anime
-
-    return bool(_manual_title_is_anime(dict(cfg), media["type"], media["tmdb"]))
-
-
-def _request(cfg: Mapping[str, Any], server: service.Server, title: Title, profile: str) -> Result:
-    result = service.request_title(cfg, None, server.kind, server.instance, title)
-    if result.outcome != FAILED:
-        library.remember_result(server, title, result)
-        asks.record(cfg, asks.profile_owner(profile), server, title, result, via="autopilot")
-    return result
-
-
 def plan_missing(cfg: dict[str, Any], options: Mapping[str, Any], now: int, profile: str, *, live: bool) -> Plan:
     base, steps, unread, viewer = config_base.CONFIG, [], [], Viewer(cfg, profile)
     for server in _servers(cfg, "missing"):
@@ -267,26 +222,31 @@ def make_plan(cfg: dict[str, Any], rule: str, chosen: Mapping[str, Any], now: in
         return plan_stuck(cfg, chosen[rule], now, live=live)
     if rule == "next":
         return plan_next(cfg, chosen[rule], now, chosen["profile"])
-    if rule == "watchlist":
-        return plan_watchlist(cfg, now, chosen["profile"], live=live)
     return plan_missing(cfg, chosen[rule], now, chosen["profile"], live=live)
 
 
 def preview(cfg: dict[str, Any], rule: str, chosen: Mapping[str, Any]) -> dict[str, Any]:
+    if rule == "watchlist":
+        return watchlist.preview(cfg, chosen[rule])
     plan = make_plan(cfg, rule, chosen, int(time.time()), live=False)
     return {
         "steps": [{"server": f"{step.server.kind.upper()}:{step.server.instance}", "label": step.server.label, "media": _media(step.media), "due": step.due} for step in plan.steps],
-        "note": plan.note, "count": plan.count, "unread": list(plan.unread),
+        "unread": list(plan.unread),
     }
 
 
-def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[int, bool]:
+def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[int, int]:
     base, now, chosen = config_base.CONFIG, int(time.time()), settings(cfg)
+    if rule == "watchlist":
+        return watchlist.run(cfg, chosen[rule], now, PER_DAY[rule] - store.done_since(base, rule, now - DAY))
+    if rule == events.SEARCHED:
+        found, unread = events.look_back(cfg, now)
+        return found, RETRY_AFTER if unread else 0
     if rule == "next":
         store.forget_before(base, rule, now - NEXT_AGAIN)
     plan = make_plan(cfg, rule, chosen, now, live=True)
     left = PER_DAY[rule] - store.done_since(base, rule, now - DAY)
-    done, again, closed = 0, bool(plan.unread) or plan.note == "settling", set()
+    done, again, closed = 0, bool(plan.unread), set()
     for step in plan.steps:
         place = library.place_of(step.server)
         if step.due > now and not at_once or place in closed:
@@ -307,7 +267,7 @@ def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[
         done += result.outcome != FAILED
     if rule == "missing" and (done or not again):
         store.mark(base, rule, NOWHERE, [LAST], now)
-    return done, again
+    return done, RETRY_AFTER if again else 0
 
 
 def _finish(rule: str, step: Step, result: Result, now: int) -> None:
@@ -316,16 +276,22 @@ def _finish(rule: str, step: Step, result: Result, now: int) -> None:
     if rule == "stuck":
         store.unmark(base, rule, place, [step.key])
     else:
-        store.mark(base, rule, NOWHERE if rule == "watchlist" else place, step.key.split(","), now)
+        store.mark(base, rule, place, step.key.split(","), now)
     ok = result.outcome != FAILED
+    op, problem = (events.REPLACE, str(step.media.get("problem") or "")) if rule == "stuck" else (events.REQUEST, "")
+    if ok and (result.looked or op == events.REPLACE):
+        events.wait(step.server, result.search, rule, op=op, problem=problem)
+    else:
+        events.record(op, rule, step.media, step.server, ok=ok, reason=result.reason, problem=problem)
     log(f"Autopilot ({rule}): {result.outcome}{f', {result.reason}' if result.reason else ''} ({step.media.get('title')}, {step.server.instance})", level="INFO" if ok else "WARN", module=step.server.kind.upper())
 
 
-def _signal(cfg: dict[str, Any], rule: str, profile: str) -> str:
+def _signal(cfg: dict[str, Any], rule: str, chosen: Mapping[str, Any]) -> str:
+    if rule == "watchlist":
+        return watchlist.signal(cfg, chosen[rule])
     from api.profileAPI import history_cache_version
 
-    sources = ("watchlist",) if rule == "watchlist" else ("synced", "scrobble")
-    parts = [history_cache_version(cfg, source, profile) for source in sources]
+    parts = [history_cache_version(cfg, source, chosen["profile"]) for source in ("synced", "scrobble")]
     return "|".join(parts) if all(parts) else ""
 
 
@@ -338,7 +304,7 @@ def _due(cfg: dict[str, Any], rule: str, chosen: Mapping[str, Any], now: float) 
         last = store.seen(config_base.CONFIG, rule, NOWHERE).get(LAST, 0)
         return now - last >= chosen[rule]["hours"] * 3600
     _NEXT[rule] = now + SIGNAL_EVERY
-    signal = _signal(cfg, rule, chosen["profile"]) + f"|{library.revision(cfg, None)}"
+    signal = _signal(cfg, rule, chosen) + f"|{library.revision(cfg, None)}"
     if _SIGNAL.get(rule) == signal:
         return False
     _SIGNAL[rule] = signal
@@ -352,7 +318,7 @@ def start(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> bool:
         _RUNNING.add(rule)
 
     def work() -> None:
-        again = True
+        again = RETRY_AFTER
         try:
             _done, again = run_rule(cfg, rule, at_once=at_once)
         except Exception:
@@ -362,7 +328,7 @@ def start(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> bool:
                 _RUNNING.discard(rule)
                 if again:
                     _SIGNAL.pop(rule, None)
-                    _NEXT[rule] = time.time() + RETRY_AFTER
+                    _NEXT[rule] = time.time() + again
                 elif rule == "stuck":
                     _NEXT[rule] = time.time() + STUCK_EVERY
 
@@ -378,11 +344,14 @@ def running() -> list[str]:
 def run_once(cfg: dict[str, Any], busy: Callable[[], bool]) -> None:
     chosen = settings(cfg)
     active = [rule for rule in RULES if chosen[rule]["enabled"]]
-    if not active or running() or not service.list_servers(cfg) or busy():
+    if running() or not service.list_servers(cfg) or busy():
+        return
+    now = time.time()
+    if now >= _NEXT.get(events.SEARCHED, 0) and store.older(config_base.CONFIG, events.SEARCHED, int(now) - events.LOOK_AFTER):
+        start(cfg, events.SEARCHED)
         return
     if any(rule in active for rule in ("next", "watchlist")):
         library.refresh(cfg, None)
-    now = time.time()
     for rule in active:
         if _due(cfg, rule, chosen, now):
             start(cfg, rule)

@@ -912,6 +912,10 @@
         "showWatched_one": "Show {{count}} watched",
         "showWatched_other": "Show {{count}} watched",
         "hideWatched": "Hide watched",
+        "hiddenTitle": "Hidden messages",
+        "showHidden_one": "Show {{count}} hidden message",
+        "showHidden_other": "Show {{count}} hidden messages",
+        "showAgain": "Show again",
         "landedOne": "{{title}} is ready to watch.",
         "landedMany_one": "{{count}} title is ready to watch.",
         "landedMany_other": "{{count}} titles are ready to watch.",
@@ -954,7 +958,7 @@
         "eventDeleted": "Deleted",
         "nothingHappened": "Nothing happened here yet.",
         "partly": "{{done}} of {{count}} done.",
-        "follows": "Follow the history and watchlist of",
+        "follows": "Follow the history of",
         "everyone": "Everyone",
         "hours_one": "{{count}} hour",
         "hours_other": "{{count}} hours",
@@ -965,15 +969,13 @@
         "field": {
           "hours": "Time",
           "episodes": "Episodes",
-          "count": "How many"
+          "count": "How many",
+          "ask_over": "How many titles"
         },
         "preview": "Preview",
         "previewHide": "Hide",
         "previewing": "Checking what it would do...",
         "previewNothing": "Right now it would do nothing.",
-        "previewSettling": "Your watchlist is still being read. Try again in a moment.",
-        "previewBaseline_one": "It starts from now. The {{count}} title already on your watchlist is left alone, only new ones are downloaded.",
-        "previewBaseline_other": "It starts from now. The {{count}} titles already on your watchlist are left alone, only new ones are downloaded.",
         "inTime": "in {{time}}",
         "runNow": "Run now",
         "running": "Running...",
@@ -1000,7 +1002,7 @@
           },
           "watchlist": {
             "title": "Download what I add to my watchlist",
-            "text": "When a movie or show is new on the watchlist, send it to the right server.",
+            "text": "Ask me first when more than {{ask_over}} are new at once.",
             "runAsk": "Download the new titles on your watchlist now?",
             "did": "From the watchlist"
           },
@@ -1140,7 +1142,44 @@
             "rating": "Your rating",
             "watched": "Last watched"
           }
-        }
+        },
+        "listNotSynced": "Not synced yet",
+        "listNone": "No sync pair has a watchlist yet. The accounts of those pairs show up here.",
+        "listPairs": "Open sync pairs",
+        "listChoose": "Choose movies or shows for at least one account.",
+        "listTurn_one": "{{count}} title waits its turn, at most {{max}} a day.",
+        "listTurn_other": "{{count}} titles wait their turn, at most {{max}} a day.",
+        "waitTitle_one": "{{count}} new title waits for your answer",
+        "waitTitle_other": "{{count}} new titles wait for your answer",
+        "waitLook": "Look at them",
+        "waitAll": "Download all",
+        "waitNone": "Skip all",
+        "waitGet": "Download",
+        "waitSkip": "Skip",
+        "waitAllAsk_one": "Download {{count}} title?",
+        "waitAllAsk_other": "Download all {{count}} titles? At most {{max}} go out a day.",
+        "waitNoneAsk_one": "Skip {{count}} title? Autopilot will not ask again.",
+        "waitNoneAsk_other": "Skip all {{count}} titles? Autopilot will not ask again.",
+        "waitSent_one": "{{count}} title will be downloaded.",
+        "waitSent_other": "{{count}} titles will be downloaded.",
+        "waitSkipped_one": "{{count}} title skipped.",
+        "waitSkipped_other": "{{count}} titles skipped.",
+        "previewNoList": "Choose movies or shows for an account first.",
+        "previewStart_one": "{{name}}: the {{count}} title on it now is left alone, only new ones are downloaded.",
+        "previewStart_other": "{{name}}: the {{count}} titles on it now are left alone, only new ones are downloaded.",
+        "leftOut": "Left out",
+        "left": {
+          "there": "Already on the server",
+          "watched": "Already watched",
+          "dropped": "Dropped",
+          "excluded": "On the exclusion list of the server",
+          "no_match": "No match found",
+          "no_server": "No server for it",
+          "refused": "Skipped by you",
+          "settling": "Checked again soon",
+          "unread": "Could not be checked yet"
+        },
+        "inEvents": "Show in Events"
       },
       "delete": {
         "files": "Delete files",
@@ -1174,7 +1213,6 @@
       "everyone": "Everyone",
       "admin": "Administrator",
       "sumNone": "Nothing is on its way right now.",
-      "sumEmpty": "Everything you ask for shows up here.",
       "sumComing_one": "{{count}} title is on its way.",
       "sumComing_other": "{{count}} titles are on their way.",
       "sumReady_one": "{{count}} is ready to watch.",
@@ -1234,6 +1272,12 @@
       "removed": "Removed from the list.",
       "nexts": "Next episodes of what you watch",
       "watchlist": "From your watchlist",
+      "popular": "Popular this week",
+      "popularMovies": "Popular movies this week",
+      "popularShows": "Popular shows this week",
+      "topMovie": "Number {{rank}} movie this week",
+      "topShow": "Number {{rank}} show this week",
+      "askThis": "Ask for this one",
       "done": "Watched",
       "doneShow_one": "Show {{count}} watched",
       "doneShow_other": "Show {{count}} watched",
@@ -2038,7 +2082,13 @@
       "plexUnlinked": "Plex SSO unlinked",
       "userAction": "User action",
       "ratingUpdated": "Rating updated",
-      "guardTriggered": "Guard triggered"
+      "guardTriggered": "Guard triggered",
+      "downloadSent": "Download sent",
+      "downloadReplaced": "Download replaced",
+      "downloadDeleted": "Deleted",
+      "downloadApproved": "Approved",
+      "downloadSkipped": "Skipped",
+      "downloadFailed": "Download failed"
     },
     "status": {
       "completed": "Completed",
@@ -2103,7 +2153,8 @@
       "capture": "Scheduled and manual captures will appear here.",
       "backup": "Scheduled, manual and automatic backups will appear here.",
       "scrobble": "Start watching something to see watching activity here.",
-      "sync": "Run a sync to start recording events here."
+      "sync": "Run a sync to start recording events here.",
+      "download": "Downloads that you or Autopilot start will appear here."
     },
     "pageOf": "Page {{page}} of {{pages}}",
     "showing": {
@@ -2191,7 +2242,8 @@
       "capture": "capture",
       "backup": "backup",
       "scrobble": "scrobble",
-      "sync": "sync"
+      "sync": "sync",
+      "download": "download"
     },
     "confirmClear": "Delete all {{kind}} events from the archive?\n\nThis clears the {{kind}} activity history.\nThis cannot be undone.",
     "archiveCleared_one": "Archive cleared ({{count}} remaining).",
@@ -2312,7 +2364,8 @@
       "captures": "Captures",
       "backups": "Backups",
       "audits": "Audits",
-      "statistics": "Statistics"
+      "statistics": "Statistics",
+      "downloads": "Downloads"
     },
     "loadingStats": "Loading statistics…",
     "statsFailed": "Failed to load statistics. Try refreshing.",
@@ -2630,11 +2683,31 @@
       "share": "Share",
       "trend": "Trend",
       "loadFailed": "Failed to load statistics.",
-      "stoppedBefore": "Stopped before completion"
+      "stoppedBefore": "Stopped before completion",
+      "downloadSources": "Where downloads came from",
+      "noDownloads": "No downloads in this period."
     },
     "pageLoadFailed": "Events failed to load. Refresh the page and try again.",
     "collapse": "Collapse",
-    "expand": "Expand"
+    "expand": "Expand",
+    "download": {
+      "how": {
+        "watchlist": "Watchlist",
+        "next": "Next episodes",
+        "missing": "Missing titles",
+        "stuck": "Stuck download",
+        "manual": "By hand"
+      },
+      "found": "Added to {{names}}",
+      "for": "For {{names}}",
+      "by": "By {{names}}",
+      "stuck": "The download was stuck",
+      "sent": "Sent to {{server}}",
+      "refused": "{{server}} did not do it",
+      "deletedTitle": "Removed from {{server}}, files kept",
+      "deletedFiles": "Files deleted on {{server}}",
+      "open": "Open title"
+    }
   },
   "playlists": {
     "reconnectNeeded": "{{names}} lists need a reconnect. Add your API Read Access Token in Connections and click Connect again.",

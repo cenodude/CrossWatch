@@ -1228,7 +1228,7 @@
     partly_available: ["incomplete_circle", "library.downloads.partly"],
     requested: ["cloud_download", "library.downloads.missing"],
     waiting: ["schedule", "library.downloads.waiting"],
-    not_monitored: ["bookmark", "library.downloads.notMonitored"],
+    not_monitored: ["search_off", "library.downloads.notMonitored"],
   };
 
   function downloadLabel(item) {
@@ -1254,5 +1254,22 @@
 
   const downloadError = (code, name) => T(`library.downloads.errors.${Object.keys(DOWNLOAD_ERRORS).find((key) => DOWNLOAD_ERRORS[key].includes(code)) || "unreachable"}`, { name });
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError, askDelete };
+  const say = (text, ok = true) => (window.cxToast ? window.cxToast(text, ok) : toast.show(Symbol("say"), { tone: ok ? "ok" : "bad", text }));
+
+  async function followSearch(results, { title = "", type = "", tmdb = "" } = {}) {
+    if (!(results || []).some((row) => row.ok && row.search?.items?.length)) return null;
+    const { createFinder, searchParts } = await import(`/assets/js/downloads/finder.js?v=${encodeURIComponent(window.APP_VERSION || "")}`).catch(() => ({}));
+    if (!createFinder) return null;
+    const parts = searchParts(results);
+    const read = async ({ server, commands, items, since, whole }) => {
+      const query = new URLSearchParams({ server, commands: commands.join(), items: items.join(), since, whole: String(!!whole) });
+      return fetch(`/api/requests/mine/search?${query}`, { credentials: "same-origin", cache: "no-store" }).then((res) => res.json()).catch(() => ({ ok: false }));
+    };
+    const settled = async () => window.dispatchEvent(new CustomEvent("cw:downloads-changed", { detail: { type, tmdb: String(tmdb) } }));
+    const result = await createFinder({ read, settled, coming: () => [], change: () => {} }).follow(parts, [{ key: "search", title, items: parts.flatMap((part) => part.items.map((item) => `${part.server}|${item}`)) }]);
+    if (result) say(T(`library.downloads.page.${result.found ? "foundOne" : result.broken ? "brokenOne" : "foundNone"}`, { title }), !result.broken || !!result.found);
+    return result;
+  }
+
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError, followSearch, say, askDelete };
 })();

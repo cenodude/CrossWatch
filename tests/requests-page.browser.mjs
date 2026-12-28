@@ -17,10 +17,10 @@ const now = Math.floor(Date.now() / 1000);
 const row = (id, type, title, extra = {}) => ({ id, server: type === "movie" ? FILMS : SHOWS, owner: "p:a", mine: true, media: { type, tmdb: id, tvdb: 0, title, year: 2000 }, seasons: [], episodes: [], via: "", asked_at: now - id * HOUR, state: "requested", have: 0, total: 0, more: false, date: "", done_at: 0, checked_at: 0, ...extra });
 const live = (id, extra = {}) => ({ id, state: "downloading", size: 10 * GB, left: 5 * GB, speed: 0, seconds: 600, episodes: [], ...extra });
 
-async function fixture(t, { admin = false, write = true, phone = false, list = servers, viewAs = "", rows = null, zone = undefined } = {}) {
+async function fixture(t, { admin = false, write = true, phone = false, list = servers, viewAs = "", rows = null, zone = undefined, popular = null, motion = "reduce" } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: phone ? { width: 390, height: 760 } : { width: 1400, height: 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce", timezoneId: zone });
+  const page = await browser.newPage({ viewport: phone ? { width: 390, height: 760 } : { width: 1400, height: 900 }, isMobile: phone, hasTouch: phone, reducedMotion: motion, timezoneId: zone });
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -69,7 +69,8 @@ async function fixture(t, { admin = false, write = true, phone = false, list = s
       search: { done: true, broken: false, found: [] },
       watched: { requests: state.watched },
       next: { shows: rows ? [] : [{ server: SHOWS, media: { type: "show", tmdb: 70, title: "Severance", season: 1, episode: 3 }, episodes: [{ id: 41, season: 1, episode: 4, title: "Four" }] }] },
-      watchlist: { items: [{ type: "movie", tmdb: 1, title: "Heat" }, { type: "movie", tmdb: 90, title: "Your Name.", year: 2016 }] },
+      popular: { titles: popular || [] },
+      watchlist: { items: rows && !popular ? [] : [{ type: "movie", tmdb: 1, title: "Heat" }, { type: "movie", tmdb: 90, title: "Your Name.", year: 2016 }] },
     }[name];
     return route.fulfill({ json: { ok: true, ...json } });
   });
@@ -198,6 +199,87 @@ test("an empty list invites, and no server explains what is missing", async (t) 
   const none = await fixture(t, { list: [] });
   assert.match(await none.page.locator("#my-requests").innerText(), /Ask your administrator/);
   assert.equal(none.state.calls.length, 1);
+});
+
+const hit = (rank, type, tmdb, title, extra = {}) => ({ rank, type, tmdb, title, year: 2024, overview: `About ${title}`, vote_average: 7.5, ...extra });
+const hits = [hit(1, "movie", 81, "<i>Wicked</i>"), hit(2, "movie", 82, "Owned", { download: "available" }), hit(3, "movie", 83, "Later"), hit(1, "show", 84, "Fallout"), hit(2, "show", 85, "Shogun", { download: "not_monitored" })];
+const spot = (page) => page.locator(".req-spot .dlc-title span").innerText();
+
+test("an empty list opens with popular titles you can ask for", async (t) => {
+  const { page } = await fixture(t, { rows: [], popular: hits });
+  assert.equal(await spot(page), "<i>Wicked</i>");
+  assert.deepEqual(await page.locator(".req-picks button").evaluateAll((all) => all.map((node) => node.getAttribute("aria-label"))), ["<i>Wicked</i>", "Fallout", "Shogun", "Later"]);
+  assert.deepEqual(await page.locator('[data-slot="popular"] [data-act="request"]').evaluateAll((all) => all.map((node) => node.dataset.title)), ["<i>Wicked</i>", "Later", "Fallout", "Shogun"]);
+  await page.locator(".req-picks button").nth(1).click();
+  assert.equal(await spot(page), "Fallout");
+  await page.locator('[data-key="spot-ask"]').click();
+  await page.locator('[data-key="spot-open"]').click();
+  assert.deepEqual(await page.evaluate(() => window.calls), [{ picker: "Fallout" }, { opened: "Fallout", options: {} }]);
+});
+
+test("popular titles stay below your own requests and say what you asked for", async (t) => {
+  const { page } = await fixture(t, { popular: [hit(1, "movie", 2, "Barbie"), hit(2, "movie", 3, "Dune"), ...hits.slice(2)] });
+  assert.equal(await page.locator(".req-spot").count(), 0);
+  const first = page.locator('[data-slot="popular"] li').first();
+  assert.match(await first.innerText(), /Asked/);
+  assert.doesNotMatch(await page.locator('[data-slot="popular"] li').nth(1).innerText(), /Asked/);
+  assert.equal(await first.locator('[data-act="request"]').count(), 0);
+  await page.locator('[data-act="type"][data-value="show"]').click();
+  assert.equal(await page.locator('[data-scroll="popular-movie"]').count(), 0);
+  assert.equal(await page.locator('[data-scroll="popular-show"] li').count(), 2);
+});
+
+test("a title without artwork does not borrow the previous one", async (t) => {
+  const { page } = await fixture(t, { rows: [], popular: hits });
+  await page.route((url) => url.pathname.endsWith("/tv/84") && url.searchParams.get("kind") === "backdrop", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.waitForSelector(".req-spot .dlc-stage-art img[data-on]");
+  await page.locator(".req-picks button").nth(1).click();
+  await page.waitForFunction(() => !document.querySelector(".req-spot .dlc-stage-art img"));
+});
+
+test("the banner keeps its height for every title", async (t) => {
+  const { page } = await fixture(t, { rows: [], popular: hits.map((item, at) => ({ ...item, title: at ? item.title : "A very long title that needs more room", overview: "Word ".repeat(at * 25) })) });
+  assert.equal(await page.locator('[data-slot="summary"]').innerText(), "");
+  await page.route((url) => url.pathname.endsWith("/tv/84") && url.searchParams.get("kind") === "logo", (route) => route.fulfill({ status: 404, body: "" }));
+  for (const [width, height] of [[360, 640], [844, 390], [1024, 768], [1400, 900]]) {
+    await page.setViewportSize({ width, height });
+    const seen = new Set();
+    for (const pick of await page.locator(".req-picks button").all()) {
+      await pick.click();
+      await page.waitForFunction(() => !document.querySelector(".req-logo:not([data-on])"));
+      seen.add(await page.locator(".req-spot").evaluate((node) => Math.round(node.getBoundingClientRect().height)));
+    }
+    assert.equal(seen.size, 1, `${width}x${height}: ${[...seen]}`);
+  }
+});
+
+test("removing the last request keeps the type filter within reach", async (t) => {
+  const { page } = await fixture(t, { rows: [row(9, "movie", "Tenet")], popular: hits });
+  await page.locator('[data-act="type"][data-value="movie"]').click();
+  await page.locator('.dlc-stage [data-act="menu"]').click();
+  await page.getByRole("menuitem", { name: /Remove from the list/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove from the list" }).click();
+  await page.waitForSelector(".req-spot");
+  await page.locator('[data-act="type"][data-value=""]').click();
+  assert.equal(await page.locator('[data-scroll="popular-show"]').count(), 1);
+});
+
+test("without write permission popular titles can only be opened", async (t) => {
+  const { page } = await fixture(t, { rows: [], popular: hits, write: false });
+  assert.equal(await page.locator('[data-act="request"],[data-act="ask"]').count(), 0);
+  assert.equal(await page.locator('[data-key="spot-open"]').count(), 1);
+});
+
+test("the popular titles take turns once and stop when you pick one", async (t) => {
+  const { page } = await fixture(t, { rows: [], popular: hits, motion: "no-preference" });
+  const over = () => page.evaluate(() => document.querySelector(".req-picks [aria-pressed=true] i").dispatchEvent(new AnimationEvent("animationend", { animationName: "req-turn", bubbles: true })));
+  await over();
+  assert.equal(await spot(page), "Fallout");
+  for (let turn = 0; turn < 3; turn += 1) await over();
+  assert.equal(await spot(page), "<i>Wicked</i>");
+  assert.equal(await page.locator(".req-spot.is-still").count(), 1);
+  await over();
+  assert.equal(await spot(page), "<i>Wicked</i>");
 });
 
 test("on a phone the card swipes, posters hold and nothing runs off the screen", async (t) => {

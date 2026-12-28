@@ -15,10 +15,10 @@ const shows = { id: "SHOWS:default", kind: "shows", name: "Shows", label: "Shows
 const movie = (tmdb, title) => ({ type: "movie", tmdb, title, year: 1995 });
 const part = (number) => ({ type: "show", tmdb: 7, title: "Silo", season: 1, episode: number, episode_title: `Part ${number}` });
 const row = (id, media, extra = {}) => ({ key: `k${id}`, id, media, name: `release.${id}`, episodes: media.type === "show" ? [media] : [], items: [id], state: "downloading", size: 10 * GB, left: 5 * GB, percent: 50, seconds: 500, speed: 10 * 1024 ** 2, quality: "WEBDL-1080p", indexer: "", problem: null, ...extra });
-const rule = (enabled = false) => ({ profile: "", stuck: { enabled, hours: 6 }, next: { enabled: false, episodes: 3 }, watchlist: { enabled: false }, missing: { enabled: false, hours: 12, count: 5 } });
-const limits = { hours: { stuck: [1, 72], missing: [6, 168] }, episodes: { next: [1, 10] }, count: { missing: [1, 25] } };
+const rule = (enabled = false) => ({ profile: "", stuck: { enabled, hours: 6 }, next: { enabled: false, episodes: 3 }, watchlist: { enabled: false, ask_over: 10, accounts: {} }, missing: { enabled: false, hours: 12, count: 5 } });
+const limits = { hours: { stuck: [1, 72], missing: [6, 168] }, episodes: { next: [1, 10] }, count: { missing: [1, 25] }, ask_over: { watchlist: [1, 100] } };
 
-async function fixture(t, { servers = [films, shows], width = 1400, view = "", phone = false, broken = "", storage } = {}) {
+async function fixture(t, { servers = [films, shows], width = 1400, view = "", phone = false, broken = "", storage, lists = {} } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: phone ? 390 : width, height: phone ? 760 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
@@ -27,12 +27,13 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const state = {
-    calls: [], posts: [], finds: [], down: new Set(), servers: [...servers], storage, autopilot: rule(),
+    calls: [], posts: [], finds: [], down: new Set(), servers: [...servers], storage, autopilot: rule(), watchlist: { accounts: [], go: 0, wait: 0, waiting: [], per_day: 25, ...lists }, preview: {},
     queue: {
       [films.id]: [row(1, movie(1, "<b>Heat</b>")), row(2, movie(2, "Barbie"), { state: "stuck", problem: { code: "stalled", fix: "retry", text: "No seeds" } })],
       [shows.id]: [row(3, part(2)), row(4, part(1), { state: "stuck", problem: { code: "not_better", fix: "remove", text: "" } })],
     },
   };
+  const pilot = () => ({ settings: state.autopilot, limits, running: [], log: [], watchlist: { ...state.watchlist, accounts: state.watchlist.accounts.map((one) => ({ ...one, kinds: state.autopilot.watchlist.accounts[one.id] || [] })) } });
   await page.route(`${HOST}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -58,7 +59,17 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
         const search = (item) => (["search", "episodes", "retry"].includes(body.op) ? { search: { commands: [item.id], items: [item.id], since: "2026-12-27T00:00:00Z" } } : {});
         return route.fulfill({ json: { ok: true, results: body.items.map((item) => ({ ok: true, server: item.server, ids: [item.id], ...search(item) })) } });
       }
-      if (name === "autopilot/preview") return route.fulfill({ json: { ok: true, steps: [{ media: movie(2, "Barbie"), due: 0 }], unread: [], note: "", count: 0 } });
+      if (name === "autopilot/preview") return route.fulfill({ json: { ok: true, ...(body.rule === "watchlist" ? state.preview : { steps: [{ media: movie(2, "Barbie"), due: 0 }], unread: [] }) } });
+      if (name === "autopilot/waiting") {
+        const gone = state.watchlist.waiting.filter((one) => !body.item || one.item === body.item);
+        state.watchlist.waiting = state.watchlist.waiting.filter((one) => !gone.includes(one));
+        state.watchlist.wait = state.watchlist.waiting.length;
+        return route.fulfill({ json: { ok: true, ...pilot(), done: gone.length } });
+      }
+      if (name === "notes") {
+        if (!state.unsaved) for (const note of state.notes[body.server]) if (note.text === body.text) note.hidden = body.hidden;
+        return route.fulfill({ json: { ok: !state.unsaved } });
+      }
       for (const [key, value] of Object.entries(body)) Object.assign(state.autopilot[key] || {}, value);
     }
     if (name === broken) return route.fulfill({ json: { ok: false, error: "timeout" } });
@@ -67,7 +78,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
     const json = {
       servers: { servers: state.servers, profiles: [] },
       queue: { transfers: state.queue[server] || [] },
-      state: { health: [], storage: state.storage?.(server) || [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
+      state: { health: state.notes?.[server] || [], storage: state.storage?.(server) || [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
       arrivals: { arrivals: server === films.id ? [{ id: 1, media: movie(5, "Arrival"), at: new Date(Date.now() - 7200000).toISOString(), quality: "", watched: false }, { id: 2, media: movie(6, "Dune"), at: new Date(Date.now() - 7300000).toISOString(), quality: "", watched: true }] : [] },
       upcoming: { upcoming: state.upcoming?.(server) || [] },
       missing: { items: server === films.id ? [item(1, movie(1, "Heat")), item(8, movie(8, "Alien"), "watchlist")] : [item(21, part(5)), item(22, part(6))], page_size: 50, total: 2 },
@@ -75,7 +86,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
       next: { shows: [{ server: shows.id, media: { ...part(3) }, episodes: [{ id: 31, season: 1, episode: 4, title: "Part 4" }] }] },
       watchlist: { items: [{ type: "movie", tmdb: 9, title: "Your Name.", year: 2016 }] },
       search: { done: true, broken: false, found: state.finds.filter((id) => url.searchParams.get("items") === String(id)).map((id) => ({ id, quality: "WEBDL-1080p" })) },
-      autopilot: { settings: state.autopilot, limits, running: [], log: [] },
+      autopilot: pilot(),
     }[name];
     return route.fulfill({ json: { ok: true, ...json } });
   });
@@ -106,13 +117,49 @@ test("a row that does not fit has buttons with a mouse and only swipes on a phon
   assert.deepEqual([await back.isDisabled(), await next.isDisabled(), await left()], [true, false, 0]);
   await next.click();
   await page.waitForFunction(() => document.querySelector('[data-scroll="needs"]').scrollLeft > 0);
-  assert.equal(await back.isDisabled(), false);
+  await page.waitForFunction(() => !document.querySelector('[data-steps="needs"] [data-step="back"]').disabled);
   await back.click();
   await page.waitForFunction(() => document.querySelector('[data-scroll="needs"]').scrollLeft === 0);
   await page.setViewportSize({ width: 1400, height: 900 });
   await steps.waitFor({ state: "hidden" });
   const phone = await fixture(t, { phone: true });
   assert.equal(await phone.page.locator('[data-steps="needs"]').isVisible(), false);
+});
+
+test("messages of a server can be hidden and brought back", async (t) => {
+  const { page, state, calls } = await fixture(t);
+  const note = (text) => ({ level: "warning", text, help: "", hidden: false });
+  Object.assign(state, { queue: {}, notes: { [films.id]: [note("No <b>indexers</b>"), note("No client")], [shows.id]: [note("No client")] } });
+  await page.reload();
+  await page.waitForFunction(() => window.ready && document.querySelectorAll(".dlc-need").length === 2);
+  const figure = () => page.locator('[data-slot="figures"]').innerText();
+  assert.match(await figure(), /2/);
+  await page.locator('[data-act="notice"].cw-btn').first().click();
+  const rows = page.locator("dialog .dlc-note-row");
+  assert.equal(await rows.count(), 2);
+  state.unsaved = true;
+  await rows.first().getByRole("button", { name: "Hide" }).click();
+  await page.waitForFunction(() => window.calls.some((call) => call.toast));
+  assert.deepEqual([await rows.count(), (await calls()).at(-1).ok], [2, false]);
+  state.unsaved = false;
+  await rows.first().getByRole("button", { name: "Hide" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("dialog .dlc-note-row").length === 1);
+  assert.match(await rows.first().innerText(), /No client/);
+  assert.equal(await page.locator('[data-slot="needs"] [data-act="hidden-notes"]').innerText().then((text) => /Show 1 hidden message$/.test(text)), true);
+  await rows.first().getByRole("button", { name: "Hide" }).click();
+  await page.waitForFunction(() => !document.querySelector("dialog"));
+  assert.equal(await page.locator(".dlc-need").count(), 1);
+  assert.match(await figure(), /1/);
+  await page.locator('[data-act="notice"].cw-btn').click();
+  await rows.getByRole("button", { name: "Hide" }).click();
+  await page.waitForFunction(() => document.querySelector('[data-slot="needs"]').hidden);
+  await page.reload();
+  await page.waitForFunction(() => window.ready);
+  await page.locator('[data-slot="storage"] [data-act="hidden-notes"]').click();
+  assert.deepEqual([await rows.count(), await page.locator("dialog .dlc-said").count(), await page.locator(".dlc-need").count()], [3, 2, 0]);
+  await rows.first().getByRole("button", { name: "Show again" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".dlc-need").length === 1);
+  assert.match(await page.locator(".dlc-need").innerText(), /No <b>indexers<\/b>/);
 });
 
 test("one page follows every server and escapes what they send", async (t) => {
@@ -283,11 +330,57 @@ test("rules are off, show a preview first and save each change", async (t) => {
   assert.equal(await page.locator('[data-act="run"]').count(), 0);
   await page.locator('[data-act="preview"]').first().click();
   assert.equal(await page.locator(".dlc-steps strong").textContent(), "Barbie");
-  await page.locator(".dlc-switch input").first().check({ force: true });
+  await page.locator('[data-key="switch-stuck"]').check({ force: true });
   await page.waitForSelector('[data-act="run"]');
   await page.locator('select[data-rule="missing"][data-field="count"]').selectOption("10");
   await page.waitForFunction(() => document.querySelector('select[data-rule="missing"][data-field="count"]').value === "10");
   assert.deepEqual(state.posts.slice(1), [["autopilot", { stuck: { enabled: true } }], ["autopilot", { missing: { count: 10 } }]]);
+});
+
+const account = (id, extra = {}) => ({ id, provider: id.split(":")[0], label: `${id} list`, pairs: ["Trakt → Plex"], ready: true, ...extra });
+const waits = (id, title) => ({ media: movie(id, title), reason: "", account: "TRAKT:default", item: `tmdb:${id}`, from: ["TRAKT:default list"] });
+
+test("each watchlist account can be chosen for movies and shows", async (t) => {
+  const { page, state } = await fixture(t, { view: "autopilot", lists: { accounts: [account("TRAKT:default"), account("PLEX:home", { ready: false })] } });
+  await page.waitForSelector(".dlc-lists li");
+  assert.equal(await page.locator('.dlc-lists [aria-pressed="true"]').count(), 0);
+  assert.match(await page.locator(".dlc-lists li").nth(1).textContent(), /Not synced yet/);
+  await page.locator('[data-key="list-TRAKT:default-movie"]').click();
+  await page.locator('[data-key="list-TRAKT:default-show"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.dlc-lists [aria-pressed="true"]').length === 2);
+  await page.locator('[data-key="list-TRAKT:default-movie"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.dlc-lists [aria-pressed="true"]').length === 1);
+  assert.deepEqual(state.posts.map(([, body]) => body.watchlist.accounts), [{ "TRAKT:default": ["movie"] }, { "TRAKT:default": ["movie", "show"] }, { "TRAKT:default": ["show"] }]);
+});
+
+test("without a synced watchlist the card leads to the pairs", async (t) => {
+  const { page } = await fixture(t, { view: "autopilot" });
+  await page.waitForSelector(".dlc-lists-none");
+  assert.equal(await page.locator('.dlc-lists-none a[href="#settings/sync"]').count(), 1);
+});
+
+test("the preview says what is left out and why", async (t) => {
+  const { page, state } = await fixture(t, { view: "autopilot", lists: { accounts: [account("TRAKT:default")] } });
+  state.preview = { steps: [waits(4, "Alien")], held: [], skipped: [{ ...waits(5, "Heat"), reason: "watched" }, { ...waits(6, "Dune"), reason: "rejected" }], accounts: [{ label: "Plex", count: 12, started: false }, { label: "Trakt", count: 3, started: true }] };
+  Object.assign(state.watchlist, { wait: 1, waiting: [waits(7, "Tenet")] });
+  await page.locator('[data-key="preview-watchlist"]').click();
+  await page.waitForSelector(".dlc-rule-preview h4");
+  await page.waitForSelector(".dlc-wait");
+  assert.deepEqual(await page.locator(".dlc-wait .dlc-steps strong").allTextContents(), ["Tenet"]);
+  assert.deepEqual(await page.locator(".dlc-rule-preview .dlc-steps strong").allTextContents(), ["Alien", "Heat", "Dune"]);
+  assert.match(await page.locator(".dlc-rule-preview").textContent(), /Plex: the 12 titles.*Already watched.*Did not work/s);
+  assert.equal(await page.locator(".dlc-rule-preview .dlc-note").count(), 1);
+});
+
+test("a big batch waits for an answer, per title or all at once", async (t) => {
+  const { page, state } = await fixture(t, { lists: { accounts: [account("TRAKT:default")], wait: 3, waiting: [waits(4, "Alien"), waits(5, "Heat"), waits(6, "Dune")] } });
+  await page.locator('[data-act="go-waiting"]').click();
+  await page.waitForSelector(".dlc-wait");
+  await page.locator('[data-act="wait-one"][data-op="skip"]').first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".dlc-wait li").length === 2);
+  await page.locator('[data-act="wait-all"][data-op="download"]').click();
+  await page.waitForFunction(() => !document.querySelector(".dlc-wait"));
+  assert.deepEqual(state.posts, [["autopilot/waiting", { op: "skip", account: "TRAKT:default", item: "tmdb:4" }], ["autopilot/waiting", { op: "download", account: "", item: "" }]]);
 });
 
 test("without a server the page offers to connect one and asks nothing else", async (t) => {

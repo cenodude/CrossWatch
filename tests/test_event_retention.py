@@ -59,7 +59,7 @@ def test_threads_expire_per_domain_and_keep_open_failures(conn):
     _ev(conn, "audit", "audit_login", 30, "audit_new")
     correlate(conn=conn)
     out = retention.apply_retention(conn=conn, now=NOW)
-    assert out["threads"] == {"sync": 1, "scrobble": 1, "audit": 1, "capture": 0, "backup": 0}
+    assert out["threads"] == {"sync": 1, "scrobble": 1, "audit": 1, "capture": 0, "backup": 0, "download": 0}
     assert _groups(conn) == [
         ("audit", "audit_new", "completed"),
         ("sync", "imdb:new_ok", "resolved"),

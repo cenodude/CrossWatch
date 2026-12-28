@@ -1044,6 +1044,7 @@
         "playlist": "播放清單",
         "capture": "快照",
         "backup": "備份",
+        "download": "下載",
         "sync": "同步"
       },
       "none": "尚無最近活動。",

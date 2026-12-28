@@ -15,7 +15,7 @@ from .titles import drop_orphans, mark_dirty_for_events, mark_dirty_for_groups, 
 _LOG = logging.getLogger("crosswatch.event_archive")
 
 DAY = 86400
-THREAD_DAYS = {"sync": 365, "scrobble": 365, "audit": 90, "capture": 180, "backup": 365}
+THREAD_DAYS = {"sync": 365, "scrobble": 365, "audit": 90, "capture": 180, "backup": 365, "download": 365}
 KEEP_OPEN_DOMAINS = ("sync", "scrobble")
 OPEN_STATUSES = ("failed", "unresolved", "blackboxed")
 REPORT_KEEP = 500

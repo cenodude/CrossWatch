@@ -122,6 +122,28 @@ _DIRECT_LABELS = {
     "missing_write_ids": "Required media IDs missing",
     "missing_auth": "Authentication required",
     "rate_limited": "Provider request limit reached",
+    "download_unreachable": "Radarr or Sonarr could not be reached",
+    "download_timeout": "Radarr or Sonarr took too long",
+    "download_server_error": "Radarr or Sonarr had an error",
+    "download_bad_response": "Radarr or Sonarr sent an unclear answer",
+    "download_unconfirmed": "Radarr or Sonarr did not confirm it",
+    "download_rejected": "Radarr or Sonarr refused it",
+    "download_not_found": "Title unknown to Radarr or Sonarr",
+    "download_no_tmdb_id": "No TMDB ID for this title",
+    "download_no_tvdb_id": "No TVDB ID for this title",
+    "download_invalid_api_key": "Radarr or Sonarr refused the API key",
+    "download_not_assigned": "No access to this server",
+    "download_not_configured": "Server not connected",
+    "download_not_on_server": "Title is not on the server",
+    "download_no_files": "No files to delete",
+    "download_season_missing": "Season unknown to Sonarr",
+    "download_root_folder_missing": "Root folder missing",
+    "download_root_folder_required": "Root folder not chosen",
+    "download_quality_profile_missing": "Quality profile missing",
+    "download_quality_profile_required": "Quality profile not chosen",
+    "download_release_gone": "The release is no longer available",
+    "download_download_gone": "The download is no longer there",
+    "download_failed": "Download request failed",
     "home_scope_not_applied": "Plex Home user scope unavailable",
     "ambiguous_provider_instance": "Multiple provider connections",
     "ambiguous_watch_event": "Watch event could not be matched uniquely",
@@ -197,6 +219,8 @@ def friendly_reason(raw: Any) -> str:
     outcome = outcome_text(low)
     if outcome:
         return outcome[0]
+    if low.startswith("download_"):
+        return _DIRECT_LABELS["download_failed"]
     if low.startswith("simkl_write_failed:"):
         return "SIMKL request failed"
     if low.startswith("simkl_write_response_malformed:"):

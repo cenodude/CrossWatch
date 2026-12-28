@@ -257,20 +257,23 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     items.forEach(item => { item.el.style.setProperty("--ins-font-scale", "1"); item.el.style.removeProperty("top"); });
     items.forEach(item => {
       const tile = item.tile.getBoundingClientRect(), n = item.el.getBoundingClientRect();
-      const head = item.tile.querySelector(".tile-head")?.getBoundingClientRect(), mse = item.tile.querySelector(".mse")?.getBoundingClientRect();
+      const head = item.tile.querySelector(".tile-head")?.getBoundingClientRect(), foot = [...item.tile.querySelectorAll(".mse,.cw-snapshot")].map(el => el.getBoundingClientRect()).find(rect => rect.height);
       item.tw = tile.width;
       item.th = tile.height;
       item.nw = n.width;
       item.glyph = n.height * .74;
       item.mid = (n.top + n.bottom) / 2 - tile.top;
       item.top = head?.height ? head.bottom - tile.top + 2 : 0;
-      item.bottom = mse?.height ? mse.top - tile.top - 2 : tile.height;
+      item.bottom = foot ? foot.top - tile.top - 2 : tile.height;
+      item.compact = !!item.tile.parentElement?.classList.contains("is-compact");
+      item.alone = item.compact && !foot;
     });
     items.forEach(item => {
       if (!item.tw || !item.nw) return;
-      let scale = Math.min(1, item.tw * (item.tile.parentElement?.classList.contains("is-compact") ? .66 : .78) / item.nw);
+      let scale = Math.min(1, item.tw * (item.compact ? .66 : .78) / item.nw);
       const half = item.glyph * scale / 2, room = item.bottom - item.top;
-      if (item.glyph && room > 0 && (item.mid - half < item.top || item.mid + half > item.bottom)) {
+      if (item.alone) item.el.style.top = "50%";
+      else if (item.glyph && room > 0 && (item.mid - half < item.top || item.mid + half > item.bottom)) {
         scale = Math.min(scale, room / item.glyph);
         item.el.style.top = `${((item.top + item.bottom) / 2 / item.th * 100).toFixed(2)}%`;
       }
@@ -614,6 +617,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const tile = d.querySelector('#stat-providers [data-provider="crosswatch"]');
     if (!tile) return;
     const old = $(".cw-snapshot", tile);
+    fitProviderNumber($(".n", tile));
     if (_feature === "playlists") return void old?.remove();
     const inst = crosswatchSnapshotProfileId(cwSnapshots);
     const info = crosswatchSnapshotProfileInfo(cwSnapshots, inst, _feature);

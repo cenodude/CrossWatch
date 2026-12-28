@@ -19,6 +19,8 @@ from .importer import import_all
 from .scrobble_recorder import record_watch, record_webhook
 from .query import recent, search, by_item, by_run, status, acknowledge, unacknowledge
 from .groups import (
+    DOWNLOAD_DOMAIN,
+    JOB_DOMAINS,
     correlate,
     group_hash,
     list_groups,
@@ -64,6 +66,8 @@ __all__ = [
     "status",
     "acknowledge",
     "unacknowledge",
+    "DOWNLOAD_DOMAIN",
+    "JOB_DOMAINS",
     "correlate",
     "group_hash",
     "list_groups",

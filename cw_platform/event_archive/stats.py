@@ -21,7 +21,8 @@ _CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL = 30.0
 _CACHE_CAP = 48
 _LOCK = threading.RLock()
-_TYPES = {"sync": "Sync runs", "watching": "Watching", "ratings": "Ratings", "capture": "Captures", "backup": "Backups", "audit": "Audits"}
+_TYPES = {"sync": "Sync runs", "watching": "Watching", "ratings": "Ratings", "capture": "Captures", "backup": "Backups", "download": "Downloads", "audit": "Audits"}
+_DOWNLOADS = ("request", "replace")
 _OUTCOMES = {"completed": "Completed", "warning": "Needs attention", "failed": "Failed", "active": "In progress", "skipped": "Skipped", "stopped": "Stopped before completion", "informational": "Informational"}
 _EVENT_COLUMNS = "id,domain,event_type,created_at,run_id,group_id,severity,reason_code,pair_key,item_key,source_provider,source_instance,destination_provider,destination_instance,origin_provider,origin_instance"
 _ACTIVITY_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
@@ -102,6 +103,17 @@ def _success(rows: list[dict[str, Any]]) -> float | None:
     return round(counts["completed"] / total * 100.0, 1) if total else None
 
 
+def _downloads(groups: list[dict[str, Any]]) -> dict[str, Any]:
+    sent = Counter(
+        (str(group["source_kind"] or ""), str(group["source_provider"] or ""), str(group["source_instance"] or ""))
+        for group in groups if group["operation"] in _DOWNLOADS and group["status"] != "failed"
+    )
+    return {
+        "sources": [{"how": how, "provider": provider, "instance": instance, "count": count} for (how, provider, instance), count in sent.most_common()],
+        "deleted": sum(group["operation"] == "remove" and group["status"] != "failed" for group in groups),
+    }
+
+
 def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callable | None = None) -> dict[str, Any]:
     previous = since - max(1, until - since)
     allowed = row_filter or (lambda row: True)
@@ -110,7 +122,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
     ) if allowed(dict(row))]
     groups = [dict(row) for row in conn.execute(
         "SELECT g.*, (SELECT e.source_kind FROM events e WHERE e.group_id=g.id ORDER BY e.id LIMIT 1) source_kind "
-        "FROM event_groups g WHERE g.domain IN ('scrobble','capture','backup','audit') AND g.last_event_at>=? AND g.last_event_at<?",
+        "FROM event_groups g WHERE g.domain IN ('scrobble','capture','backup','audit','download') AND g.last_event_at>=? AND g.last_event_at<?",
         (previous, until),
     ) if allowed(dict(row))]
     run_ids = {row["run_id"] for row in events if row["run_id"] and row["domain"] == "sync"}
@@ -136,7 +148,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
     for group in groups:
         if group["domain"] == "scrobble":
             bundles[group["activity_hash"] or str(group["id"])].append(group)
-        else:
+        elif group["domain"] != "download" or group["operation"] in _DOWNLOADS:
             activities.append({"type": group["domain"], "outcome": _outcome(group["status"]), "at": group["last_event_at"]})
     for rows in bundles.values():
         latest = max(rows, key=lambda row: (row["last_event_at"], row["id"]))
@@ -154,7 +166,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
     current, old = period(since, until), period(previous, since)
     counts, prev_counts = Counter(row["type"] for row in current), Counter(row["type"] for row in old)
     kpis = {key: _kpi(counts[kind], prev_counts[kind]) for key, kind in (
-        ("sync_runs", "sync"), ("scrobbles", "watching"), ("ratings", "ratings"), ("captures", "capture"), ("backups", "backup"), ("audits", "audit"),
+        ("sync_runs", "sync"), ("scrobbles", "watching"), ("ratings", "ratings"), ("captures", "capture"), ("backups", "backup"), ("audits", "audit"), ("downloads", "download"),
     )}
     kpis["activities"] = _kpi(len(current), len(old))
     kpis["failures"] = _kpi(sum(row["outcome"] == "failed" for row in current), sum(row["outcome"] == "failed" for row in old))
@@ -224,7 +236,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
         "duration_percentiles": percentiles,
         "outcomes": [{"key": key, "label": label, "value": outcome_counts[key]} for key, label in _OUTCOMES.items() if outcome_counts[key]],
         "types": [{"key": key, "label": label, "value": counts[key]} for key, label in _TYPES.items()],
-        "routes": route_rows[:8], "failure_reasons": reasons,
+        "routes": route_rows[:8], "failure_reasons": reasons, "downloads": _downloads([group for group in groups if group["domain"] == "download" and group["last_event_at"] >= since]),
     }
 
 

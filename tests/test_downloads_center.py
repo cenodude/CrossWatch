@@ -11,9 +11,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from cw_platform import config_base as config_module
 from cw_platform.local_db import request_autopilot as store
-from services.request_servers import autopilot, library, problems, service
-from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result
+from services.request_servers import autopilot, events, library, problems, service
+from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Search
 from services.request_servers.radarr import Radarr
 from services.request_servers.sonarr import Sonarr
 from tests.test_request_servers import ARR, Server
@@ -143,6 +144,28 @@ def test_a_search_reports_what_it_found(server: Server, monkeypatch: pytest.Monk
         assert service.search_result(client, "4,x", "7", since)["found"] == [] and len(server.sent("GET", "/history/since")) == asked
 
 
+def test_a_new_title_is_followed_until_its_own_search_ran(server: Server) -> None:
+    now = datetime.now(timezone.utc)
+    since, long_ago = now.strftime("%Y-%m-%dT%H:%M:%SZ"), (now - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    client = Radarr(ARR)
+    search = client.on_add({"id": 7, "added": since})
+    assert search is not None and search.as_dict() == {"commands": [], "items": [7], "since": since, "whole": True}
+    assert client.on_add({"id": 7}) is None and client.on_add(None) is None
+
+    def told(name: str, state: str, number: int = 7) -> dict[str, Any]:
+        return {"id": 4, "status": state, "name": name, "body": {"movieIds": [number]}}
+
+    server.on("GET", "/api/v3/history/since", [])
+    for rows, at, done in (
+        ([], since, False), ([], long_ago, True), ([told("RefreshMovie", "started")], long_ago, False), ([told("RefreshMovie", "completed")], since, False),
+        ([told("MoviesSearch", "completed", 8)], since, False), ([told("MoviesSearch", "started")], since, False), ([told("MoviesSearch", "completed")], since, True),
+    ):
+        server.on("GET", "/api/v3/command", rows)
+        assert service.search_result(client, "", "7", at, whole=True)["done"] is done, (rows, at)
+    server.on("GET", "/api/v3/command", [told("MoviesSearch", "failed")])
+    assert service.search_result(client, "", "7", since, whole=True)["broken"] is True
+
+
 def test_a_name_from_a_request_never_adds_lines_to_the_log(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
     from api import downloadsAPI, requestsAPI
 
@@ -190,6 +213,15 @@ def test_many_episodes_of_one_season_are_searched_as_a_season(server: Server) ->
     assert [call["json"] for call in server.sent("POST")] == [{"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}, {"name": "EpisodeSearch", "episodeIds": [4, 5]}]
 
 
+def test_a_part_of_a_season_does_not_search_the_rest(server: Server) -> None:
+    aired = {"monitored": True, "hasFile": False, "airDate": "2020-01-01", "airDateUtc": "2020-01-01T00:00:00Z"}
+    rows = [{"id": number, "seriesId": 3, "seasonNumber": 1, **aired} for number in range(1, 5)]
+    server.on("GET", "/api/v3/episode", rows[:3], rows)
+    server.on("POST", "/api/v3/command", {})
+    assert Sonarr(ARR).find_items([1, 2, 3]).searching
+    assert [call["json"] for call in server.sent("POST")] == [{"name": "EpisodeSearch", "episodeIds": [1, 2, 3]}]
+
+
 def test_history_keeps_only_events_worth_showing(server: Server) -> None:
     rows = [{"id": 1, "eventType": "grabbed", "date": "2026-01-01T00:00:00Z", "movie": MOVIE}, {"id": 2, "eventType": "movieFileRenamed", "movie": MOVIE}]
     server.on("GET", "/api/v3/history", _paged(rows, 80))
@@ -223,6 +255,7 @@ class Fake:
         self.wanted: list[dict[str, Any]] = []
         self.pages: list[int] = []
         self.reply: Any = Result(UPDATED, searching=True)
+        self.found: Any = []
 
     def _answer(self, call: Any) -> Result:
         self.done.append(call)
@@ -231,11 +264,17 @@ class Fake:
     def queue(self) -> dict[str, Any]:
         return {"transfers": self.transfers, "more": 0}
 
+    def grabbed(self, since: int) -> list[dict[str, Any]]:
+        if isinstance(self.found, RequestServerError):
+            raise self.found
+        return [{"id": number, "item_id": number, "at": since + 5, "media": {"type": "movie", "tmdb": number, "title": f"M{number}"}} for number in self.found]
+
     def settle(self, number: int, *, again: bool, block: bool) -> Result:
         return self._answer((number, again))
 
     def find_items(self, ids: list[int]) -> Result:
-        return self._answer(ids)
+        self._answer(ids)
+        return self.reply if self.reply.outcome == FAILED else Result(UPDATED, searching=True, search=Search((1,), tuple(ids), ""), looked=True)
 
     def missing(self, number: int, size: int, *, upgrades: bool = False, order: str = "newest") -> dict[str, Any]:
         self.pages.append(number)
@@ -273,11 +312,11 @@ def test_rules_are_off_and_stay_within_their_limits() -> None:
 def test_a_stuck_download_is_replaced_only_after_its_wait(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = _on(stuck={"hours": 2})
     fake.transfers = [_transfer(1), _transfer(2, problems.MANUAL), _transfer(3, problems.REMOVE)]
-    assert autopilot.run_rule(cfg, "stuck") == (0, False) and not fake.done
+    assert autopilot.run_rule(cfg, "stuck") == (0, 0) and not fake.done
     assert [step["due"] - NOW for step in autopilot.preview(cfg, "stuck", autopilot.settings(cfg))["steps"]] == [7200, 7200]
     fake.transfers = [_transfer(1), _transfer(3, problems.REMOVE)]
     monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW + 7200))
-    assert autopilot.run_rule(cfg, "stuck") == (2, False)
+    assert autopilot.run_rule(cfg, "stuck") == (2, 0)
     assert fake.done == [(1, True), (3, False)]
     assert [row["media"]["title"] for row in autopilot.journal(10, [])] == ["M3", "M1"]
 
@@ -290,14 +329,14 @@ def test_a_problem_that_went_away_starts_its_wait_again(fake: Fake, monkeypatch:
     autopilot.run_rule(cfg, "stuck")
     fake.transfers = [_transfer(1)]
     monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW + 3600))
-    assert autopilot.run_rule(cfg, "stuck") == (0, False) and not fake.done
+    assert autopilot.run_rule(cfg, "stuck") == (0, 0) and not fake.done
 
 
 def test_an_unreachable_server_is_tried_again_and_not_counted(fake: Fake) -> None:
     cfg = _on(stuck={"hours": 1})
     fake.transfers = [_transfer(1), _transfer(2)]
     fake.reply = Result(FAILED, reason="unreachable")
-    assert autopilot.run_rule(cfg, "stuck", at_once=True) == (0, True)
+    assert autopilot.run_rule(cfg, "stuck", at_once=True) == (0, autopilot.RETRY_AFTER)
     assert len(fake.done) == 1 and not autopilot.journal(10, [])
 
 
@@ -305,67 +344,62 @@ def test_missing_titles_are_searched_a_few_at_a_time_and_not_again(fake: Fake) -
     fake.wanted = [{"id": number, "released": number != 2, "media": {"type": "movie", "tmdb": 0, "title": f"M{number}"}} for number in range(1, 121)]
     fake.transfers = [_transfer(4)]
     cfg = _on(missing={"count": 3, "hours": 6})
-    assert autopilot.run_rule(cfg, "missing") == (3, False)
+    assert autopilot.run_rule(cfg, "missing") == (3, 0)
     autopilot.run_rule(cfg, "missing")
     assert fake.done == [[1], [3], [5], [6], [7], [8]]
     assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 6 * 3600 - 1) is False
     assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 6 * 3600) is True
 
 
+def test_a_search_is_an_event_only_when_it_found_something(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    told: list[tuple[str, int]] = []
+    monkeypatch.setattr(autopilot.events, "record", lambda _op, _how, media, *_args, at=0, **_kwargs: told.append((media["title"], at)))
+    monkeypatch.setattr(autopilot, "start", lambda cfg, rule, **_kwargs: started.append(rule) or autopilot.run_rule(cfg, rule))
+    started: list[str] = []
+    fake.wanted = [{"id": number, "released": True, "media": {"type": "movie", "tmdb": number, "title": f"M{number}"}} for number in (1, 2)]
+    cfg = _on(missing={"count": 3, "hours": 12})
+    autopilot.run_once(cfg, lambda: False)
+    autopilot.run_once(cfg, lambda: False)
+    assert started == ["missing"] and not told
+    monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW + events.LOOK_AFTER))
+    fake.found = RequestServerError("timeout")
+    assert events.look_back(cfg, NOW + events.LOOK_AFTER) == (0, True)
+    fake.found = [2, 5]
+    autopilot.run_once(cfg, lambda: False)
+    autopilot.run_once(cfg, lambda: False)
+    assert started == ["missing", events.SEARCHED] and told == [("M2", NOW + 5)]
+    store.mark(config_module.CONFIG, events.SEARCHED, ("radarr", "gone"), ["9|missing|request||"], NOW)
+    autopilot.run_once(cfg, lambda: False)
+    autopilot.run_once(cfg, lambda: False)
+    assert started.count(events.SEARCHED) == 2
+
+
+def test_what_was_grabbed_since_a_search(server: Any) -> None:
+    movie = {"tmdbId": 7, "title": "Dune", "year": 2021}
+    rows = [{"movieId": 7, "date": "2026-12-26T12:00:05Z", "movie": movie}]
+    server.on("GET", "/api/v3/history/since", rows)
+    since = 1798286400
+    found = Radarr(ARR).grabbed(since)
+    assert [(row["id"], row["item_id"], row["at"], row["media"]["title"]) for row in found] == [(7, 7, since + 5, "Dune")]
+    assert server.sent("GET", "/history/since")[0]["params"] == {"date": "2026-12-26T12:00:00Z", "eventType": 1, "includeMovie": "true"}
+
+
 def test_missing_titles_do_not_wait_a_full_turn_when_nothing_answered(fake: Fake) -> None:
     fake.wanted = [{"id": 1, "released": True, "media": {"type": "movie", "tmdb": 0, "title": "M1"}}]
     fake.reply = Result(FAILED, reason="unreachable")
     cfg = _on(missing={"count": 3, "hours": 168})
-    assert autopilot.run_rule(cfg, "missing") == (0, True)
+    assert autopilot.run_rule(cfg, "missing") == (0, autopilot.RETRY_AFTER)
     assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 1800) is True
     fake.reply = Result(UPDATED)
-    assert autopilot.run_rule(cfg, "missing") == (1, False)
+    assert autopilot.run_rule(cfg, "missing") == (1, 0)
     assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 1800) is False
 
 
 def test_the_daily_limit_stops_a_rule(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(autopilot.PER_DAY, "stuck", 2)
     fake.transfers = [_transfer(number) for number in range(1, 6)]
-    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (2, True)
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (2, autopilot.RETRY_AFTER)
     assert len(fake.done) == 2
-
-
-class Wanted:
-    def __init__(self, *numbers: int, ready: bool = True) -> None:
-        self.numbers, self.ready = numbers, ready
-
-    def __call__(self, *_args: Any) -> Wanted:
-        return self
-
-    def current(self, _source: str) -> bool:
-        return self.ready
-
-    def wanted(self) -> Any:
-        return iter([{"type": "movie", "tmdb": number, "tvdb": 0, "title": f"M{number}", "year": 2020} for number in self.numbers])
-
-
-def test_only_titles_new_on_the_watchlist_are_downloaded(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    class Known:
-        unread: set[str] = set()
-
-        def __init__(self, *_args: Any) -> None:
-            pass
-
-        def missing(self, item: dict[str, Any]) -> bool:
-            return item["ids"]["tmdb"] != 4
-
-    sent: list[int] = []
-    monkeypatch.setattr(library, "Library", Known)
-    monkeypatch.setattr(autopilot, "_request", lambda _cfg, _server, title, _profile: sent.append(title.tmdb) or Result("added"))
-    cfg = _on(watchlist={})
-    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2, ready=False))
-    assert autopilot.run_rule(cfg, "watchlist") == (0, True)
-    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2))
-    autopilot.run_rule(cfg, "watchlist")
-    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2, 3, 4))
-    autopilot.run_rule(cfg, "watchlist")
-    autopilot.run_rule(cfg, "watchlist")
-    assert sent == [3]
 
 
 def test_a_finished_rule_is_not_kept_forever(config_base: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -373,6 +407,41 @@ def test_a_finished_rule_is_not_kept_forever(config_base: Any, monkeypatch: pyte
     for number in range(6):
         store.write(config_base, "stuck", ("radarr", "default"), {"title": str(number)}, UPDATED, "", number)
     assert [row["media"]["title"] for row in store.read(config_base, 10)] == ["5", "4", "3"]
+
+
+def test_a_hidden_message_comes_back_when_it_changes_or_returns(server: Server, config_base: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import downloadsAPI
+
+    app = FastAPI()
+    app.include_router(downloadsAPI.router)
+    monkeypatch.setattr(downloadsAPI, "load_config", lambda: {"radarr": {**ARR, "instances": {"4k": dict(ARR)}}})
+    monkeypatch.setattr(service, "is_admin", lambda _user: True)
+    client = TestClient(app)
+
+    def told(*texts: str) -> None:
+        server.on("GET", "/api/v3/health", [{"type": "warning", "message": text} for text in texts])
+
+    def seen(name: str = "RADARR:default") -> dict[str, bool]:
+        return {row["text"]: row["hidden"] for row in client.get("/api/requests/center/state", params={"server": name}).json()["health"]}
+
+    def note(text: Any, hidden: bool, name: str = "RADARR:default") -> Any:
+        return client.post("/api/requests/center/notes", json={"server": name, "text": text, "hidden": hidden})
+
+    server.on("GET", "/api/v3/rootfolder", [])
+    server.on("GET", "/api/v3/diskspace", [])
+    told("No indexers", "2 titles gone")
+    assert note("No indexers", True).json()["ok"] and note("No indexers", True).json()["ok"] and note("2 titles gone", True).json()["ok"]
+    assert (seen(), seen("RADARR:4k")) == ({"No indexers": True, "2 titles gone": True}, {"No indexers": False, "2 titles gone": False})
+    note("No indexers", False)
+    told("No indexers", "3 titles gone")
+    assert seen() == {"No indexers": False, "3 titles gone": False}
+    told("No indexers", "2 titles gone")
+    assert seen()["2 titles gone"] is False
+    assert (note("", True).status_code, note("x" * 401, True).status_code, note("x", True, "RADARR:gone").status_code) == (400, 400, 404)
+    note("No indexers", True)
+    monkeypatch.setattr(downloadsAPI.request_notes, "get_conn", lambda _base: None)
+    assert seen()["No indexers"] is False
+    assert note("No indexers", True).json() == {"ok": False, "error": "not_saved"}
 
 
 def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -394,5 +463,5 @@ def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeyp
     monkeypatch.setattr(service, "is_admin", lambda _user: False)
     for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "search?server=x&commands=1&items=1", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
         assert client.get(f"/api/requests/center/{path}").status_code == 403
-    for path in ("act", "autopilot", "autopilot/preview", "autopilot/run"):
+    for path in ("act", "notes", "autopilot", "autopilot/preview", "autopilot/run"):
         assert client.post(f"/api/requests/center/{path}", json={"rule": "stuck"}).status_code == 403

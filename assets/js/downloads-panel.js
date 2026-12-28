@@ -47,7 +47,7 @@
     const keyOf = (ref, season) => `${ref}|${season}`;
     const rowOf = (ref) => (rows || []).find((row) => refOf(row) === ref);
     const query = (path, values) => fetch(scope(`/api/requests/${path}?${new URLSearchParams({ tmdb, ...values })}`), { credentials: "same-origin", cache: "no-store" }).then((res) => res.json()).catch(() => null);
-    const toast = (text, ok = true) => window.cxToast?.(text, ok);
+    const toast = (text, ok = true) => window.CW.ItemActions.say(text, ok);
     async function reread() {
       const read = alive;
       await (read ? refresh() : query("title", { media_type: type }));
@@ -311,6 +311,8 @@
       return result;
     }
 
+    const follow = (ref, result) => void window.CW.ItemActions.followSearch?.([{ ...result, server: ref }], { title: item().title || "", type, tmdb });
+
     async function refreshSeason(ref, season, wait = 0) {
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       if (alive && open.get(ref)?.season === season) await loadSeason(ref);
@@ -325,6 +327,7 @@
         : await send("add", { media_type: type, tmdb, title: title.title || "", year: Number(title.year) || null, servers: [{ server: ref, op: "search", ...(season == null ? {} : { seasons: [season] }) }] }, key, row);
       if (!result?.ok) return;
       toast(result.searching ? P("searching") : result.reason === "available" ? D("result.alreadyDone") : result.reason === "not_released" || season != null ? P("whenAired") : D("result.already"));
+      if (result.searching) follow(ref, result);
       void reread();
       if (season != null) void refreshSeason(ref, season, RELOAD_AFTER);
     }
@@ -347,6 +350,7 @@
       if (!sure || !alive) return;
       const result = await manage(row, `cancel|${refOf(row)}|${id}`, { op: again ? "retry" : "cancel", id });
       if (result?.ok) toast(again ? P("searching") : P("cancelled"));
+      if (result?.ok && again) follow(refOf(row), result);
       if (!result) return;
       void reread();
       setTimeout(() => alive && refresh(), RELOAD_AFTER);
@@ -397,7 +401,8 @@
       const release = chosen?.rows?.[index];
       const row = rowOf(chosen?.ref);
       if (!release || !row) return;
-      const result = await manage(row, `grab|${index}`, { op: "grab", id: release.indexer_id, guid: release.guid });
+      const part = chosen.id == null ? null : open.get(chosen.ref)?.episodes?.find((one) => one.id === chosen.id);
+      const result = await manage(row, `grab|${index}`, { op: "grab", id: release.indexer_id, guid: release.guid, ...(part ? { season: chosen.season, episode: part.number } : {}) });
       if (!result?.ok) return;
       if (picker === chosen) picker = null;
       toast(P("sent"));
