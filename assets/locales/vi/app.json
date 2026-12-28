@@ -1628,7 +1628,7 @@
       "theirSync": "Đồng bộ của họ",
       "theirSyncHint": "Các cặp và tuyến dùng những tài khoản đó.",
       "loginHint": "Cho phép họ đăng nhập và chỉ thấy hồ sơ của chính họ.",
-      "accountsHint": "Chọn tài khoản cho hồ sơ này. Tài khoản đã gán ở nơi khác sẽ bị khóa. Không thể gán kết nối mặc định.",
+      "accountsHint": "Chọn tài khoản cho hồ sơ này. Tài khoản đã gán ở nơi khác sẽ bị khóa và không thể gán kết nối mặc định. Radarr và Sonarr có thể dùng chung cho nhiều hồ sơ.",
       "autoOn": "Mọi thứ chỉ dùng tài khoản của hồ sơ này sẽ được bật cho bạn. Bật thêm mục khác cũng sẽ thêm các tài khoản mà mục đó cần.",
       "hidePassword": "Ẩn mật khẩu",
       "showPassword": "Hiện mật khẩu",

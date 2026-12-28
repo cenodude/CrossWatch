@@ -1628,7 +1628,7 @@
       "theirSync": "Their sync",
       "theirSyncHint": "Pairs and routes that use those accounts.",
       "loginHint": "Let them sign in and see only their own profile.",
-      "accountsHint": "Select accounts for this profile. Accounts assigned elsewhere are locked. Default instances cannot be assigned.",
+      "accountsHint": "Select accounts for this profile. Accounts assigned elsewhere are locked and default instances cannot be assigned. Radarr and Sonarr can be shared by several profiles.",
       "autoOn": "Everything that only uses this profile's accounts is switched on for you. Switching on another one also adds the accounts it needs.",
       "hidePassword": "Hide password",
       "showPassword": "Show password",

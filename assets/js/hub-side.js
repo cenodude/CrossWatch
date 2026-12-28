@@ -92,6 +92,11 @@
   async function readTitle(item, entry) {
     entry.stale = false;
     const type = isMovie(item) ? "movie" : "show";
+    void actions()?.downloadHeld?.({ type, tmdb: item.tmdb }).then((held) => {
+      if (held?.state === entry.held?.state) return;
+      entry.held = held;
+      if (current()?.item.tmdb === item.tmdb) render();
+    });
     const data = await fetchJson(`/api/profile/title?type=${type}&tmdb=${encodeURIComponent(item.tmdb)}`);
     entry.failed = !data;
     if (!data) {
@@ -486,8 +491,9 @@
   function toolbar(now, data) {
     if (!actions() || !now.item.tmdb) return "";
     const button = (act, symbol, label, cls = "") => `<button type="button" class="cw-btn${cls}" data-side-act="${act}" data-side-from="tools" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${icon(symbol)}</button>`;
+    const held = entryFor(now.item)?.held;
     const removable = LIVES.some((live) => data?.[live.key]?.present?.length);
-    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${actions().canDownload?.(now.item.type) ? button("downloads", "download", T("library.downloads.title")) : ""}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
+    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${actions().canDownload?.(now.item.type) ? button("downloads", held?.icon || "download", [T("library.downloads.title"), held?.label].filter(Boolean).join(": ")) : ""}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
   }
 
   function headHtml(now, data) {

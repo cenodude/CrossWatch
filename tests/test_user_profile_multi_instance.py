@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from cw_platform import provider_instances as pi
-from cw_platform.access_policy import profile_allows_pair, profile_instances_map
+from cw_platform.access_policy import managed_reconnect_allowed, profile_allows_pair, profile_instances_map, user_can_access_instance
 from cw_platform.user_profile_resources import apply_profile_resource_assignments
 
 PID = "user1"
@@ -96,3 +96,18 @@ def test_export_bucket_merges_only_scoped_instances() -> None:
     state = {"providers": {"EMBY": {**block("default-item"), "instances": {"E1-USER1": block("e1-item"), "E2-USER1": block("e2-item"), "E1-USER2": block("other-item")}}}}
     bucket = export._items_bucket(state, "EMBY", "watchlist", instance_id=("E1-USER1", "E2-USER1"))
     assert sorted(bucket) == ["e1-item", "e2-item"]
+
+
+def test_profiles_share_a_default_request_server() -> None:
+    server = {"server_url": "http://one.test", "api_key": "one"}
+    cfg: dict[str, Any] = {"radarr": dict(server), "sonarr": dict(server), "user_profiles": {}}
+    for pid in ("kids", "alice"):
+        pi.upsert_user_profile(cfg, pid, label=pid, instances={"RADARR": ["default"], "SONARR": ["default"]})
+    kid, alice = ({"id": pid, "is_admin": False, "profile_id": pid} for pid in ("kids", "alice"))
+    assert all(user_can_access_instance(cfg, user, kind, "default") for user in (kid, alice) for kind in ("radarr", "sonarr"))
+    assert not managed_reconnect_allowed(cfg, {**kid, "permissions": {"write": True, "connections": True}}, "radarr", "default")
+    pi.upsert_user_profile(cfg, "kids", label="kids", instances={"SONARR": ["default"]})
+    assert not user_can_access_instance(cfg, kid, "radarr", "default")
+    assert user_can_access_instance(cfg, alice, "radarr", "default")
+    assert pi.delete_user_profile(cfg, "kids")
+    assert user_can_access_instance(cfg, alice, "sonarr", "default")

@@ -133,7 +133,7 @@ export function coverURL(item, size = "w185") {
   return `/art/lookup/${kind}?${qs.toString()}`;
 }
 
-const coverHTML = (item, tmdbOn, size = "w185") => {
+export const coverHTML = (item, tmdbOn, size = "w185") => {
   const url = tmdbOn ? coverURL(item, size) : "";
   const icon = isEpisode(item) || item.media_type === "show" ? "live_tv" : "movie";
   return `<span class="ev-tcover" aria-hidden="true"><span class="material-symbols-rounded">${icon}</span>${url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : ""}</span>`;
@@ -251,7 +251,7 @@ export function titleRowsHTML(items, opts = {}) {
   return out.join("");
 }
 
-const fullTime = (sec) => {
+export const fullTime = (sec) => {
   const n = Number(sec || 0);
   return n ? whenHtml(new Date(n * 1000), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 };

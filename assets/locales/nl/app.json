@@ -1628,7 +1628,7 @@
       "theirSync": "Hun synchronisatie",
       "theirSyncHint": "Paren en routes die die accounts gebruiken.",
       "loginHint": "Laat hen aanmelden en alleen hun eigen profiel zien.",
-      "accountsHint": "Kies accounts voor dit profiel. Accounts die elders zijn toegewezen zijn vergrendeld. Standaardinstanties kunnen niet worden toegewezen.",
+      "accountsHint": "Kies accounts voor dit profiel. Accounts die elders zijn toegewezen zijn vergrendeld en standaardinstanties kunnen niet worden toegewezen. Radarr en Sonarr kun je met meerdere profielen delen.",
       "autoOn": "Alles wat alleen de accounts van dit profiel gebruikt, staat voor je aan. Als je iets anders aanzet, worden de benodigde accounts ook toegevoegd.",
       "hidePassword": "Wachtwoord verbergen",
       "showPassword": "Wachtwoord tonen",

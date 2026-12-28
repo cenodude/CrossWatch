@@ -1628,7 +1628,7 @@
       "theirSync": "Ihr Abgleich",
       "theirSyncHint": "Paare und Routen, die diese Konten nutzen.",
       "loginHint": "Anmelden lassen und nur das eigene Profil zeigen.",
-      "accountsHint": "Wähle die Konten für dieses Profil. Anderswo zugewiesene Konten sind gesperrt. Standardinstanzen lassen sich nicht zuweisen.",
+      "accountsHint": "Wähle die Konten für dieses Profil. Anderswo zugewiesene Konten sind gesperrt und Standardinstanzen lassen sich nicht zuweisen. Radarr und Sonarr können von mehreren Profilen genutzt werden.",
       "autoOn": "Alles, was nur Konten dieses Profils nutzt, ist bereits eingeschaltet. Schaltest du etwas anderes ein, kommen die dafür nötigen Konten dazu.",
       "hidePassword": "Passwort ausblenden",
       "showPassword": "Passwort anzeigen",

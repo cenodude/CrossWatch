@@ -447,12 +447,12 @@ function viewCode(view) {
   return view.episode == null ? season : `${season}E${String(view.episode).padStart(2, "0")}`;
 }
 
-function openTitle(item, view = null) {
+function openTitle(item, view = null, downloads = false) {
   const modal = window.CW?.ProfileMediaModal;
   const tmdb = String(item.tmdb ?? "").trim();
   const target = { type: item.kind === "movie" ? "movie" : "show", tmdb, ids: { tmdb }, title: item.title, year: item.year };
   if (/^\d+$/.test(tmdb) && modal?.canOpen?.(target)) {
-    void modal.open(target, view ? { view } : {});
+    void modal.open(target, downloads ? { downloads: { ...view } } : view ? { view } : {});
     return;
   }
   const first = item.sources?.[0];
@@ -493,7 +493,9 @@ function actionOptions(item, view) {
     if (!permOff("watchlist")) add("bookmark_add", T("navigation.search.addWatchlist"), "", () => quickAdd(item, { action: "watchlist" }));
     add("star", T("navigation.search.rate"), "", () => quickAdd(item, { mode: "rate" }));
     if (item.kind === "movie") add("video_library", T("navigation.search.addCollection"), "", () => quickAdd(item, { action: "collection" }));
-    if (state.downloads?.includes(item.kind === "movie" ? "movie" : "show")) add("download", T("navigation.search.download"), "", () => quickAdd(item, { action: "download", direct: true }, item.kind === "movie" ? null : view));
+    const held = state.actions?.held;
+    if (held?.state === "available") add(held.icon, held.label, "", () => openTitle(item, view, true));
+    else if (state.downloads?.includes(item.kind === "movie" ? "movie" : "show")) add(held?.icon || "download", held?.label || T("navigation.search.download"), "", () => quickAdd(item, { action: "download", direct: true }, item.kind === "movie" ? null : view));
   }
   const hub = T("navigation.tabs.hub");
   if (state.tracker && window.CW?.ItemActions?.canWrite?.()) {
@@ -513,9 +515,15 @@ function showActions(item, view) {
   const types = window.CW?.ItemActions?.downloadTypes;
   if (!types || !canQuickAdd()) return;
   void types().then((found) => {
-    if (String(state.downloads || "") === String(found)) return;
+    const changed = String(state.downloads || "") !== String(found);
     state.downloads = found;
-    if (state.actions?.item === item) render();
+    if (state.actions?.item !== item) return;
+    if (changed) render();
+    void window.CW.ItemActions.downloadHeld?.({ type: item.kind, tmdb: String(item.tmdb ?? "").trim() }).then((held) => {
+      if (!held || state.actions?.item !== item) return;
+      state.actions.held = held;
+      render();
+    });
   });
 }
 

@@ -677,6 +677,23 @@ def test_saved_titles_give_each_watchlist_title_a_state(saved: Any) -> None:
     assert len(server.calls) == 3
 
 
+def test_a_saved_state_tells_if_every_server_has_the_title(saved: Any) -> None:
+    client, person, server, read, library = saved
+
+    def state(kind: str, tmdb: int) -> tuple[str, bool]:
+        found = client.get(f"/api/requests/title?media_type={kind}&tmdb={tmdb}&saved=1").json()
+        return found["saved"], found["everywhere"]
+
+    assert state("movie", 11) == ("", False)
+    read()
+    calls = len(server.calls)
+    assert calls == 3
+    assert (state("movie", 11), state("movie", 987), state("show", 31)) == (("available", False), ("not_requested", False), ("available", True))
+    person["user"] = KID
+    assert state("movie", 12) == ("available", True)
+    assert len(server.calls) == calls
+
+
 def test_titles_are_only_read_again_when_asked_or_old(saved: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     _, person, server, read, library = saved
     read()

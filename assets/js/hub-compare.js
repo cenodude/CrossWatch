@@ -19,6 +19,7 @@
   const SEASONS_SHOWN = 5;
   const BLOCKS_MAX = 60;
   const RANGES_MAX = 6;
+  const ROOM = { start: 350, startColumn: 122, rest: 370, column: 152, slim: 56 };
   const PAIRS_SHOWN = 6;
   const LEFT_OUT_SHOWN = 60;
   const AUTO_ACCOUNTS = 4;
@@ -168,6 +169,13 @@
       return cell.quality ? esc(deps.quality(cell.quality).picture) || icon("check") : icon("check");
     }
 
+    function cellGap(cell) {
+      if (cell.state !== "held") return cellShort(cell);
+      if (!cell.diff.length) return "";
+      const { main, note } = cellText(cell);
+      return esc((cell.of != null ? cell.have === cell.of : cell.diff.includes("plays")) ? note : main);
+    }
+
     const cellClass = (cell) => (cell.state === "held" ? (cell.diff.length ? " is-diff" : "") : cell.diff.length ? " is-gone" : " is-quiet");
     const fixable = (cell) => canChange() && cell.state !== "unfit" && cell.state !== "reviewed" && (cell.diff.includes("missing") || cell.diff.includes("fewer"));
 
@@ -176,7 +184,8 @@
       const { main, note, full } = cellText(cell);
       const name = nameOf(row).full;
       const label = `${name}: ${[full || main, note].filter(Boolean).join(", ")}`;
-      const body = short ? `${chip(row)}<strong>${cellShort(cell)}</strong>` : `${chip(row)}<strong>${esc(main)}</strong>${note ? `<small>${esc(note)}</small>` : ""}`;
+      const gap = short ? cellGap(cell) : "";
+      const body = short ? `${chip(row)}${gap ? `<strong>${gap}</strong>` : ""}` : `${chip(row)}<strong>${esc(main)}</strong>${note ? `<small>${esc(note)}</small>` : ""}${cell.diff.length ? "" : `<span class="cw-compare-mark" aria-hidden="true">${cell.state === "held" ? icon("check") : cellShort(cell)}</span>`}`;
       if (!fixable(cell)) return `<span class="cw-compare-cell${cellClass(cell)}" title="${esc(label)}">${body}</span>`;
       const act = `${label}. ${T("profile.compare.addTo", { name })}`;
       return `<button type="button" class="cw-compare-cell${cellClass(cell)}" data-compare-add="${esc(refOf(row))}" title="${esc(act)}" aria-label="${esc(act)}" aria-haspopup="dialog">${body}<span class="cw-compare-plus">${icon("add")}</span></button>`;
@@ -204,10 +213,12 @@
 
     function card(item) {
       const part = code(item);
-      return `<article class="cw-collection-card cw-tl-card cw-compare-card${selectedClass(item)}" data-compare-key="${esc(item.key)}">
-          <button class="cw-collection-open" ${openAttrs(item)}><span class="cw-collection-poster">${deps.rowPoster(item)}</span><span class="cw-collection-info"><strong class="cw-collection-name">${esc(deps.titleOf(item))}</strong><span class="cw-collection-meta">${esc([deps.kindName(item), part || deps.yearOf(item)].filter(Boolean).join(" · "))}</span></span></button>
+      const usual = item.cells.find((cell) => cell.state === "held" && !cell.diff.length);
+      return `<article class="cw-hist-card cw-tl-card cw-compare-card${selectedClass(item)}" data-compare-key="${esc(item.key)}">
+          <button class="cw-hist-art cw-tl-open" ${openAttrs(item)}>${deps.cardArt(item)}${usual ? `<span class="cw-hist-time">${esc(cellText(usual).main)}</span>` : ""}${part ? `<span class="cw-hist-episode">${esc(part)}</span>` : ""}</button>
           ${selectBox(item)}
-          <span class="cw-compare-foot"><span class="cw-compare-cells">${item.cells.map((cell, slot) => cellHtml(cell, slot, true)).join("")}</span>${menuButton(item)}</span>
+          <span class="cw-hist-info"><strong class="cw-hist-name">${esc(deps.titleOf(item))}</strong><span class="cw-hist-meta">${esc(deps.subtitle(item))}</span>
+            <span class="cw-hist-coverage"><span class="cw-compare-cells">${item.cells.map((cell, slot) => cellHtml(cell, slot, true)).join("")}</span>${menuButton(item)}</span></span>
         </article>`;
     }
 
@@ -263,8 +274,9 @@
       host.style.setProperty("--n", String(Math.max(1, state.columns.length)));
       if (!state.items.length) host.innerHTML = `${slider() && state.columns.length === 2 ? `<div class="cw-compare-sides">${sideButton(0)}<span></span>${sideButton(1)}</div>` : ""}${emptyHtml()}`;
       else if (slider()) host.innerHTML = sliderHtml();
-      else if (state.view === "grid") host.innerHTML = grouped(card, (html) => `<div class="cw-collection-grid" data-view="grid">${html}</div>`);
-      else host.innerHTML = headHtml() + grouped(row, (html) => `<div class="cw-compare-rows">${html}</div>`);
+      else if (state.view === "grid") host.innerHTML = grouped(card, (html) => `<div class="cw-hist-day-body">${html}</div>`);
+      else host.innerHTML = `${headHtml()}<div class="cw-compare-body">${grouped(row, (html) => `<div class="cw-compare-rows">${html}</div>`)}</div>`;
+      state.slim = "";
       deps.images.observe(host);
       setSplit(state.split);
       fit();
@@ -274,7 +286,28 @@
     function fit() {
       const host = q("list");
       const room = host?.clientWidth || 0;
-      host?.classList.toggle("is-wide", state.view === "list" && !deps.narrow.matches && room > 0 && room < 350 + state.columns.length * 122);
+      if (!room) return;
+      const count = state.columns.length;
+      const tight = state.view === "list" && state.items.length > 0 && !deps.narrow.matches && room < ROOM.start + count * ROOM.startColumn;
+      const slim = [];
+      const over = () => ROOM.rest + (count - slim.length) * ROOM.column + slim.length * ROOM.slim > room;
+      for (let slot = count - 1; tight && slot >= 0 && over(); slot -= 1) if (state.items.every((item) => !item.cells[slot].diff.length)) slim.push(slot);
+      if (over()) slim.pop();
+      host.classList.toggle("is-wide", tight && over());
+      host.style.setProperty("--room", `${room}px`);
+      const key = slim.join();
+      if (key === state.slim) return;
+      state.slim = key;
+      if (key) host.style.setProperty("--cmp-cols", state.columns.map((_account, slot) => (slim.includes(slot) ? "44px" : "var(--cmp-col)")).join(" "));
+      else host.style.removeProperty("--cmp-cols");
+      for (const line of host.querySelectorAll(".cw-compare-body .cw-compare-cells")) [...line.children].forEach((cell, slot) => cell.classList.toggle("is-slim", slim.includes(slot)));
+      host.querySelectorAll(".cw-compare-col").forEach((column, slot) => column.classList.toggle("is-slim", slim.includes(slot)));
+    }
+
+    function follow(event) {
+      const other = { "cw-compare-body": ".cw-compare-head", "cw-compare-head": ".cw-compare-body" }[event.target.className];
+      const node = other && q("list").querySelector(other);
+      if (node) node.scrollLeft = event.target.scrollLeft;
     }
 
     function setSplit(value) {
@@ -1107,6 +1140,7 @@
       });
       deps.paging.wire(q("page-size"), state, PAGE_SIZES, savePrefs, () => void load({ quiet: true }));
       new ResizeObserver(fit).observe(q("list"));
+      q("list").addEventListener("scroll", follow, { capture: true, passive: true });
       wireSlider(q("list"));
       wireSettings();
       renderControls();
