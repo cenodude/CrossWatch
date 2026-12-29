@@ -1,5 +1,5 @@
 /* assets/js/editor/table.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const NS = (window.CW ||= {});
   const Editor = (NS.Editor ||= {});
@@ -269,7 +269,7 @@
     const fieldName = suffix => `cw-row-${row._rid || "new"}-${suffix}`;
 
     if (row.episode) tr.classList.add("cw-row-episode");
-    if (row.deleted) tr.classList.add("cw-row-deleted");
+    if (row.deleted || row._ignored) tr.classList.add("cw-row-deleted");
 
     const selCb = document.createElement("input");
     selCb.type = "checkbox";
@@ -294,13 +294,14 @@
     delBtn.type = "button";
     delBtn.className = "cw-btn cw-btn-del danger";
     delBtn.innerHTML = `<span class="material-symbol">${blockMode ? "block" : "delete"}</span>`;
-    delBtn.title = blockMode
+    delBtn.title = row._ignored ? [T("common.ignored.undo"), call(ctx, "ignoredText", row)].filter(Boolean).join(" · ") : blockMode
       ? (baselineRow
           ? (row.deleted ? T("editor.table.restoreFuture") : T("editor.table.blockFuture"))
           : (row.deleted ? T("editor.table.restoreRow") : T("editor.table.removeCorrection")))
       : (row.deleted ? T("editor.table.restoreRow") : T("editor.table.deleteRow"));
     delBtn.setAttribute("aria-label", delBtn.title);
     delBtn.onclick = () => {
+      if (row._ignored) return call(ctx, "undoIgnoreRows", [row]);
       row.deleted = !row.deleted;
       call(ctx, "markChanged");
       call(ctx, "renderRows");
@@ -308,6 +309,16 @@
     const actionWrap = document.createElement("div");
     actionWrap.className = "cw-action-buttons";
     if (!ctx.merged) actionWrap.appendChild(delBtn);
+    if (baselineRow && !ctx.merged && !row.deleted && !row._ignored && typeof ctx.ignoreRow === "function" && ["show", "anime", "season", "episode"].includes(row.type)) {
+      const showBtn = document.createElement("button");
+      showBtn.type = "button";
+      showBtn.className = "cw-btn cw-btn-del cw-btn-ignore-show";
+      showBtn.innerHTML = '<span class="material-symbol">tv_off</span>';
+      showBtn.title = T("common.ignored.title", {title: row.raw?.series_title || row.raw?.show_title || row.title || row.key});
+      showBtn.setAttribute("aria-label", showBtn.title);
+      showBtn.onclick = () => call(ctx, "ignoreRow", row);
+      actionWrap.appendChild(showBtn);
+    }
     const delTd = cell(actionWrap);
     delTd.className = "cw-action-cell";
     if (ctx.wideActions) delTd.classList.add("cw-action-wide");

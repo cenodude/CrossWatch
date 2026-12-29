@@ -1,6 +1,6 @@
 # cw_platform/playlist_exclusions.py
-# CrossWatch - Titles kept out of every playlist sync and published list
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# CrossWatch - Ignored list titles: left out of every playlist sync and published list
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import re
@@ -8,8 +8,9 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from .id_map import _norm_type
+from .ignored_items import ANY_PROVIDER, ITEM, LISTS, identity
+from .local_db import ignored_items as storage
 
-MAX_ENTRIES = 5000
 _MAX_ID_DIGITS = 12
 _KINDS = {"movie", "show"}
 _TMDB_URL = re.compile(r"themoviedb\.org/(movie|tv)/([0-9]+)", re.IGNORECASE)
@@ -109,7 +110,7 @@ def parse_text(text: str, default_type: str = "movie") -> tuple[list[dict[str, A
     return entries, invalid
 
 
-def list_entries(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+def unmoved_entries(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     root = cfg.get("playlists") if isinstance(cfg, Mapping) else None
     raw = root.get("exclusions") if isinstance(root, Mapping) else None
     out: list[dict[str, Any]] = []
@@ -122,6 +123,59 @@ def list_entries(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
         seen.add(key)
         out.append(entry)
     return out
+
+
+def entry_rule(entry: Mapping[str, Any], *, origin: str = "lists") -> dict[str, Any]:
+    rule: dict[str, Any] = {
+        "pair_id": "", "provider": ANY_PROVIDER, "instance": "default", "feature": LISTS, "kind": ITEM, "item_key": entry_key(entry),
+        "media_type": entry.get("type") or "", "title": entry.get("title") or "", "year": entry.get("year"),
+        "ids": {name: entry[name] for name in ("tmdb", "imdb") if entry.get(name)}, "origin": origin, "created_at": entry.get("added_at"),
+    }
+    return {**rule, "identity": identity(rule)}
+
+
+def rule_entry(rule: Mapping[str, Any]) -> dict[str, Any]:
+    entry = normalize_entry({"type": rule.get("media_type"), "ids": rule.get("ids"), "title": rule.get("title"), "year": rule.get("year"),
+                             "added_at": rule.get("created_at")}) or {}
+    return {**entry, "id": rule.get("id")} if entry else {}
+
+
+def _base() -> Any:
+    from .config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
+
+
+def list_entries(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    out = [entry for rule in reversed(list(storage.rows(_base(), feature=LISTS))) if (entry := rule_entry(rule))]
+    known = {entry_key(entry) for entry in out}
+    return out + [entry for entry in unmoved_entries(cfg) if entry_key(entry) not in known]
+
+
+def move_to_database(cfg: Mapping[str, Any], update: Callable[[Callable[[dict[str, Any]], int]], Any]) -> int:
+    entries = unmoved_entries(cfg)
+    if not entries:
+        return 0
+    base = _base()
+    storage.add(base, (entry_rule(entry) for entry in entries), "lists")
+    saved = {rule["item_key"] for rule in storage.rows(base, feature=LISTS)}
+    moved = {entry_key(entry) for entry in entries}
+    if not moved <= saved:
+        raise storage.StorageUnavailable("Ignored list titles could not be saved")
+
+    def drop(live: dict[str, Any]) -> int:
+        root = live.get("playlists")
+        if not isinstance(root, dict) or "exclusions" not in root:
+            return 0
+        left = [entry for entry in unmoved_entries(live) if entry_key(entry) not in moved]
+        if left:
+            root["exclusions"] = left
+        else:
+            root.pop("exclusions")
+        return len(moved)
+
+    update(drop)
+    return len(moved)
 
 
 def entry_tokens(entries: Iterable[Mapping[str, Any]]) -> set[str]:
@@ -158,8 +212,35 @@ def item_tokens(item: Mapping[str, Any]) -> set[str]:
     return out
 
 
-def matcher(cfg: Mapping[str, Any]) -> Callable[[Mapping[str, Any]], bool] | None:
-    tokens = entry_tokens(list_entries(cfg))
-    if not tokens:
-        return None
-    return lambda item: not tokens.isdisjoint(item_tokens(item))
+class ListMatcher:
+    def __init__(self, entries: Iterable[Mapping[str, Any]]) -> None:
+        self.rules: dict[str, Any] = {}
+        for entry in entries:
+            for token in entry_tokens([entry]):
+                self.rules.setdefault(token, entry.get("id") or 0)
+
+    def rule_for(self, item: Any) -> Any:
+        return next((self.rules[token] for token in item_tokens(item) if token in self.rules), None)
+
+    def __call__(self, item: Any) -> bool:
+        return self.rule_for(item) is not None
+
+
+def matcher(cfg: Mapping[str, Any]) -> ListMatcher | None:
+    found = ListMatcher(list_entries(cfg))
+    return found if found.rules else None
+
+
+class ListIgnores:
+    def __init__(self, cfg: Mapping[str, Any], mapping: Mapping[str, Any]) -> None:
+        self.scope = f"{LISTS}:{mapping.get('id') or ''}"
+        self.rules = matcher(cfg) or ListMatcher(())
+        released, self.last = storage.releases(_base(), self.scope, LISTS)
+        self.released = ListMatcher([rule_entry(rule) for rule in released])
+
+    def held(self, item: Any) -> bool:
+        return self.rules(item) or self.released(item)
+
+    def settle(self) -> None:
+        if self.last:
+            storage.settle_releases(_base(), self.scope, LISTS, self.last)

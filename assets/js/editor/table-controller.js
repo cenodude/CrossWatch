@@ -1,5 +1,5 @@
 /* assets/js/editor/table-controller.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const NS = (window.CW ||= {});
   const Editor = (NS.Editor ||= {});
@@ -44,7 +44,7 @@
       }
 
       if (state.blockedOnly && ctx.isPolicySource()) {
-        if (!(r.deleted && r._origin === "baseline")) return false;
+        if (!(r._ignored || r.deleted && r._origin === "baseline")) return false;
       }
 
       if (!q) return true;
@@ -193,6 +193,9 @@
       simple: !ctx.state?.advanced,
       merged: !!ctx.isMergedView?.(),
       sendRow: ctx.sendRow,
+      ignoreRow: ctx.ignoreRow,
+      undoIgnoreRows: ctx.undoIgnoreRows,
+      ignoredText: ctx.ignoredText,
       columnLabel: ctx.columnLabel,
       markChanged: ctx.markChanged,
       renderRows: ctx.renderRows,

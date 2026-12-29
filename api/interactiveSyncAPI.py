@@ -1,6 +1,6 @@
 # api/interactiveSyncAPI.py
 # CrossWatch - Interactive Sync API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -19,6 +19,7 @@ from cw_platform.config_base import load_config
 from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS, REVIEW_FIELD
 from cw_platform.value_coercion import coerce_bool
 from services import interactive_sync as svc
+from services.ignored_access import require_rules
 
 router = APIRouter(prefix="/api/interactive-sync", tags=["synchronization"])
 
@@ -52,6 +53,24 @@ class Selection(Revision):
     reason: str = Field(default="", max_length=80)
 
 
+class Ignore(Revision):
+    selection_version: int = Field(ge=0)
+    what: Literal["here", "item", "show"] = "here"
+    where: Literal["pair", "source", "target"] = "pair"
+    ids: list[str] | None = Field(default=None, min_length=1, max_length=200)
+    feature: str = Field(default="", max_length=32)
+    result: str = Field(default="", max_length=32)
+    q: str = Field(default="", max_length=256)
+    reason: str = Field(default="", max_length=80)
+
+
+class IgnoreUndo(Revision):
+    selection_version: int = Field(ge=0)
+    batch: str = Field(default="", max_length=32)
+    ids: list[int] = Field(default_factory=list, max_length=500)
+    rows: list[str] = Field(default_factory=list, max_length=200)
+
+
 class MappingChange(BaseModel):
     row_id: str = Field(min_length=1, max_length=128)
     item: dict[str, Any]
@@ -73,6 +92,11 @@ def owner(request):
     if user and not user.get("is_admin") and not (user.get("permissions") or {}).get("write"):
         raise HTTPException(403, "Write permission required")
     return str((user or {}).get("id") or (user or {}).get("username") or "local")
+
+
+def is_admin(request):
+    user = request_user(request)
+    return not user or bool(user.get("is_admin"))
 
 
 def pair_for(cfg, request, pair_id):
@@ -238,15 +262,18 @@ def rows(sid: str, request: Request, revision: int = Query(ge=0), offset: int = 
          limit: int = Query(default=75, ge=1, le=200), feature: str = Query(default="", max_length=32),
          result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256),
          reason: str = Query(default="", max_length=80), selected_only: bool = False, editable_only: bool = False):
+    from services.interactive_sync_ignore import describe
+
     with svc.LOCK:
         session = get_session(sid, request, load_config())
         if revision != session.revision:
             raise HTTPException(409, "The plan changed. Reload this review.")
         if session.store is None:
             raise HTTPException(409, "Wait for the plan to finish")
-        return dict(ok=True, revision=session.revision, selection_version=session.selection_version,
-                    counts=dict(session.store.counts), **session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q, reason=reason,
-                                                                          selected_only=selected_only, editable_only=editable_only))
+        page = session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q, reason=reason,
+                                  selected_only=selected_only, editable_only=editable_only)
+        page["items"] = describe(page["items"])
+        return dict(ok=True, revision=session.revision, selection_version=session.selection_version, counts=dict(session.store.counts), **page)
 
 
 @router.get("/{sid}/export")
@@ -288,6 +315,58 @@ def selection(sid: str, payload: Selection, request: Request):
             raise HTTPException(400, str(error)) from error
         session.selection_version += 1
         return public(session)
+
+
+def _ignore_session(sid, payload, request, cfg):
+    from . import syncAPI
+
+    session = get_session(sid, request, cfg)
+    check_revision(session, payload.revision)
+    check_selection(session, payload.selection_version)
+    if session.status != "review" or session.store is None:
+        raise HTTPException(409, "Build a complete plan first")
+    if syncAPI._is_sync_running():
+        raise HTTPException(409, "Another sync is running. Try again when it finishes.")
+    return session
+
+
+@router.post("/{sid}/ignore")
+def ignore(sid: str, payload: Ignore, request: Request):
+    from services.interactive_sync_ignore import ignore_rows
+
+    cfg = load_config()
+    with svc.LOCK:
+        session = _ignore_session(sid, payload, request, cfg)
+        if payload.where == "pair" and session.import_pair is not None:
+            raise HTTPException(400, "An import has no sync pair. Choose an account.")
+        if payload.where == "target" and session.new_tracker is not None:
+            raise HTTPException(400, "This Tracker does not exist yet")
+        try:
+            rows = list(session.store.chosen_rows(ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q, reason=payload.reason))
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if any(row["feature"] == "playlists" for row in rows) and not is_admin(request):
+            raise HTTPException(403, "Only an administrator can ignore titles in lists")
+        found = ignore_rows(session, cfg, rows, payload.what, payload.where)
+        if not found["ignored"]:
+            raise HTTPException(400, "These items have nothing to recognise them by")
+        if found.pop("replan"):
+            launch(session, svc.recalculate, cfg, dict(session.plan.choices))
+        return {**public(session, cfg), "ignored": found}
+
+
+@router.post("/{sid}/ignore/undo")
+def undo_ignore(sid: str, payload: IgnoreUndo, request: Request):
+    from services.interactive_sync_ignore import undo_rows
+
+    cfg = load_config()
+    with svc.LOCK:
+        session = _ignore_session(sid, payload, request, cfg)
+        require_rules(cfg, request, ids=payload.ids, batch=payload.batch)
+        found = undo_rows(session, cfg, ids=payload.ids, batch=payload.batch, rows=payload.rows)
+        if found["replan"]:
+            launch(session, svc.recalculate, cfg, dict(session.plan.choices))
+        return {**public(session, cfg), "undone": found["undone"]}
 
 
 @router.post("/{sid}/apply")

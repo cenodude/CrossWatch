@@ -1,6 +1,6 @@
 # cw_platform/orchestration/_pairs_utils.py
 # Utility functions for data pair synchronization.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 from collections.abc import Mapping, Callable
 from typing import Any
@@ -383,7 +383,7 @@ def manual_policy(state: _Mapping[str, Any] | None, provider: str, feature: str,
     return adds, blocks
 
 
-def manual_corrections(state: _Mapping[str, Any] | None, provider: str, feature: str, instance: str = "default") -> set[str]:
+def _manual_block(state: _Mapping[str, Any] | None, provider: str, feature: str, instance: str) -> _Mapping[str, Any]:
     provs = (state or {}).get("providers") or {}
     node = provs.get(str(provider).upper()) or provs.get(str(provider).lower()) or {}
     if instance != "default":
@@ -393,8 +393,27 @@ def manual_corrections(state: _Mapping[str, Any] | None, provider: str, feature:
     block = manual.get(feat_key) if isinstance(manual, _Mapping) else None
     if not isinstance(block, _Mapping) or not block:
         block = node.get(feat_key)
-    if not isinstance(block, _Mapping):
-        return set()
+    return block if isinstance(block, _Mapping) else {}
+
+
+def own_manual_blocks(state: _Mapping[str, Any] | None, provider: str, feature: str, instance: str = "default") -> set[str]:
+    block = _manual_block(state, provider, feature, instance)
+    records = block.get("mappings")
+    items = (block.get("adds") or {}).get("items") or {}
+    found = records.items() if isinstance(records, _Mapping) else ()
+    owned = {str(record["original_key"]).lower() for key, record in found
+             if key in items and isinstance(record, _Mapping) and record.get("original_key") and record["original_key"] != key}
+    for key, item in items.items():
+        event = str(item.get("_cw_event_key") or "").lower() if isinstance(item, _Mapping) else ""
+        if event:
+            own = str(key).lower()
+            owned |= {event, event.rsplit("@", 1)[0]} - {own, own.rsplit("@", 1)[0]}
+    owned -= {str(key).lower() for key, record in found if isinstance(record, _Mapping) and record.get("blocked")}
+    return manual_policy(state, provider, feature, instance)[1] - owned
+
+
+def manual_corrections(state: _Mapping[str, Any] | None, provider: str, feature: str, instance: str = "default") -> set[str]:
+    block = _manual_block(state, provider, feature, instance)
     records = block.get("mappings")
     items = (block.get("adds") or {}).get("items") or {}
     out: set[str] = set()

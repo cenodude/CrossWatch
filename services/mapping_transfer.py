@@ -1,11 +1,12 @@
 # services/mapping_transfer.py
 # CrossWatch - saved mapping and block management
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
 import json
 import math
+import secrets
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -13,10 +14,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from cw_platform.episode_groups import EpisodeGroup, check_corrections, check_group_limits, endpoint, validate_groups
 from cw_platform.id_map import migrate_media_key, typed_keys_for_item
+from cw_platform.ignored_items import ANY_PROVIDER, LISTS, WATCH, identity, make_rule
+from cw_platform.local_db import ignored_items as storage
 from cw_platform.local_db import manual_policy
 from cw_platform.mapping_policy import feature_node
+from cw_platform.playlist_exclusions import entry_rule, normalize_entry
 from cw_platform.provider_instances import normalize_instance_id
 from services.editor_mapping import require_mapping_pair
+from services.ignored_access import saved_ignores
+from services.ignored_items import account, pair_accounts
 from services.saved_mappings import correction_block_keys, deliberate_record, saved_blocks, saved_corrections
 
 MAX_BYTES = 20 * 1024 * 1024
@@ -116,18 +122,59 @@ class TransferGroup(BaseModel):
         return value
 
 
+class TransferIgnored(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    provider: str = Field(min_length=1, max_length=128)
+    instance: str = Field(default="default", max_length=128)
+    pair_id: str = Field(default="", max_length=256)
+    feature: Literal["", "watchlist", "history", "ratings", "progress", "collection", "playlists"]
+    kind: Literal["watch", "item", "show"]
+    item: dict[str, Any]
+    watched_at: int | None = Field(default=None, ge=-(2**62), lt=2**62)
+    events: list[str] = Field(default_factory=list, max_length=20)
+    origin: str = Field(default="", max_length=128)
+    created_at: int | None = Field(default=None, ge=0, lt=2**62)
+
+    @field_validator("item")
+    @classmethod
+    def check_item(cls, value):
+        return validate_item({name: content for name, content in value.items() if name != "part"}) and value
+
+    @model_validator(mode="after")
+    def check_rule(self):
+        if self.rule() is None:
+            raise ValueError("Invalid ignored item")
+        return self
+
+    def rule(self) -> dict[str, Any] | None:
+        if (self.feature == LISTS) != (self.provider == ANY_PROVIDER) or any(ord(char) < 32 for char in self.provider + self.instance + self.pair_id):
+            return None
+        if self.feature == LISTS:
+            entry = normalize_entry(self.item)
+            return entry_rule({**entry, "added_at": self.created_at}, origin=self.origin) if entry else None
+        rule = make_rule(self.item, self.kind, provider=self.provider, instance=normalize_instance_id(self.instance), pair_id=self.pair_id,
+                         feature=self.feature, origin=self.origin)
+        if rule is None:
+            return None
+        rule.update(watched_at=self.watched_at if self.kind == WATCH else None, events=self.events, created_at=self.created_at)
+        return {**rule, "identity": identity(rule)}
+
+
 class RuleBundle(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     format: Literal["crosswatch-mappings-blocks"]
-    version: Literal[1, 2, 3]
+    version: Literal[1, 2, 3, 4]
     records: list[TransferRule] = Field(max_length=MAX_RECORDS)
     episode_groups: list[TransferGroup] = Field(default_factory=list, max_length=MAX_RECORDS)
+    ignored: list[TransferIgnored] = Field(default_factory=list, max_length=MAX_RECORDS)
 
     @model_validator(mode="after")
     def check_groups(self):
-        if self.version != 3 and self.episode_groups:
+        if self.version < 3 and self.episode_groups:
             raise ValueError("Episode groups require version 3")
-        if len(self.records) + len(self.episode_groups) > MAX_RECORDS:
+        if self.version < 4 and self.ignored:
+            raise ValueError("Ignored items require version 4")
+        if len(self.records) + len(self.episode_groups) + len(self.ignored) > MAX_RECORDS:
             raise ValueError("Too many rules")
         pairs: dict[str, list[dict[str, Any]]] = {}
         for record in self.episode_groups:
@@ -162,6 +209,23 @@ def authorize_rules(request, rules):
     for rule in rules:
         api._require_instance_scope(cfg, request, rule.provider, rule.instance)
         require_mapping_pair(cfg, request, rule.pair_id, rule.provider, rule.instance, rule.feature)
+
+
+def authorize_ignored(request, rows):
+    from api import editorAPI as api
+    from cw_platform.access_policy import user_can_access_pair
+
+    cfg, user = api.load_config(), api.request_user(request)
+    admin = not user or bool(user.get("is_admin"))
+    pairs = {str(pair.get("id")): pair for pair in cfg.get("pairs", []) if user_can_access_pair(cfg, user, pair)}
+    for row in {(row.provider, row.instance, row.pair_id, row.feature): row for row in rows}.values():
+        if row.feature == LISTS:
+            if not admin:
+                raise HTTPException(403, "Only an administrator can import ignored list titles")
+            continue
+        api._require_instance_scope(cfg, request, row.provider, row.instance)
+        if row.pair_id and account(row.provider, row.instance) not in pair_accounts(pairs.get(row.pair_id) or {}):
+            raise HTTPException(404, "Sync pair not found for this provider instance and feature")
 
 
 def rule_node(policy, rule):
@@ -276,10 +340,17 @@ def export_rules(request, *, provider="", instance="", feature="", pair_id="", u
                            and (not instance or inst == instance) for prov, inst in ends):
                     continue
                 groups.append(dict(pair_id=saved_pair_id, group=group))
-    if len(records) + len(groups) > MAX_RECORDS:
+    def visible(name: str, account: str) -> bool:
+        return api.user_can_access_instance(cfg, user, name, account) and (not profile or profile_allows_instance(scope, name, account))
+
+    _, saved, _ = saved_ignores(cfg, user, visible, pairs=pairs, profile=profile, provider=provider, instance=instance, pair_id=pair_id, feature=feature)
+    ignored = [dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"], feature=row["feature"], kind=row["kind"],
+                    item=row["corrected"], watched_at=row["watched_at"], events=row["events"], origin=row["origin"], created_at=row["saved_at"])
+               for row in reversed(saved)]
+    if len(records) + len(groups) + len(ignored) > MAX_RECORDS:
         raise HTTPException(400, "Export is too large. Select a source or feature and try again.")
-    data = RuleBundle.model_validate(dict(format="crosswatch-mappings-blocks", version=3,
-                                         records=records, episode_groups=groups)).model_dump(exclude_none=True)
+    data = RuleBundle.model_validate(dict(format="crosswatch-mappings-blocks", version=4,
+                                         records=records, episode_groups=groups, ignored=ignored)).model_dump(exclude_none=True)
     content = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
     if len(content) > MAX_BYTES:
         raise HTTPException(400, "Export is too large. Select a source or feature and try again.")
@@ -305,6 +376,7 @@ def import_rules(request, bundle: RuleBundle):
     from api import editorAPI as api
     authorize_rules(request, bundle.records)
     authorize_groups(request, bundle.episode_groups)
+    authorize_ignored(request, bundle.ignored)
 
     def apply(policy):
         imported = skipped = 0
@@ -367,4 +439,7 @@ def import_rules(request, bundle: RuleBundle):
         _, result = manual_policy.update_policy(api._STATE_BASE, apply)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
+    if bundle.ignored:
+        added = storage.add(api._STATE_BASE, (rule for row in bundle.ignored if (rule := row.rule())), secrets.token_hex(8))
+        result.update(imported=result["imported"] + added, skipped=result["skipped"] + len(bundle.ignored) - added)
     return result

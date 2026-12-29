@@ -1,6 +1,6 @@
 /* tests/playlist-exclusions.browser.mjs */
 /* CrossWatch - Excluded playlist titles multi-select removal */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ for (const width of [390, 1440]) test(`${width}: selected titles are removed in 
   await boxes.nth(0).check();
   await boxes.nth(1).check();
   assert.equal(await all.evaluate(node => node.indeterminate), true);
-  assert.equal(await bar.locator("[data-exclude-picked]").textContent(), "Remove 2 selected titles");
+  assert.equal(await bar.locator("[data-exclude-picked]").textContent(), "Undo ignore (2)");
   await mkdir(".tmp/playlist-exclusions", {recursive:true});
   await page.screenshot({path:`.tmp/playlist-exclusions/${width}.png`});
   await page.evaluate(() => answers.push(false, true));

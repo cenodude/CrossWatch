@@ -1,6 +1,6 @@
 /* tests/interactive-sync-mapping.test.mjs */
 /* CrossWatch - Batch episode correction tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -562,6 +562,10 @@ test("completion report distinguishes cloud outcomes and escapes titles", () => 
   report.totals = {added:1, updated:0, removed:0, skipped:8, unresolved:0, errors:0, blocked:0};
   vm.runInContext("globalThis.html = reportHTML();", context);
   assert.match(context.html, /1 change was made\. Nothing needs your attention\./);
+  report.totals = {...report.totals, added:0, skipped:1};
+  vm.runInContext("globalThis.skippedOnly = reportHTML();", context);
+  assert.match(context.skippedOnly, /1 item was skipped and left unchanged\. Nothing needs your attention\./);
+  report.totals = {...report.totals, added:1, skipped:8};
   assert.match(context.html, /<h2>What changed<\/h2><ul class="is-report-changes"><li><span class="cw-hub-act-logo" role="img" title="MOVIEPARADISE"/);
   assert.match(context.html, /<strong>Ratings<\/strong><small>To MOVIEPARADISE<\/small><\/div><span class="is-change-counts"><span>1 added<\/span><\/span><\/li><\/ul>/);
   assert.doesNotMatch(context.html, /<strong>History<\/strong>/);

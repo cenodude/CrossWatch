@@ -1,6 +1,6 @@
 /* tests/quick-add-playlist.test.mjs */
 /* CrossWatch - Quick add opened from a list page adds to or removes from that one list */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -127,7 +127,7 @@ test("sync effects are explained before confirming", async () => {
   await type(root, "Heat");
   tap(root, "data-result-tmdb", "500");
   assert.match(root.innerHTML, /The next sync also adds it to Trakt copy\./);
-  assert.match(root.innerHTML, /This title is on your excluded titles, so syncs skip it\./);
+  assert.match(root.innerHTML, /This title is on your ignored titles, so syncs skip it\./);
 });
 
 test("lists the user cannot open are named once without their name", async () => {

@@ -1,6 +1,6 @@
 # services/interactive_sync_store.py
 # CrossWatch - Paged Interactive Sync Review Storage
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import MutableMapping
@@ -12,11 +12,16 @@ import tempfile
 import threading
 import weakref
 
+from cw_platform.ignored_items import REASON as USER_IGNORED, RESULT as IGNORED
 from cw_platform.library_presence import REASON as NOT_IN_LIBRARY
+from cw_platform.reason_catalog import OUTCOMES
 
-INFO_RESULTS = ("skipped", NOT_IN_LIBRARY)
+IGNORED_CONFLICT = "ignored_conflict"
+HIDDEN_RESULTS = (NOT_IN_LIBRARY, IGNORED, IGNORED_CONFLICT)
+INFO_RESULTS = ("skipped", *HIDDEN_RESULTS)
 REASON_LENGTH = 80
 REASON_LIMIT = 50
+IGNORED_TEXT = OUTCOMES[USER_IGNORED]
 
 
 class ReviewRows(MutableMapping):
@@ -124,7 +129,7 @@ class ReviewStore:
                     previous.db.commit()
                 self.db.execute("ATTACH DATABASE ? AS previous", (str(previous.path),))
                 try:
-                    self.db.execute("UPDATE review SET selected=selectable AND COALESCE((SELECT old.selected FROM previous.review old WHERE old.id=review.id), selected AND ?)", (select_new,))
+                    self.db.execute("UPDATE review SET selected=selectable AND COALESCE((SELECT CASE WHEN old.result=? THEN review.selected ELSE old.selected END FROM previous.review old WHERE old.id=review.id), selected AND ?)", (IGNORED, select_new))
                     self.db.commit()
                 finally:
                     self.db.execute("DETACH DATABASE previous")
@@ -133,15 +138,21 @@ class ReviewStore:
             self.db.execute("CREATE INDEX IF NOT EXISTS review_selection ON review(selected,id)")
             self.db.execute("CREATE INDEX IF NOT EXISTS review_reason ON review(reason,result,feature) WHERE reason!=''")
             self.db.commit()
+            self._count()
+
+    def _count(self):
+        with self.lock:
             groups = self.db.execute("SELECT kind,result,COUNT(*),SUM(selected),SUM(selectable) FROM review GROUP BY kind,result").fetchall()
-            self.counts = dict(changes=0, conflicts=0, attention=0, selected=0, not_in_library=0, skipped=0, removals=0)
+            self.counts = dict(changes=0, conflicts=0, attention=0, selected=0, not_in_library=0, ignored=0, skipped=0, removals=0)
             self.selectable_count = 0
             for kind, result, count, selected, selectable in groups:
                 if result == NOT_IN_LIBRARY:
                     self.counts["not_in_library"] += count
                     continue
-                if result == "skipped":
-                    self.counts["skipped"] += count
+                if result in ("skipped", IGNORED):
+                    self.counts[result] += count
+                    continue
+                if result == IGNORED_CONFLICT:
                     continue
                 self.counts["conflicts" if kind == "conflict" else "changes"] += count
                 self.counts["selected"] += selected
@@ -160,8 +171,8 @@ class ReviewStore:
                 clauses.append(f"{name}=?")
                 args.append(value)
         if not result:
-            clauses.append("result!=?")
-            args.append(NOT_IN_LIBRARY)
+            clauses.append(f"result NOT IN ({','.join('?' * len(HIDDEN_RESULTS))})")
+            args.extend(HIDDEN_RESULTS)
         if q:
             clauses.append("instr(search,?)>0")
             args.append(q.casefold())
@@ -191,6 +202,7 @@ class ReviewStore:
         items = []
         for payload, kind, chosen in rows:
             row = json.loads(payload)
+            row.pop("ignored_was", None)
             row["selected"] = bool(chosen)
             if kind == "conflict":
                 row.update(result="conflict", item=row["left"], selectable=False)
@@ -223,9 +235,10 @@ class ReviewStore:
             while batch := cursor.fetchmany(256):
                 for payload, kind, chosen in batch:
                     row = json.loads(payload)
+                    row.pop("ignored_was", None)
                     row["selected"] = bool(chosen)
                     if kind == "conflict":
-                        row.update(result="conflict", item=row["left"], selectable=False)
+                        row.update(result=IGNORED if "ignored_id" in row else "conflict", item=row["left"], selectable=False)
                     yield row
 
     def result_counts(self):
@@ -245,6 +258,58 @@ class ReviewStore:
             changed = self.db.execute(f"UPDATE review SET selected=? WHERE selectable=1 AND selected!=? AND {where}", (selected, selected, *args)).rowcount
             self.db.commit()
             self.counts["selected"] += changed if selected else -changed
+
+    def chosen_rows(self, *, ids=None, feature="", result="", q="", reason=""):
+        with self.lock:
+            if ids is not None:
+                found = self.db.execute(f"SELECT payload,kind FROM review WHERE result NOT IN (?,?) AND id IN ({','.join('?' * len(ids))}) ORDER BY seq",
+                                        (IGNORED, IGNORED_CONFLICT, *ids)).fetchall()
+                if len(found) != len(set(ids)):
+                    raise ValueError("Select valid changes from this review")
+            else:
+                where, args = self.where(feature, result, q, reason)
+                found = self.db.execute(f"SELECT payload,kind FROM review WHERE selected=1 AND {where} ORDER BY seq", args).fetchall()
+        for payload, kind in found:
+            row = json.loads(payload)
+            yield {**row, "item": row["left"], "provider": row["target"], "instance": None, "source_instance": None} if kind == "conflict" else row
+
+    def ignore(self, rule_for):
+        changed = []
+        with self.lock:
+            cursor = self.db.execute("SELECT id,kind,payload,result,selectable,selected,reason FROM review WHERE result NOT IN (?,?)", (IGNORED, IGNORED_CONFLICT))
+            while batch := cursor.fetchmany(512):
+                for key, kind, payload, result, selectable, selected, reason in batch:
+                    row = json.loads(payload)
+                    rules = [rule_for(row["feature"], row.get(name)) for name in (("left", "right") if kind == "conflict" else ("item",))]
+                    rule = next((found for found in rules if found is not None), None)
+                    if rule is None:
+                        continue
+                    was = dict(result=result, selectable=selectable, selected=selected, reason=reason, payload=row)
+                    shown = {**row, "result": IGNORED, "selectable": False, "ignored_id": rule, "reason": USER_IGNORED, "reason_code": USER_IGNORED,
+                             "reason_label": IGNORED_TEXT[0], "explanation": IGNORED_TEXT[1], "ignored_was": was}
+                    for name in ("reason_origin", "previous_attempt", "match_details"):
+                        shown.pop(name, None)
+                    changed.append((IGNORED if kind == "change" else IGNORED_CONFLICT, json.dumps(shown, ensure_ascii=False, separators=(",", ":"), default=str), key))
+            self.db.executemany("UPDATE review SET result=?,selectable=0,selected=0,reason='',payload=? WHERE id=?", changed)
+            self.db.commit()
+            self._count()
+        return len(changed)
+
+    def restore(self, ids):
+        wanted, changed = set(ids), []
+        with self.lock:
+            for key, payload in self.db.execute("SELECT id,payload FROM review WHERE result IN (?,?)", (IGNORED, IGNORED_CONFLICT)).fetchall():
+                row = json.loads(payload)
+                if row.get("ignored_id") not in wanted:
+                    continue
+                was = row.get("ignored_was")
+                if was is None:
+                    return False
+                changed.append((was["result"], was["selectable"], was["selected"], was["reason"], json.dumps(was["payload"], ensure_ascii=False, separators=(",", ":")), key))
+            self.db.executemany("UPDATE review SET result=?,selectable=?,selected=?,reason=?,payload=? WHERE id=?", changed)
+            self.db.commit()
+            self._count()
+        return True
 
     def selected_ids(self):
         with self.lock:

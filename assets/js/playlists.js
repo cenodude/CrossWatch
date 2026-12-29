@@ -1,6 +1,6 @@
 /* assets/js/playlists.js */
 /* Playlists page shell and components */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 (function () {
   "use strict";
@@ -1627,11 +1627,11 @@
           <td>${row.title ? `<strong>${esc(row.title)}</strong>${row.year ? ` <span class="pl-muted">${esc(row.year)}</span>` : ""}` : `<span class="pl-muted">${TH("playlists.exclusions.noTitle")}</span>`}</td>
           <td>${esc(typeLabel[row.type] || "-")}</td>
           <td>${exclusionIds(row)}</td>
-          <td><div class="pl-actions">${actionButton("exclude-remove", row.key, T("playlists.exclusions.remove"), "delete", "delete")}</div></td>
+          <td><div class="pl-actions">${actionButton("exclude-remove", row.key, T("playlists.exclusions.remove"), "delete", "undo")}</div></td>
         </tr>
       `).join("");
     return `
-      <div class="pl-exclusions-bar"${state.exclusionPicks.size ? "" : " hidden"}><button class="pl-btn" type="button" data-action="exclude-remove-picked"><span class="material-symbols-rounded" aria-hidden="true">delete</span><span data-exclude-picked>${TH("playlists.exclusions.removeSelected", {count: state.exclusionPicks.size})}</span></button></div>
+      <div class="pl-exclusions-bar"${state.exclusionPicks.size ? "" : " hidden"}><button class="pl-btn" type="button" data-action="exclude-remove-picked"><span class="material-symbols-rounded" aria-hidden="true">undo</span><span data-exclude-picked>${TH("playlists.exclusions.removeSelected", {count: state.exclusionPicks.size})}</span></button></div>
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-exclusions-table">
           <thead><tr><th class="pl-pick"><input type="checkbox" data-exclude-pick-all${state.exclusionPicks.size === list.length ? " checked" : ""} aria-label="${TH("common.selection.selectAll")}"></th><th>${TH("playlists.exclusions.colTitle")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.exclusions.colIds")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -1712,12 +1712,25 @@
         state.modal.initial = snapshot($(".pl-dialog-body", state.modal.modal));
         state.modal.dirty = false;
       }
-      window.cxToast?.(invalid.length ? T("playlists.exclusions.invalid", {count: invalid.length}) : T("playlists.exclusions.added", {count: Number(res.added || 0)}), !invalid.length);
+      const added = T("playlists.exclusions.added", {count: Number(res.added || 0)});
+      if (invalid.length) window.cxToast?.(T("playlists.exclusions.invalid", {count: invalid.length}), false);
+      else if (res.batch && window.CW?.ItemActions?.sayUndo) window.CW.ItemActions.sayUndo(added, () => undoExclusions(res.batch));
+      else window.cxToast?.(added, true);
     } catch (err) {
-      const full = err && err.data && err.data.error === "exclusions_full";
-      window.cxToast?.(full ? T("playlists.exclusions.full", {max: err.data.max}) : err && err.message ? err.message : T("playlists.exclusions.failed"), false);
+      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"), false);
     } finally {
       btn.disabled = false;
+    }
+  }
+
+  async function undoExclusions(batch) {
+    try {
+      await request("/api/editor/ignored/undo", { method: "POST", body: JSON.stringify({ batch }) });
+      state.exclusions = (await API.exclusions()).exclusions || [];
+      refreshSection($("#page-playlists"), "exclusions");
+      updateExclusionsButton();
+    } catch (err) {
+      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"), false);
     }
   }
 

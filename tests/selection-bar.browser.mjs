@@ -1,6 +1,6 @@
 /* tests/selection-bar.browser.mjs */
 /* CrossWatch - Shared Editor and Tracker selection bar interactions and layout */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
@@ -66,20 +66,20 @@ test("Editor selects visible and filtered results and preserves block/unblock ac
   await page.locator("#cw-select-page").check();
   await pickAll(page,bar);
   assert.equal(await bar.locator("strong").textContent(),"9");
-  await bar.getByRole("button",{name:"Block",exact:true}).click();
+  await bar.getByRole("button",{name:"Ignore",exact:true}).click();
   await bar.waitFor({state:"hidden"});
   assert.equal(await bar.isVisible(),false);
   assert.equal(await page.locator("#cw-change-bar").isVisible(),true);
   await page.locator("#cw-select-page").check();
-  assert.equal(await bar.getByRole("button",{name:"Unblock",exact:true}).isVisible(),true);
-  assert.equal(await bar.getByRole("button",{name:"Block",exact:true}).isVisible(),false);
+  assert.equal(await bar.getByRole("button",{name:"Undo ignore",exact:true}).isVisible(),true);
+  assert.equal(await bar.getByRole("button",{name:"Ignore",exact:true}).isVisible(),false);
   await page.setViewportSize({width:390,height:900});
   await page.evaluate(()=>{document.body.classList.add("cw-has-bottom-nav");window.scrollTo(0,document.body.scrollHeight);});
   await page.waitForTimeout(100);
   const changes = await page.locator("#cw-change-bar").boundingBox();
   const selection = await bar.boundingBox();
   assert.ok(changes.y+changes.height<selection.y);
-  await bar.getByRole("button",{name:"Unblock",exact:true}).click();
+  await bar.getByRole("button",{name:"Undo ignore",exact:true}).click();
   await bar.waitFor({state:"hidden"});
   assert.equal(await bar.isVisible(),false);
 });

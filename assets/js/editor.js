@@ -1,5 +1,5 @@
 /* assets/js/editor.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -730,7 +730,7 @@
     const all = typeof total === "number" ? total : ((state.rows && state.rows.length) || 0);
     const vis = typeof visible === "number" ? visible : all;
     if (pillCount) pillCount.textContent = all ? (vis !== all ? `${vis}/${all}` : `${all}`) : "0";
-    if (pillBlocked) pillBlocked.textContent = String((state.rows || []).filter(row => row.deleted).length);
+    if (pillBlocked) pillBlocked.textContent = String((state.rows || []).filter(row => row.deleted || row._ignored).length);
     if (pillBlockedLabel) pillBlockedLabel.textContent = isPolicySource() ? T("editor.blocked") : T("editor.deleted");
     if (pillSync) pillSync.textContent = T("editor.syncedAgo", {time: fmtSyncTime(state.lastSyncAt)});
   }
@@ -1299,8 +1299,8 @@
     };
     setAction(bulkSendBtn, "send", T("editor.send"));
     const picked = (state.rows || []).filter(row => state.selected.has(row._rid));
-    bulkRemoveBtn.style.display = !isMergedView() && picked.some(row => !row.deleted) ? "" : "none";
-    bulkRestoreBtn.style.display = !isMergedView() && picked.some(row => row.deleted) ? "" : "none";
+    bulkRemoveBtn.style.display = !isMergedView() && picked.some(row => !row.deleted && !row._ignored) ? "" : "none";
+    bulkRestoreBtn.style.display = !isMergedView() && picked.some(row => row.deleted || row._ignored) ? "" : "none";
     if (isPolicySource()) {
       setAction(bulkRemoveBtn, "block", T("editor.block"));
       setAction(bulkRestoreBtn, "undo", T("editor.unblock"));
@@ -1422,12 +1422,62 @@
     selectPage.indeterminate = any && !all;
   }
 
+  async function loadIgnored() {
+    return state.ignoredTools = await import(`/assets/js/ignored-items.js?v=${encodeURIComponent(window.APP_VERSION || "1")}`);
+  }
+
+  function ignoredText(row) {
+    if (!state.ignoredTools) loadIgnored().then(() => renderRows()).catch(() => {});
+    const scope = (state.mappingScopes || []).find(pair => pair.id === row._ignored?.pair_id)?.label;
+    return row._ignored && state.ignoredTools ? state.ignoredTools.covers(row._ignored, scope) : "";
+  }
+
+  async function ignoreRow(row) {
+    if (state.loading || state.saving) return;
+    const tools = await loadIgnored();
+    const item = {...(row.raw || {}), title: row.title || row.raw?.title, type: row.type || row.raw?.type};
+    const account = {value: "", label: T("common.ignored.account", {account: tools.accountName(state.snapshot, state.instance)})};
+    const pairs = (state.mappingScopes || []).map(pair => ({value: pair.id, label: pair.label}));
+    const choice = await tools.askIgnore({title: T("common.ignored.title", {title: tools.itemTitle(item)}), what: tools.whatOptions([{item, feature: state.kind}]),
+      where: [...pairs.filter(pair => pair.value === state.mappingPair), account, ...pairs.filter(pair => pair.value !== state.mappingPair)]});
+    if (!choice) return;
+    try {
+      const found = await tools.postIgnored("ignored", {what: choice.what, items: [{provider: state.snapshot, instance: state.instance, pair_id: choice.where, feature: state.kind, item: tools.ruleItem(item)}]});
+      tools.ignoredMessage(1, found.batch ? () => undoIgnore({batch: found.batch}) : null);
+      await refreshIgnored();
+    } catch (error) { setStatusSticky(error.message, 5000); }
+  }
+
+  async function undoIgnore(payload) {
+    try {
+      await (await loadIgnored()).undoIgnored(payload);
+      await refreshIgnored();
+      return true;
+    } catch (error) { setStatusSticky(error.message, 5000); return false; }
+  }
+
+  function undoIgnoreRows(rows) {
+    return undoIgnore({ids: [...new Set(rows.map(row => row._ignored?.id).filter(Boolean))]});
+  }
+
+  async function refreshIgnored() {
+    if (!isPolicySource() || isMergedView()) return;
+    const {snapshot, instance, kind, mappingPair} = state;
+    const params = new URLSearchParams({provider: snapshot || "", provider_instance: instance || "default", kind, pair_id: mappingPair || ""});
+    const data = await fetchJSON(`/api/editor/ignored?${params}`);
+    if (state.snapshot !== snapshot || state.instance !== instance || state.kind !== kind || state.mappingPair !== mappingPair) return;
+    for (const row of state.rows || []) row._ignored = data.ignored[row.key] || null;
+    renderRows();
+  }
+
   function bulkSetDeletedForSelected(flag) {
     const sel = state.selected || new Set();
     if (!sel.size) return;
     let changed = 0;
+    const held = (state.rows || []).filter(row => sel.has(row._rid) && row._ignored);
+    if (!flag && held.length) undoIgnoreRows(held);
     for (const row of state.rows || []) {
-      if (!sel.has(row._rid)) continue;
+      if (!sel.has(row._rid) || row._ignored) continue;
       if (row.deleted !== flag) {
         row.deleted = flag;
         changed += 1;
@@ -1451,7 +1501,7 @@
     let changed = 0;
     for (const row of state.rows || []) {
       if (row._origin !== "baseline") continue;
-      if (((row.type || "") + "").toLowerCase() !== t) continue;
+      if (((row.type || "") + "").toLowerCase() !== t || row._ignored) continue;
       if (row.deleted !== flag) {
         row.deleted = flag;
         changed += 1;
@@ -2060,6 +2110,9 @@
       openItemOrigin,
       openRawFieldsModal,
       sendRow,
+      ignoreRow,
+      undoIgnoreRows,
+      ignoredText,
       columnLabel,
       openRatingEditor,
       openHistoryEditor,

@@ -1,6 +1,6 @@
 # services/assistant_tools.py
 # CrossWatch - Shared read-only tools for built-in chat and MCP
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -26,7 +26,7 @@ TOOLS = {
         }},
     ),
     "list_saved_mappings": (
-        "Read the Title mappings overview. Lists saved corrections or blocked items, with media IDs, "
+        "Read the Title mappings overview. Lists saved corrections (entry_type mapping) or items the user ignores (entry_type block), with media IDs, "
         "source account, feature and shared or pair-specific scope. Call once for each entry_type to see both. "
         "Results are paginated; total is the number matching the filters, not just this page.",
         {"type": "object", "properties": {

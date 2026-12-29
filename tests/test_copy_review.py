@@ -102,6 +102,7 @@ def test_review_reports_cleaned_ids_and_duplicates_only_for_missing_rows(monkeyp
         "cleaned": {"1": ["tmdb"]},
         "duplicates": {"2": {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3, "show_ids": ED_GEIN}},
         "invalid": [3],
+        "ignored": [],
     }]
 
 

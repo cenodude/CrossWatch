@@ -48,6 +48,9 @@ from cw_platform.anime_mapping.service import (
 from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config
 from cw_platform.orchestrator._history_rewatches import history_event_matches, history_timestamp_tolerance_seconds
 from cw_platform.orchestrator._unresolved import is_remove_retry
+from cw_platform.ignored_items import REASON as IGNORED, IgnoredItems
+from cw_platform.local_db import ignored_items as ignored_store
+from cw_platform.orchestrator._anime_kinds import match_type
 from cw_platform.orchestrator._pair_skips import PairSkips, load_pair_skips
 from cw_platform.local_db import state as sqlite_state
 from cw_platform.local_db.legacy_files import DB_MANAGED_ARTIFACTS
@@ -2623,6 +2626,61 @@ class _AnimeHistoryCoords:
         return False
 
 
+class _IgnoredRoutes:
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        self.routes: dict[tuple[str, str, str], list[tuple[int, str]]] = defaultdict(list)
+        self.rules: list[list[dict[str, Any]]] = []
+        self.details: dict[int, dict[str, Any]] = {}
+        self.matchers: dict[tuple[int, str], IgnoredItems] = {}
+        self.checked: dict[tuple[str, str, str], dict[int, tuple[Mapping[str, Any], dict[str, Any] | None]]] = defaultdict(dict)
+        self.found = False
+        for pair in config.get("pairs") or []:
+            routes = _pair_routes(pair)
+            if not routes:
+                continue
+            ends = [(name, instance) for name, instance in {_split_prov_token(token) for src, _, dst in routes for token in (src, dst)}]
+            try:
+                rules = list(ignored_store.rows(CONFIG_DIR, pair_id=_pair_id(pair), accounts=ends))
+            except ignored_store.StorageUnavailable:
+                rules = []
+            self.found = self.found or bool(rules)
+            self.rules.append(rules)
+            for rule in rules:
+                self.details[rule["id"]] = {name: rule[name] for name in ("id", "kind", "pair_id", "provider", "instance", "feature")}
+            for src, feature, dst in routes:
+                self.routes[(src, feature, dst)].append((len(self.rules) - 1, feature))
+
+    def __bool__(self) -> bool:
+        return self.found
+
+    def matcher(self, where: tuple[int, str]) -> IgnoredItems:
+        if where not in self.matchers:
+            index, feature = where
+            self.matchers[where] = IgnoredItems((rule for rule in self.rules[index] if rule["feature"] in ("", feature)), kind_of=match_type)
+        return self.matchers[where]
+
+    def matcher_for(self, src: str, feature: str, dst: str) -> IgnoredItems | None:
+        found = self.routes.get((src, feature, dst), ())
+        return self.matcher(found[0]) if len(found) == 1 else None
+
+    def rule_for(self, src: str, feature: str, dst: str, item: Mapping[str, Any]) -> dict[str, Any] | None:
+        route = (src, feature, dst)
+        checked = self.checked[route]
+        answer = checked.get(id(item))
+        if answer is None:
+            answer = checked[id(item)] = (item, self._find(route, item))
+        return answer[1]
+
+    def _find(self, route: tuple[str, str, str], item: Mapping[str, Any]) -> dict[str, Any] | None:
+        found = None
+        for where in self.routes.get(route, ()):
+            rule = self.matcher(where).rule_for(item)
+            if rule is None:
+                return None
+            found = found or self.details[rule]
+        return found
+
+
 @dataclass
 class _AnalysisContext:
     state: dict[str, Any]
@@ -2644,8 +2702,14 @@ class _AnalysisContext:
 
     cloud_confirmations: dict[str, set[str]] = field(default_factory=dict)
     pair_skips: PairSkips | None = None
+    ignored: _IgnoredRoutes | None = None
 
-    def skip_reason(self, src: str, feat: str, dst: str, item: Mapping[str, Any]) -> str:
+    def ignored_rule(self, src: str, feat: str, dst: str, item: Mapping[str, Any]) -> dict[str, Any] | None:
+        return self.ignored.rule_for(_norm_prov_token(src), feat, _norm_prov_token(dst), item) if self.ignored else None
+
+    def skip_reason(self, src: str, feat: str, dst: str, item: Mapping[str, Any], *, with_ignored: bool = True) -> str:
+        if with_ignored and self.ignored_rule(src, feat, dst, item):
+            return IGNORED
         if feat == "history" and is_unknown_watch(item):
             provider, _ = _split_prov_token(dst)
             event_mode = (_norm_prov_token(src), _norm_prov_token(dst)) in self.history_rewatch_pairs
@@ -2739,6 +2803,7 @@ def _analysis_context(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> _
         history_rewatch_pairs=_history_rewatch_pair_set(config),
         anime_coords=_AnimeHistoryCoords(s, config),
         pair_skips=_pair_skips_for(config),
+        ignored=_IgnoredRoutes(config),
     )
 
 
@@ -2799,6 +2864,8 @@ def _target_peer_match(
     item_key: str,
     item: dict[str, Any],
     dst: str,
+    *,
+    with_ignored: bool = True,
 ) -> str:
     prov_key = _norm_prov_token(prov)
     feat_key = str(feat or "").lower()
@@ -2809,7 +2876,7 @@ def _target_peer_match(
         return "filtered"
     if not ctx.passes_anime_filter(prov_key, feat_key, dst_key, item):
         return "filtered"
-    if ctx.skip_reason(prov_key, feat_key, dst_key, item):
+    if ctx.skip_reason(prov_key, feat_key, dst_key, item, with_ignored=with_ignored):
         return "filtered"
 
     vv = dict(item)
@@ -2921,6 +2988,20 @@ def _missing_targets(
         for dst in _eligible_targets(ctx, prov, feat, item)
         if _target_peer_match(ctx, prov, feat, item_key, item, dst) in {"", "episode_group_pending"}
     ]
+
+
+def _ignored_problem(ctx: _AnalysisContext, prov: str, feat: str, item_key: str, item: dict[str, Any]) -> list[dict[str, Any]]:
+    found: dict[int, tuple[dict[str, Any], list[str]]] = {}
+    if not _coverage_comparable(feat, item):
+        return []
+    for dst in ctx.pairs.get((prov, feat), []):
+        rule = ctx.ignored_rule(prov, feat, dst, item)
+        if rule and _bucket(ctx.state, dst, feat) is not None and not _target_peer_match(ctx, prov, feat, item_key, item, dst, with_ignored=False):
+            found.setdefault(rule["id"], (rule, []))[1].append(dst)
+    return [{"severity": "info", "type": "blocked_manual", "provider": prov, "feature": feat, "key": item_key, "ids": item.get("ids") or {},
+             "item_type": item.get("type"), **{name: item.get(name) for name in ("title", "year", "series_title", "season", "episode")},
+             "targets": targets, "ignored": rule} for rule, targets in found.values()]
+
 
 def _has_peer_by_pairs(
     s: dict[str, Any],
@@ -3115,6 +3196,8 @@ def _pair_exclusions(
                 rec["excluded_rewatch_reset"] = excluded_skips["rewatch_reset"]
             if excluded_skips.get("provider_skipped"):
                 rec["excluded_provider_skipped"] = excluded_skips["provider_skipped"]
+            if excluded_skips.get(IGNORED):
+                rec["excluded_ignored"] = excluded_skips[IGNORED]
             if excluded_skips.get("already_watched"):
                 rec["excluded_already_watched"] = excluded_skips["already_watched"]
             if excluded_skips.get("rewatch_window"):
@@ -3722,7 +3805,7 @@ def _attention_mismatch_rows(problems: Iterable[Mapping[str, Any]]) -> list[dict
     rows: list[dict[str, Any]] = []
     for p in problems:
         t = str(p.get("type") or "")
-        if t not in ("missing_peer", "blocked_manual"):
+        if t not in ("missing_peer", "blocked_manual") or p.get("ignored"):
             continue
         vv = {
             "ids": p.get("ids") or {},
@@ -3808,6 +3891,17 @@ def _anime_resolved_unresolved(ctx: _AnalysisContext | None, rec: Mapping[str, A
     return False
 
 
+def _ignored_unresolved(ctx: _AnalysisContext | None, rec: Mapping[str, Any]) -> bool:
+    item = rec.get("item")
+    if ctx is None or not getattr(ctx, "ignored", None) or not isinstance(item, Mapping) or not item:
+        return False
+    feature = str(rec.get("feature") or "").lower()
+    routes = [(src, dst) for (src, feat), targets in ctx.pairs.items() if feat == feature for dst in targets
+              if _provider_base(dst) == _provider_base(rec.get("provider"))
+              and (rec.get("instance") is None or _split_prov_token(dst)[1] == rec["instance"])]
+    return bool(routes) and all(ctx.ignored_rule(src, feature, dst, item) for src, dst in routes)
+
+
 def _retry_episode_group(ctx, rec):
     if ctx is None or rec.get("feature") != "history" or is_remove_retry(rec):
         return None
@@ -3867,6 +3961,8 @@ def _attention_from_analysis(
     group_resolved = 0
     kept: list[dict[str, Any]] = []
     for rec in records:
+        if _ignored_unresolved(ctx, rec):
+            continue
         group = _retry_episode_group(ctx, rec)
         if group:
             if group["status"] == "synced":
@@ -4057,6 +4153,8 @@ def _problems(
         for k, v in src_items.items():
             if not isinstance(v, dict):
                 continue
+            if analysis.ignored:
+                probs.extend(_ignored_problem(analysis, prov, feat, k, v))
             filtered_targets = _eligible_targets(analysis, prov, feat, v)
             if not filtered_targets:
                 continue
@@ -4520,6 +4618,7 @@ def _db_signature() -> tuple[Any, ...]:
         for row in conn.execute(f"SELECT * FROM {table} ORDER BY rowid"):
             digest.update(repr(tuple(row)).encode("utf-8"))
         out.append((table, digest.hexdigest()))
+    out.append(("ignored_items", *ignored_store.fingerprint(CONFIG_DIR)))
     return tuple(out)
 
 

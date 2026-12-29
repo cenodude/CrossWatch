@@ -1,6 +1,6 @@
 # tests/test_mapping_transfer_groups.py
 # CrossWatch - Episode group mapping transfer and atomic import regressions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 import json
 
@@ -45,8 +45,8 @@ def test_transfer_roundtrip_preserves_rules_and_scrobble_setting_without_runtime
     episode_groups.save(config_base, "p1", {"finale": {"held": True}})
     episode_groups.save_scrobble(config_base, "p1", "route", {"completed": ["part"], "sent": ["target"]})
     exported = client.get("/api/editor/mappings/export").json()
-    assert exported["version"] == 3
-    assert set(exported) == {"format", "version", "records", "episode_groups"}
+    assert exported["version"] == 4
+    assert set(exported) == {"format", "version", "records", "episode_groups", "ignored"}
     assert exported["episode_groups"] == [dict(pair_id="p1", group=value)]
     assert len(exported["records"]) == 2
     manual_policy.clear_policy(config_base)

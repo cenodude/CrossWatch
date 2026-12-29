@@ -1,6 +1,6 @@
 /* assets/js/editor/saved-mappings.js */
 /* CrossWatch - saved mapping comparisons in the Editor */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
@@ -10,6 +10,7 @@ const place = (provider, instance) => window.CW?.ProviderMeta?.placeLabel?.(prov
 let dialog;
 
 export function ruleIdentity(row) {
+  if (row.ignored_id) return {ignored_id:row.ignored_id};
   return {provider:row.provider, instance:row.instance, pair_id:row.pair_id || "", feature:row.feature,
     key:row.key, entry_type:row.entry_type || "mapping"};
 }
@@ -18,9 +19,10 @@ export async function readMappingFile(file) {
   if (file.size > 20 * 1024 * 1024) throw new Error(T("editor.saved.tooLarge"));
   let data;
   try { data = JSON.parse(await file.text()); } catch { throw new Error(T("editor.saved.invalidJson")); }
-  if (data?.format !== "crosswatch-mappings-blocks" || ![1, 2, 3].includes(data.version) || !Array.isArray(data.records)
+  if (data?.format !== "crosswatch-mappings-blocks" || ![1, 2, 3, 4].includes(data.version) || !Array.isArray(data.records)
       || (data.episode_groups !== undefined && !Array.isArray(data.episode_groups))
-      || (data.version !== 3 && data.episode_groups?.length)) {
+      || (data.version < 3 && data.episode_groups?.length)
+      || (data.ignored !== undefined && (data.version !== 4 || !Array.isArray(data.ignored)))) {
     throw new Error(T("editor.saved.version"));
   }
   return data;
@@ -110,8 +112,17 @@ function itemDetails(item, key, blocked = false) {
 const pickHead = () => `<th class="sm-pick"><input type="checkbox" data-pick-page aria-label="${TH("editor.saved.selectPage")}"></th>`;
 const pickCell = (index, name) => `<td class="sm-pick"><input type="checkbox" data-pick="${index}" aria-label="${TH("editor.saved.selectRow", {name})}"></td>`;
 
+function ignoredScope(row) {
+  if (!row.ignored_id) return [row.scope_label || T("editor.saved.allPairs"), `${place(row.provider, row.instance)} · ${row.feature}`];
+  if (row.feature === "playlists") return [T("common.ignored.everywhere"), row.feature];
+  const what = row.kind === "show" ? T("common.ignored.show") : row.kind === "watch" ? T("common.ignored.watch") : "";
+  const watched = row.kind === "watch" && row.watched_at ? I18N()?.date?.(row.watched_at) : "";
+  return [[what, row.scope_label || T("editor.saved.allPairs")].filter(Boolean).join(" · "),
+    [place(row.provider, row.instance), row.feature || T("editor.saved.allFeatures"), watched].filter(Boolean).join(" · ")];
+}
+
 function blockedRows(rows) {
-  return `<table class="sm-blocks-table"><thead><tr>${pickHead()}<th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr>${pickCell(index, row.corrected?.title || row.corrected?.series_title || row.key)}<td>${row.corrected ? itemDetails(row.corrected,row.key,true) : keyOnly(row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(place(row.provider, row.instance))} · ${esc(row.feature)}</span></div></td><td><button type="button" data-unblock="${index}">${icon("lock_open")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
+  return `<table class="sm-blocks-table"><thead><tr>${pickHead()}<th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr>${pickCell(index, row.corrected?.title || row.corrected?.series_title || row.key)}<td>${row.corrected ? itemDetails(row.corrected,row.key,true) : keyOnly(row.key)}</td><td><div class="sm-scope"><strong>${esc(ignoredScope(row)[0])}</strong><span class="sm-scope-meta">${esc(ignoredScope(row)[1])}</span></div></td><td><button type="button" data-unblock="${index}">${icon("undo")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
 }
 
 export function resizeMappingColumns(table, savedWidths = new Map()) {
@@ -164,6 +175,11 @@ export function resizeMappingColumns(table, savedWidths = new Map()) {
   apply();
 }
 
+function featureOptions(view) {
+  const names = ["watchlist","history","ratings","progress","collection", ...(view === "block" ? ["playlists"] : [])];
+  return `<option value="">${TH("editor.saved.allFeatures")}</option>${names.map(f=>`<option value="${f}">${f[0].toUpperCase()+f.slice(1)}</option>`).join("")}`;
+}
+
 export function open(trigger, editor) {
   if (dialog?.open) { dialog.focus(); return; }
   if (!document.getElementById("saved-mappings-style")) {
@@ -179,7 +195,7 @@ export function open(trigger, editor) {
   root.setAttribute("aria-labelledby", "sm-title");
   root.innerHTML = `<header class="cw-tool-head"><span class="cw-tool-icon">${icon("link")}</span><span class="cw-tool-titles"><h2 id="sm-title">${TH("editor.saved.title")}</h2><p>${TH("editor.saved.titleHint")}</p></span><button type="button" class="cw-tool-close" data-close aria-label="${TH("editor.saved.close")}" title="${TH("editor.saved.close")}">${icon("close")}</button></header>
     <div class="sm-toolbar"><div class="sm-tabs" role="group" aria-label="${TH("editor.saved.rules")}"><button type="button" data-view="mapping" aria-pressed="true">${icon("link")}${TH("editor.saved.mappings")}</button><button type="button" data-view="block" aria-pressed="false">${icon("block")}${TH("editor.saved.blockedItems")}</button></div><div class="sm-transfer"><button type="button" data-import>${icon("upload")}${TH("editor.saved.import")}</button><button type="button" data-export title="${TH("editor.saved.exportHint")}">${icon("download")}${TH("editor.saved.export")}</button><input type="file" data-import-file accept=".json,application/json" hidden></div></div>
-    <div class="sm-filters"><label>${TH("editor.saved.search")}<input type="search" placeholder="${TH("editor.saved.searchPlaceholder")}" data-search></label><label>${TH("editor.saved.source")}<select data-source aria-label="${TH("editor.saved.source")}" data-cw-sort="alphabetical"><option value="">${TH("editor.saved.allSources")}</option></select></label><label>${TH("editor.saved.feature")}<select data-feature aria-label="${TH("editor.saved.feature")}"><option value="">${TH("editor.saved.allFeatures")}</option>${["watchlist","history","ratings","progress","collection"].map(f=>`<option value="${f}">${f[0].toUpperCase()+f.slice(1)}</option>`).join("")}</select></label><button type="button" data-refresh>${icon("refresh")}${TH("editor.saved.refresh")}</button></div>
+    <div class="sm-filters"><label>${TH("editor.saved.search")}<input type="search" placeholder="${TH("editor.saved.searchPlaceholder")}" data-search></label><label>${TH("editor.saved.source")}<select data-source aria-label="${TH("editor.saved.source")}" data-cw-sort="alphabetical"><option value="">${TH("editor.saved.allSources")}</option></select></label><label>${TH("editor.saved.feature")}<select data-feature aria-label="${TH("editor.saved.feature")}">${featureOptions("mapping")}</select></label><button type="button" data-refresh>${icon("refresh")}${TH("editor.saved.refresh")}</button></div>
     <p class="sm-note">${TH("editor.saved.note")}</p>
     <form class="sm-add-block" hidden><label>${TH("editor.saved.itemKey")}<input data-block-key required maxlength="1024" placeholder="${TH("editor.saved.keyPlaceholder")}"></label><label>${TH("editor.saved.appliesTo")}<select data-block-pair aria-label="${TH("editor.saved.appliesTo")}"><option value="">${TH("editor.saved.allPairs")}</option></select></label><button type="submit">${icon("block")}${TH("editor.saved.blockItem")}</button><small class="sm-block-notice" role="status"></small><small>${TH("editor.saved.blockHint")}</small></form>
     <p class="sm-edit-error" role="alert"></p><p class="sm-action-status" role="status"></p><div class="sm-bulk" hidden><span data-picked></span><button type="button" data-pick-all></button><button type="button" data-pick-clear>${TH("editor.saved.clearPicks")}</button><button type="button" data-bulk></button></div><div class="sm-results" aria-live="polite"></div><footer><span data-count></span><div><button type="button" data-prev>${TH("editor.saved.previous")}</button><button type="button" data-next>${TH("editor.saved.next")}</button></div></footer>`;
@@ -215,7 +231,7 @@ export function open(trigger, editor) {
     $("[data-picked]").textContent = T("editor.saved.picked", {count: String(picked.size)});
     $("[data-pick-all]").hidden = picked.size >= total;
     $("[data-pick-all]").textContent = T("editor.saved.pickAll", {count: String(total)});
-    $("[data-bulk]").innerHTML = entryType === "block" ? icon("lock_open") + TH("editor.saved.unblockSelected") : icon("delete") + TH("editor.saved.deleteSelected");
+    $("[data-bulk]").innerHTML = entryType === "block" ? icon("undo") + TH("editor.saved.unblockSelected") : icon("delete") + TH("editor.saved.deleteSelected");
   }
   function showBlockScopes(scopes = []) {
     const select = $("[data-block-pair]"), selected = select.value;
@@ -224,7 +240,7 @@ export function open(trigger, editor) {
     select.value = scopes.some(pair => pair.id === selected) ? selected : "";
   }
   function setBlockForm(ready, destinationOnly = false) {
-    blockReady = ready && !destinationOnly;
+    blockReady = ready && !destinationOnly && $("[data-feature]").value !== "playlists";
     $('.sm-add-block button[type="submit"]').disabled = !blockReady;
     $(".sm-block-notice").textContent = destinationOnly ? T("editor.saved.destinationOnly") : "";
   }
@@ -330,6 +346,10 @@ export function open(trigger, editor) {
   }
   async function changeBlock(rule, blocked) {
     return runAction(async () => {
+      if (rule.ignored_id) {
+        await postRule("ignored/undo", {ids:[rule.ignored_id]});
+        return T("editor.saved.blockRemoved");
+      }
       await postRule("mapping-block", {...rule, blocked});
       return blocked ? T("editor.saved.blockedFuture") : T("editor.saved.blockRemoved");
     });
@@ -389,7 +409,7 @@ export function open(trigger, editor) {
     await runAction(async () => {
       const data = await readMappingFile(file);
       if (!root.open) return "";
-      if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("editor.saved.importConfirm", {records: String(data.records.length), groups: String(data.episode_groups?.length || 0)})))) return T("editor.saved.importCancelled");
+      if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("editor.saved.importConfirm", {records: String(data.records.length + (data.ignored?.length || 0)), groups: String(data.episode_groups?.length || 0)})))) return T("editor.saved.importCancelled");
       const body = new FormData(); body.append("file", file);
       const response = await fetch("/api/editor/mappings/import", {method:"POST", credentials:"same-origin", body});
       const result = await response.json();
@@ -425,7 +445,10 @@ export function open(trigger, editor) {
     const count = String(picked.size), block = entryType === "block";
     if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T(block ? "editor.saved.unblockManyConfirm" : "editor.saved.deleteManyConfirm", {count})))) return;
     await runAction(async () => {
-      const result = await postRule("mappings/delete-many", {rules:[...picked.values()]});
+      const ids = [...picked.values()].map(rule => rule.ignored_id).filter(Boolean), rules = [...picked.values()].filter(rule => !rule.ignored_id);
+      const undone = ids.length ? (await postRule("ignored/undo", {ids})).undone : 0;
+      const result = rules.length ? await postRule("mappings/delete-many", {rules}) : {deleted:0, skipped:0};
+      result.deleted += undone;
       const done = T(block ? "editor.saved.unblockedMany" : "editor.saved.deletedMany", {count: String(result.deleted)});
       return result.skipped ? `${done} ${T("editor.saved.bulkSkipped", {count: String(result.skipped)})}` : done;
     });
@@ -466,6 +489,9 @@ export function open(trigger, editor) {
   for (const button of root.querySelectorAll("[data-view]")) button.onclick = () => {
     if (editing) return;
     entryType = button.dataset.view;
+    const feature = $("[data-feature]"), chosen = feature.value;
+    feature.innerHTML = featureOptions(entryType);
+    feature.value = entryType !== "block" && chosen === "playlists" ? "" : chosen;
     offset = 0;
     picked.clear();
     for (const tab of root.querySelectorAll("[data-view]")) tab.setAttribute("aria-pressed", String(tab === button));

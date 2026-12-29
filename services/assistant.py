@@ -1,6 +1,6 @@
 # services/assistant.py
 # CrossWatch - Built-in assistant: OpenAI-compatible chat loop over the read-only tools
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -126,7 +126,7 @@ SYSTEM_PROMPT = (
     "Account inventory, pair comparison state, manual rules and recorded events are different evidence. Saved presence "
     "does not prove a successful write or current live presence; no record does not prove absence. Never invent the cause "
     "of a skipped item: use events, Analyzer and relevant logs, or say the evidence is incomplete. "
-    "The Tools menu has a Title mappings overview of user-saved corrections and blocked items. For questions about these, "
+    "The Tools menu has a Title mappings overview of user-saved corrections and ignored items. Syncs never add, update or remove ignored items; undo ignore lets them sync again. For questions about these, "
     "use list_saved_mappings with entry_type mapping and/or block, not get_config or sync tombstones. "
     "Summarize the returned titles, IDs, source accounts, features and scopes; state when only a page is shown. "
     "Use suggest_actions with open_mappings to let the user open the full overview. "

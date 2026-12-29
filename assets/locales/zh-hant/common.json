@@ -219,6 +219,35 @@
       "gotIt": "知道了",
       "best": "加入主畫面以獲得最佳體驗。",
       "tapShare": "點選分享（⬆︎）→「加入主畫面」。"
+    },
+    "ignored": {
+      "action": "忽略",
+      "bulk": "忽略 {{count}} 項",
+      "title": "忽略 {{title}}",
+      "titleMany_one": "忽略 {{count}} 個項目",
+      "titleMany_other": "忽略 {{count}} 個項目",
+      "what": "範圍",
+      "watch": "僅此次觀看",
+      "watches": "僅這些觀看記錄",
+      "here": "僅此處",
+      "episode": "此集",
+      "movie": "此電影",
+      "item": "此標題",
+      "items": "這些電影和劇集",
+      "show": "整部影集",
+      "shows": "整部影集",
+      "where": "位置",
+      "pair": "此配對",
+      "account": "所有包含 {{account}} 的配對",
+      "everywhere": "所有位置",
+      "ignored": "已忽略",
+      "count": "已忽略 {{count}} 項",
+      "done_one": "已忽略 {{count}} 個項目",
+      "done_other": "已忽略 {{count}} 個項目",
+      "undo": "取消忽略",
+      "undone_one": "{{count}} 個項目可以重新同步",
+      "undone_other": "{{count}} 個項目可以重新同步",
+      "failed": "無法更新已忽略的項目。"
     }
   }
 }

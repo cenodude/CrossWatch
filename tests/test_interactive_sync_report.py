@@ -1,6 +1,6 @@
 # tests/test_interactive_sync_report.py
 # CrossWatch - Interactive Sync Completion Report Tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -326,9 +326,10 @@ def test_mapping_exclusions_are_informational_and_still_suppress_originals(confi
     editorAPI._save_policy_manual(feature, "SRC", {canonical_key(corrected): corrected}, [canonical_key(original)])
     preview = InteractivePlan()
     run(cfg, preview)
-    assert {row["key"] for row in preview.rows.values()} == {canonical_key(corrected)}
+    proposed = {rid: row["key"] for rid, row in preview.rows.items() if row["result"] != "ignored"}
+    assert list(proposed.values()) == [canonical_key(corrected)]
     collector = SyncReport()
-    execution = InteractivePlan(preview=False, selected=set(preview.rows), on_result=collector.record)
+    execution = InteractivePlan(preview=False, selected=set(proposed), on_result=collector.record)
     result = run(cfg, execution)
     report = collector.finish(Session(pair_id="p1", owner="local"), execution, result)
     assert report["outcome"] == "success"

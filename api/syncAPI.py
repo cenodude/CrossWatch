@@ -1,6 +1,6 @@
 # /api/syncAPI.py
 # CrossWatch - Synchronization API for multiple services
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Literal, cast
@@ -2943,6 +2943,13 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
                 state["errors"].extend(cleaned.get("errors") or [])
             except Exception as exc:
                 state["errors"].append(f"pair_state: {exc}")
+            try:
+                from cw_platform.config_base import CONFIG_BASE
+                from services.ignored_items import forget_removed_pairs
+
+                forget_removed_pairs(CONFIG_BASE(), cfg)
+            except Exception as exc:
+                state["errors"].append(f"ignored_items: {exc}")
         inventory_removed = 0
         if purge_state and deleted and pair is not None:
             try:

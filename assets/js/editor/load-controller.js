@@ -1,5 +1,5 @@
 /* assets/js/editor/load-controller.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const NS = (window.CW ||= {});
   const Editor = (NS.Editor ||= {});
@@ -25,7 +25,7 @@
       parent.append(label, created);
     }
     const select = document.getElementById("cw-mapping-scope");
-    const pairs = data.mapping_scopes || [];
+    const pairs = ctx.state.mappingScopes = data.mapping_scopes || [];
     const hide = !ctx.isPolicySource() || !!ctx.isMergedView?.() || !pairs.length;
     label.hidden = select.hidden = hide;
     select.replaceChildren(new Option(T("editor.mapping.everySync"), ""),
@@ -59,7 +59,7 @@
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     el.innerHTML =
       `<span class="material-symbols-rounded" aria-hidden="true">group</span>` +
-      `<span>Shared instance. Blocks and manual entries here apply to every user of this instance: ` +
+      `<span>Shared instance. Ignored items and manual entries here apply to every user of this instance: ` +
       `<strong>${owners.map(esc).join(", ")}</strong>.</span>`;
     el.style.display = "";
   }
@@ -210,6 +210,7 @@
       }
 
       for (const row of state.rows || []) {
+        row._ignored = data.ignored?.[row.key] || null;
         row._mappingScope = data.mapping_origins?.[row.key] || "";
         row._episodeGroups = data.episode_groups?.[row.key] || [];
       }

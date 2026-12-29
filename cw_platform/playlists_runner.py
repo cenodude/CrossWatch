@@ -1,6 +1,6 @@
 # cw_platform/playlists_runner.py
 # CrossWatch - Playlist endpoints, mapping profiles and one-way sync runner
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -34,7 +34,7 @@ from .playlists import (
 from .provider_instances import build_provider_config_view, normalize_instance_id
 from .run_control import finish_before_cancel
 from .interactive_reads import read_once, replaying
-from .playlist_exclusions import matcher as exclusion_matcher
+from .playlist_exclusions import ListIgnores
 
 MEMBERSHIP_ADD_ONLY = "add_only"
 MEMBERSHIP_MANAGED_ONLY = "managed_only"
@@ -669,21 +669,30 @@ def _materialize_pending(
     return new_id, {it.key for it in seed_items if it.key not in refused}
 
 
-def _without_excluded(cfg: Mapping[str, Any], snapshot: PlaylistSnapshot) -> tuple[PlaylistSnapshot, set[str], Callable[[Mapping[str, Any]], bool] | None]:
-    is_excluded = exclusion_matcher(cfg)
-    if is_excluded is None:
-        return snapshot, set(), None
+def _without_ignored(ignored: ListIgnores, snapshot: PlaylistSnapshot) -> tuple[PlaylistSnapshot, dict[str, PlaylistItem]]:
     kept: list[PlaylistItem] = []
-    dropped: set[str] = set()
+    left_out: dict[str, PlaylistItem] = {}
     for it in snapshot.items:
-        if is_excluded(it.item if isinstance(it.item, Mapping) else {}):
+        if ignored.rules(it.item):
             if it.key:
-                dropped.add(it.key)
+                left_out.setdefault(it.key, it)
         else:
             kept.append(it)
-    if not dropped:
-        return snapshot, dropped, is_excluded
-    return PlaylistSnapshot(resource=snapshot.resource, items=kept, checkpoint=snapshot.checkpoint), dropped, is_excluded
+    if not left_out:
+        return snapshot, left_out
+    return PlaylistSnapshot(resource=snapshot.resource, items=kept, checkpoint=snapshot.checkpoint), left_out
+
+
+def _keeping_places(order: list[str], current: list[str], fixed: Mapping[str, Any]) -> list[str]:
+    if not any(key in fixed for key in current):
+        return order
+    moving = iter(order)
+    placed = [key if key in fixed else next(moving, None) for key in current]
+    return [key for key in placed if key is not None] + list(moving)
+
+
+def _ignored_entries(ignored: ListIgnores, adds: Iterable[PlaylistItem], removes: Iterable[PlaylistItem]) -> list[tuple[str, Any, Any]]:
+    return [(operation, dict(it.item), ignored.rules.rule_for(it.item)) for operation, items in (("add", adds), ("remove", removes)) for it in items]
 
 
 def _unique_snapshot_items(snapshot: PlaylistSnapshot) -> tuple[list[PlaylistItem], dict[str, PlaylistItem]]:
@@ -942,7 +951,8 @@ def _plan_ruleset(
     source_snap, source_ops, source_cfg, source_inst = _snapshot_endpoint(providers, cfg, source, read=_read_source_playlist)
     if ruleset["direction"] == "bidirectional" and not _source_resource_writable(providers, cfg, source):
         raise PlaylistRunError("source endpoint must support add and remove for bidirectional rulesets")
-    source_snap, excluded_source, is_excluded = _without_excluded(cfg, source_snap)
+    ignored = ListIgnores(cfg, mapping)
+    source_snap, ignored_source = _without_ignored(ignored, source_snap)
     source_items, source_by_key = _unique_snapshot_items(source_snap)
     source_keys = [it.key for it in source_items]
     source_set = set(source_by_key)
@@ -966,6 +976,10 @@ def _plan_ruleset(
     initialized = bool(entry.get("last_success"))
     prev_source = {translate(str(k)) for k in ((entry.get("last_success") or {}).get("source_keys") or [])}
     prev_target = {translate(str(k)) for k in ((entry.get("last_success") or {}).get("target_keys") or [])}
+    ignored_target = {k: it for k, it in target_by_key.items() if ignored.rules(it.item)}
+    known_items = {**{k: v.get("item") for k, v in assignments.items()}, **{k: it.item for k, it in (*source_by_key.items(), *target_by_key.items())}}
+    released = {k for k in prev_source | prev_target if ignored.released(known_items.get(k))}
+    prev_source, prev_target = prev_source - released, prev_target - released
     managed = {k for k, v in assignments.items() if v.get("managed", True)}
     if not initialized:
         managed = set(source_set)
@@ -981,11 +995,12 @@ def _plan_ruleset(
     else:
         add_to_target |= source_set - target_set
     target_history = set(target_set)
-    if is_excluded is not None:
-        excluded_target = {k for k, it in target_by_key.items() if is_excluded(it.item or {})}
-        add_to_source -= excluded_target
-        remove_from_source -= excluded_source
-        target_history -= excluded_target
+    ignored_removals = {**{k: ignored_target[k] for k in remove_from_target if k in ignored_target},
+                        **{k: ignored_source[k] for k in remove_from_source if k in ignored_source}}
+    add_to_source -= ignored_target.keys()
+    remove_from_source -= ignored_source.keys()
+    remove_from_target -= ignored_target.keys()
+    target_history -= ignored_target.keys()
     add_to_source -= source_set
     final_source = (source_set | add_to_source) - remove_from_source
     final_managed = (managed | source_set | add_to_source | add_to_target) - remove_from_source - remove_from_target
@@ -1052,7 +1067,7 @@ def _plan_ruleset(
         "planned_additions": sum(len(v) for v in target_additions.values()) + len(add_to_source),
         "planned_removals": sum(len(v) for v in target_removals.values()) + len(remove_from_source),
         "duplicates": agg["duplicates"],
-        "excluded_count": len(excluded_source),
+        "excluded_count": len(ignored_source.keys() | ignored_target.keys()),
         "unresolved": [],
         "unresolved_count": 0,
         "per_target": [per_target[eid] for eid in endpoint_ids],
@@ -1062,6 +1077,9 @@ def _plan_ruleset(
         "order": ruleset["order"],
     }
     ctx = {
+        "ignored": ignored,
+        "ignored_entries": _ignored_entries(ignored, (it for k, it in ignored_source.items() if k not in ignored_target and k not in ignored_removals),
+                                            ignored_removals.values()),
         "source_ops": source_ops,
         "source_cfg": source_cfg,
         "source_inst": source_inst,
@@ -1133,7 +1151,9 @@ def build_plan(
     dst_cfg = build_provider_config_view(cfg, dst, dst_inst)
 
     src_snap: PlaylistSnapshot = _read_source_playlist(src_ops, src_cfg, src_pl, src_inst)
-    src_snap, excluded_keys, _is_excluded = _without_excluded(cfg, src_snap)
+    ignored = ListIgnores(cfg, mapping)
+    raw_src = src_snap
+    src_snap, ignored_src = _without_ignored(ignored, src_snap)
 
     seeded_keys: set[str] = set()
     pending_review = review_pending and not dst_pl and isinstance(target.get("pending_create"), Mapping)
@@ -1178,10 +1198,15 @@ def build_plan(
     src_aliases = _snapshot_key_union(src_by_key.values())
     dst_aliases = _snapshot_key_union(dst_by_key.values())
     baseline = _typed_baseline(load_baseline(mapping), dst_by_key)
+    ignored_dst = {k: it for k, it in dst_by_key.items() if ignored.rules(it.item)}
+    held = {k for k, it in dst_by_key.items() if ignored.held(it.item)}
+    if held & baseline:
+        raw_aliases = _snapshot_key_union(raw_src.by_key().values())
+        baseline -= {k for k in held if not any_key_overlap(_playlist_item_keys(dst_by_key[k]), raw_aliases)}
 
     plan.source_count = len(src_set)
     plan.target_count = len(dst_set)
-    plan.excluded_count = len(excluded_keys)
+    plan.excluded_count = len(ignored_src.keys() | ignored_dst.keys())
 
     additions = [k for k in src_keys if not any_key_overlap(_playlist_item_keys(src_by_key[k]), dst_aliases)]
 
@@ -1190,6 +1215,9 @@ def build_plan(
         removals = sorted(k for k in (baseline & dst_set) if k in dst_by_key and not any_key_overlap(_playlist_item_keys(dst_by_key[k]), src_aliases))
     elif membership == MEMBERSHIP_MIRROR:
         removals = sorted(k for k in dst_set if k in dst_by_key and not any_key_overlap(_playlist_item_keys(dst_by_key[k]), src_aliases))
+
+    ignored_removals = [dst_by_key[k] for k in removals if k in ignored_dst]
+    removals = [k for k in removals if k not in held]
 
     shared_ids = _shared_ids(cfg, mapping) if known_snap else set()
     released = {k for k in removals if dst_by_key[k].provider_media_id in shared_ids}
@@ -1206,8 +1234,9 @@ def build_plan(
     if order == ORDER_PRESERVE:
         projected = (dst_set | set(additions)) - set(removals)
         target_order = [k for k in _keys_in_target(src_keys, src_by_key, dst_by_key) if k in projected]
-        plan.target_order = target_order
         current_order = [k for k in dst_snap.ordered_keys() if k in projected]
+        target_order = _keeping_places(target_order, current_order, ignored_dst)
+        plan.target_order = target_order
         if not dst_resource.can_reorder:
             plan.warnings.append("target playlist does not support reordering")
         elif target_order != current_order:
@@ -1226,6 +1255,8 @@ def build_plan(
         "dst_cfg": dst_cfg,
         "dst_resource": dst_resource,
         "baseline": baseline,
+        "ignored": ignored,
+        "ignored_entries": _ignored_entries(ignored, (it for it in ignored_src.values() if not any_key_overlap(_playlist_item_keys(it), dst_aliases)), ignored_removals),
         "dst_set": dst_set,
         "dst_by_key": dst_by_key,
         "dst_checkpoint": dst_snap.checkpoint,
@@ -1307,6 +1338,11 @@ def _apply_ruleset_mapping(
             store_result(mapping, result)
         _emit(emit, "playlist:capacity", mapping=mapping_id, ruleset=plan.get("ruleset_id"), overflow=result["overflow_count"])
         return result
+    if interactive is not None and ctx["ignored_entries"]:
+        first = (plan.get("per_target") or [{}])[0]
+        interactive.ignored_items("playlists", str(first.get("provider") or "").upper(), normalize_instance_id(first.get("instance")), ctx["ignored_entries"],
+                                  source=str((mapping.get("source") or {}).get("provider") or "").upper(), source_instance=ctx["source_inst"], scope=mapping_id,
+                                  destination_label=str(first.get("playlist_name") or ""))
     if interactive is not None:
         source = mapping.get("source") or {}
         target_meta = {str(t["endpoint_id"]): t for t in plan.get("per_target", [])}
@@ -1440,6 +1476,7 @@ def _apply_ruleset_mapping(
     result["finished_at"] = now
     entry["last_result"] = dict(result)
     _save_state_entry(mapping, entry)
+    ctx["ignored"].settle()
     _emit(
         emit,
         "playlist:done",
@@ -1603,6 +1640,7 @@ def run_mapping(
     if interactive is not None:
         review_args = dict(source=ctx["src"], source_instance=ctx["src_inst"], scope=mapping_id,
                            destination_label=ctx["dst_resource"].name + (" (create playlist)" if ctx["pending_review"] else ""))
+        interactive.ignored_items("playlists", ctx["dst"], dst_inst, ctx["ignored_entries"], **review_args)
         plan.add_items = interactive.filter("playlists", ctx["dst"], dst_inst, "add", plan.add_items, **review_args)
         remove_items = interactive.filter("playlists", ctx["dst"], dst_inst, "remove", remove_items, **review_args)
         if plan.reorder_count:
@@ -1775,6 +1813,7 @@ def run_mapping(
             "last_removed": result["removed"],
         },
     )
+    ctx["ignored"].settle()
     result["managed_count"] = len(new_managed)
     result["unresolved_count"] = len(result["unresolved"])
     result["finished_at"] = int(time.time())

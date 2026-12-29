@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_dropped.py
 # Dropped show modes and dropped tagging on the target for the orchestrator.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -145,12 +145,15 @@ def _planned_tags(
     source_tokens: set[str],
     target: Mapping[str, Any],
     target_tokens: Callable[[], set[str]],
+    ignored: Any = None,
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     if str(feature or "").strip().lower() != "history" or not source_tokens or not tags_dropped(dst_ops):
         return []
     if provider_dropped_mode(src_cfg, src, feature) != "tag":
         return []
     pairs = _tag_pairs(source, source_tokens, target)
+    if ignored:
+        pairs = [(item, show) for item, show in pairs if ignored.rule_for(show) is None]
     if pairs and reads_dropped(dst_ops):
         already = target_tokens()
         pairs = [(item, show) for item, show in pairs if not (show_level_tokens(show) & already)]
@@ -180,9 +183,10 @@ def preview_dropped_tags(
     target: Mapping[str, Any],
     target_tokens: Callable[[], set[str]],
     down: bool,
+    ignored: Any = None,
 ) -> None:
     pairs = _planned_tags(src=src, src_cfg=src_cfg, dst_ops=dst_ops, feature=feature, source=source,
-                          source_tokens=source_tokens, target=target, target_tokens=target_tokens)
+                          source_tokens=source_tokens, target=target, target_tokens=target_tokens, ignored=ignored)
     if pairs:
         _review_tags(review, pairs, src=src, src_inst=src_inst, dst=dst, dst_inst=dst_inst, feature=feature, down=down)
 
@@ -223,9 +227,10 @@ def apply_dropped_tags(
     review: Any = None,
     src_inst: str = "default",
     dst_inst: str = "default",
+    ignored: Any = None,
 ) -> int:
     pairs = _planned_tags(src=src, src_cfg=src_cfg, dst_ops=dst_ops, feature=feature, source=source,
-                          source_tokens=source_tokens, target=target, target_tokens=target_tokens)
+                          source_tokens=source_tokens, target=target, target_tokens=target_tokens, ignored=ignored)
     if review is not None and pairs:
         shows = _review_tags(review, pairs, src=src, src_inst=src_inst, dst=dst, dst_inst=dst_inst, feature=feature, down=False)
     else:

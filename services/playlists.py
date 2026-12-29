@@ -1,12 +1,13 @@
 # services/playlists.py
 # CrossWatch - Playlist endpoints, mapping profiles and run service
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
 import json
 import os
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -45,6 +46,7 @@ from cw_platform.provider_instances import (
 )
 from cw_platform import playlist_exclusions as exclusions
 from cw_platform import playlists_runner as runner
+from cw_platform.local_db import ignored_items as ignored_store
 
 _MEMBERSHIP = {"add_only", "managed_only", "mirror"}
 _ORDER = {"ignore", "preserve"}
@@ -1853,7 +1855,7 @@ _EXCLUSION_LOOKUPS = 20
 
 def list_exclusions(cfg: Mapping[str, Any]) -> dict[str, Any]:
     rows = [{**entry, "key": exclusions.entry_key(entry)} for entry in exclusions.list_entries(cfg)]
-    return {"ok": True, "exclusions": rows, "max": exclusions.MAX_ENTRIES}
+    return {"ok": True, "exclusions": rows}
 
 
 def _lookup_exclusion_title(entry: dict[str, Any]) -> None:
@@ -1908,9 +1910,16 @@ def _exclusion_candidates(payload: Mapping[str, Any]) -> tuple[list[dict[str, An
     return out, invalid
 
 
+def move_exclusions() -> int:
+    return exclusions.move_to_database(_load_config(), _update_config)
+
+
 def add_exclusions(payload: Mapping[str, Any]) -> dict[str, Any]:
     candidates, invalid = _exclusion_candidates(payload or {})
-    known = {exclusions.entry_key(e) for e in exclusions.list_entries(_load_config())}
+    move_exclusions()
+    cfg = _load_config()
+    current = exclusions.list_entries(cfg)
+    known = {exclusions.entry_key(e) for e in current}
     lookups = 0
     for entry in candidates:
         if exclusions.entry_key(entry) in known or entry.get("title") or lookups >= _EXCLUSION_LOOKUPS:
@@ -1918,43 +1927,30 @@ def add_exclusions(payload: Mapping[str, Any]) -> dict[str, Any]:
         lookups += 1
         _lookup_exclusion_title(entry)
     now = int(time.time())
-
-    def mutate(cfg: dict[str, Any]) -> tuple[int, bool]:
-        current = exclusions.list_entries(cfg)
-        taken = exclusions.entry_tokens(current)
-        fresh: list[dict[str, Any]] = []
-        for entry in candidates:
-            tokens = exclusions.entry_tokens([entry])
-            if tokens and tokens.isdisjoint(taken):
-                taken |= tokens
-                fresh.append({**entry, "added_at": now})
-        if len(current) + len(fresh) > exclusions.MAX_ENTRIES:
-            return 0, True
-        if fresh:
-            runner.pl_root(cfg, create=True)["exclusions"] = current + fresh
-        return len(fresh), False
-
-    cfg, (added, full) = _update_config(mutate)
-    if full:
-        return {"ok": False, "error": "exclusions_full", "max": exclusions.MAX_ENTRIES}
+    taken = exclusions.entry_tokens(current)
+    fresh: list[dict[str, Any]] = []
+    for entry in candidates:
+        tokens = exclusions.entry_tokens([entry])
+        if tokens and tokens.isdisjoint(taken):
+            taken |= tokens
+            fresh.append({**entry, "added_at": now})
+    batch = secrets.token_hex(8)
+    added = ignored_store.add(runner.CONFIG_BASE(), (exclusions.entry_rule(entry) for entry in fresh), batch) if fresh else 0
     res = list_exclusions(cfg)
-    res.update({"added": added, "invalid": invalid})
+    res.update({"added": added, "invalid": invalid, "batch": batch if added else ""})
     return res
 
 
 def remove_exclusions(keys: Any) -> dict[str, Any]:
+    from services.ignored_items import undo
+
     drop = {str(k).strip().lower() for k in (keys if isinstance(keys, list) else [keys]) if str(k or "").strip()}
-
-    def mutate(cfg: dict[str, Any]) -> int:
-        current = exclusions.list_entries(cfg)
-        kept = [e for e in current if exclusions.entry_key(e) not in drop]
-        if len(kept) != len(current):
-            runner.pl_root(cfg, create=True)["exclusions"] = kept
-        return len(current) - len(kept)
-
-    cfg, removed = _update_config(mutate)
+    move_exclusions()
+    cfg = _load_config()
+    ids = [entry["id"] for entry in exclusions.list_entries(cfg) if entry.get("id") and exclusions.entry_key(entry) in drop]
+    removed = undo(runner.CONFIG_BASE(), cfg, ids=ids) if ids else []
     res = list_exclusions(cfg)
-    res["removed"] = removed
+    res["removed"] = len(removed)
     return res
 
 

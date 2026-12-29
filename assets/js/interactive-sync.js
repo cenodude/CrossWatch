@@ -1,6 +1,6 @@
 /* assets/js/interactive-sync.js */
 /* CrossWatch - Interactive Sync Review Page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -12,12 +12,12 @@
     if (session?.tracker_import) return [`tracker?view=history&instance=${encodeURIComponent(session.pair.target_instance || "default")}`, T("navigation.tabs.hub")];
     try { return ORIGINS[sessionStorage.getItem("cw.interactive_sync.origin")] || ORIGINS.settings; } catch { return ORIGINS.settings; }
   };
-  const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary") };
+  const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary"), ignored: T("common.ignored.ignored") };
   let session = null, busy = false, timer = null, page = 0, route = "", generation = 0, startError = null;
   let feature = "", result = "", reason = "", query = "", mappingDirty = false, mappingWorkspace = null;
   let pageData = { items: [], total: 0 }, pageLoading = false, pageRequest = 0, pageController = null, searchTimer = null;
   let progressTimer = null, progressReceived = Date.now(), pollFailures = 0;
-  const excluding = new Set();
+  let ignored = null;
   let downloadOpen = false, downloadScope = "all", downloadFormat = "csv", downloading = false, noticesExpanded = null;
   const PAGE_SIZE = 75;
   const css = document.createElement("link");
@@ -360,9 +360,10 @@
       incomplete: ["error", T("sync.review.didNotFinish"), T("sync.review.availableBefore")]
     };
     const changes = totals.added + totals.updated + totals.removed;
+    const skips = !changes && Number(totals.skipped) > 0 ? `${TH("sync.review.summarySkipped", {count: Number(totals.skipped)})} ` : "";
     const made = changes ? `${TH("sync.review.summaryChanges", {count: changes})} ` : "";
     const [icon, heading, base] = outcomes[report.outcome] || outcomes.incomplete;
-    const description = report.outcome === "success" ? `${changes ? made : `${base} `}${TH("sync.review.nothingToFix")}` : report.outcome === "attention" ? `${made}${base}` : base;
+    const description = report.outcome === "success" ? `${changes ? made : skips || `${base} `}${TH("sync.review.nothingToFix")}` : report.outcome === "attention" ? `${made}${base}` : base;
     const columns = [["added", T("sync.review.added")], ["updated", T("sync.review.updated")], ["removed", T("sync.review.removed")], ["skipped", T("sync.review.skipped")], ["unresolved", T("sync.review.unresolved")], ["blocked", T("sync.review.blocked")], ["errors", T("sync.review.errors")]];
     const cells = row => columns.map(([key]) => `<td>${row[key] == null ? "—" : number(row[key])}</td>`).join("");
     const date = value => value ? esc((window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value))) : "—";
@@ -390,6 +391,7 @@
       ${report.accepted_unverified ? `<p>${TH("sync.review.unverified", {count: Number(report.accepted_unverified || 0)})}</p>` : ""}
       <section class="is-report-section"><h2>${TH("sync.review.byFeature")}</h2><p>${TH("sync.review.byFeatureHint")}</p><div class="is-table-wrap"><table class="is-table is-report-table"><thead><tr><th scope="col">${TH("sync.review.featureDestination")}</th>${columns.map(([, label]) => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody>${report.features.map(row => `<tr class="is-report-feature"><th scope="row">${esc(featureName(row.feature))}</th>${cells(row)}</tr>${row.destinations.map(dst => `<tr><th scope="row" class="is-report-destination"><span>${logoTileHTML(dst.provider, dst.instance)}${esc(endpoint(dst.provider, dst.instance))}</span></th>${cells(dst)}</tr>`).join("")}`).join("") || `<tr><td colspan="8">${TH("sync.review.noFeatureResults")}</td></tr>`}</tbody></table></div></section>
       ${report.manual_excluded ? `<section class="is-report-section" aria-label="${TH("sync.review.manualExclusions")}"><h2>${TH("sync.review.manualExclusions")}</h2><p>${TH("sync.review.manualExcluded", {count: Number(report.manual_excluded || 0)})}</p><dl class="is-report-facts">${report.features.filter(row => row.manual_excluded).map(row => `<div><dt>${esc(row.feature.charAt(0).toUpperCase() + row.feature.slice(1))}</dt><dd>${TH("sync.review.excludedCount", {count: Number(row.manual_excluded || 0)})}</dd></div>`).join("")}</dl></section>` : ""}
+      ${report.ignored ? `<section class="is-report-section" aria-label="${TH("common.ignored.ignored")}"><h2>${TH("common.ignored.ignored")}</h2><dl class="is-report-facts">${report.features.filter(row => row.ignored).map(row => `<div><dt>${esc(row.feature.charAt(0).toUpperCase() + row.feature.slice(1))}</dt><dd>${TH("common.ignored.count", {count: number(row.ignored)})}</dd></div>`).join("")}</dl></section>` : ""}
       ${(report.review_notices || []).length ? `<details class="is-notices"><summary>${TH("sync.review.previewNotices", {count: report.review_notices.length})}</summary>${report.review_notices.map(n => `<p>${esc([n.feature, noticeSubject(n)].filter(Boolean).join(" / "))} · ${esc(n.reason)}${n.detail ? ` · ${esc(n.detail)}` : ""}</p>`).join("")}</details>` : ""}
       <p class="is-report-accounting">${esc(report.accounting_note)}</p></div></details>
       <footer class="is-footer is-report-footer"><div><strong>${TH("sync.review.keepCopy")}</strong><small>${TH("sync.review.keepCopyHint")}</small></div><div class="is-header-actions is-footer-actions"><a class="is-btn" href="#${origin()[0]}">${TH("sync.review.exit")}</a><button class="is-btn" data-action="download-report"><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("sync.review.downloadJson")}</button>${closeButtonHTML(true)}</div></footer>
@@ -414,6 +416,8 @@
     const selectableCount = pageData.selectable || 0;
     const filteredSelected = pageData.selected || 0;
     const hiddenCount = session?.counts?.not_in_library || 0;
+    const ignoredCount = session?.counts?.ignored || 0;
+    const canIgnore = result !== "ignored" && result !== "not_in_library";
     const done = !!session?.report || session?.status === "complete";
     const partialReady = session?.status === "review" && (session?.failed_features || []).length > 0;
     const failedPlan = session?.status === "error" && !done;
@@ -437,10 +441,10 @@
       ${done ? "" : guardsHTML(session?.guards, false)}
       ${noticesHTML(failedPlan, partialReady)}
       <div class="is-toolbar"><label class="is-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input data-filter="query" type="search" maxlength="256" placeholder="${TH("sync.review.searchTitles")}" aria-label="${TH("sync.review.searchProposed")}" value="${esc(query)}"></label><label>${TH("sync.review.feature")}<select data-filter="feature"><option value="">${TH("sync.review.allFeatures")}</option>${(session?.features || []).map(f => `<option value="${esc(f)}" ${feature === f ? "selected" : ""}>${esc(f.charAt(0).toUpperCase() + f.slice(1))}</option>`).join("")}</select></label><label>${TH("sync.review.result")}<select data-filter="result"><option value="">${TH("sync.review.allResults")}</option>${Object.entries(labels).map(([k, v]) => `<option value="${k}" ${result === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>${reasonFilterHTML()}</div>
-      <div class="is-list-actions"><span>${pageLoading ? T("sync.review.loadingPage") : TH("sync.review.matching", {count: Number(pageData.total || 0)})}</span>${hiddenCount ? `<button class="is-link" data-action="toggle-library" title="${TH("sync.review.notInLibraryHint")}">${result === "not_in_library" ? T("sync.review.backToProposed") : TH("sync.review.hiddenNotInLibrary", {count: hiddenCount})}</button>` : ""}${session?.tracker_import ? "" : `<button class="is-btn is-small" data-action="map-selected" ${locked || !selectedCount ? "disabled" : ""} title="${TH("sync.review.editCheckedHint")}">${TH("sync.review.editSelected")}</button>`}<div class="is-header-actions"><button class="is-btn is-small is-primary" data-action="select" title="${TH("sync.review.selectAllHint")}" ${locked || !selectableCount || filteredSelected === selectableCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">select_all</span>${TH(feature || result || reason || query ? "sync.review.selectAllFiltered" : "sync.review.selectAll")}</button><button class="is-btn is-small" data-action="deselect" title="${TH("sync.review.deselectAllHint")}" ${locked || !filteredSelected ? "disabled" : ""}>${TH(feature || result || reason || query ? "sync.review.deselectAllFiltered" : "sync.review.deselectAll")}</button></div></div>
+      <div class="is-list-actions"><span>${pageLoading ? T("sync.review.loadingPage") : TH("sync.review.matching", {count: Number(pageData.total || 0)})}</span>${hiddenCount ? `<button class="is-link" data-action="toggle-library" title="${TH("sync.review.notInLibraryHint")}">${result === "not_in_library" ? T("sync.review.backToProposed") : TH("sync.review.hiddenNotInLibrary", {count: hiddenCount})}</button>` : ""}${ignoredCount || result === "ignored" ? `<button class="is-link" data-action="toggle-ignored">${result === "ignored" ? T("sync.review.backToProposed") : TH("common.ignored.count", {count: ignoredCount})}</button>` : ""}${session?.tracker_import ? "" : `<button class="is-btn is-small" data-action="map-selected" ${locked || !selectedCount ? "disabled" : ""} title="${TH("sync.review.editCheckedHint")}">${TH("sync.review.editSelected")}</button>`}${canIgnore ? `<button class="is-btn is-small" data-action="ignore-selected" ${locked || !filteredSelected ? "disabled" : ""}>${filteredSelected ? TH("common.ignored.bulk", {count: number(filteredSelected)}) : TH("common.ignored.action")}</button>` : ""}<div class="is-header-actions"><button class="is-btn is-small is-primary" data-action="select" title="${TH("sync.review.selectAllHint")}" ${locked || !selectableCount || filteredSelected === selectableCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">select_all</span>${TH(feature || result || reason || query ? "sync.review.selectAllFiltered" : "sync.review.selectAll")}</button><button class="is-btn is-small" data-action="deselect" title="${TH("sync.review.deselectAllHint")}" ${locked || !filteredSelected ? "disabled" : ""}>${TH(feature || result || reason || query ? "sync.review.deselectAllFiltered" : "sync.review.deselectAll")}</button></div></div>
       <div class="is-table-wrap" aria-busy="${pageLoading}"><table class="is-table"><thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="${TH("sync.review.selectAllMatching")}" title="${TH("sync.review.selectToggleHint")}" ${selectableCount > 0 && filteredSelected === selectableCount ? "checked" : ""} ${locked || !selectableCount ? "disabled" : ""}></th><th scope="col">${TH("sync.review.item")}</th><th scope="col">${TH("sync.review.feature")}</th><th scope="col">${TH("sync.review.proposedChange")}</th><th scope="col">${TH("sync.review.review")}</th></tr></thead><tbody>${rows.map(row => {
-        if (row.result === "conflict") return `<tr class="is-conflict"><td><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></td><td><strong>${esc(title(row.left))}</strong><small>${row.left?._cw_status_mapping ? T("sync.review.titleStatus") : esc(row.key)}</small></td><td>${esc(row.feature)}</td><td><span class="is-badge conflict">${TH("sync.review.conflict")}</span><small>${esc(row.source)}: ${esc(value(row.left, row.feature))} · ${esc(row.target)}: ${esc(value(row.right, row.feature))}</small></td><td><label class="is-sr-label" for="choice-${row.id}">${TH("sync.review.useValueFrom")}</label><select id="choice-${row.id}" data-choice="${row.id}" ${locked ? "disabled" : ""}>${row.left?._cw_status_mapping ? `<option value="" ${!row.winner ? "selected" : ""}>${TH("sync.review.leaveUnchanged")}</option>` : ""}${[row.source, row.target].map(p => `<option value="${esc(p)}" ${p === row.winner ? "selected" : ""}>${TH("sync.review.useProvider", {provider: p})}</option>`).join("")}</select></td></tr>`;
-        return `<tr><td><input type="checkbox" data-select="${row.id}" aria-label="${TH("sync.review.selectItem", {title: title(row.item)})}" ${row.selected ? "checked" : ""} ${locked || !row.selectable ? "disabled" : ""}></td><td><strong>${esc(title(row.item))}</strong><small>${row.item.type !== "episode" && row.item.year ? `${esc(row.item.year)} · ` : ""}${esc(row.key)}</small>${reasonDetailsHTML(row)}</td><td>${esc(row.feature)}</td><td><span class="is-badge ${esc(row.result)}">${row.reason_origin === "previous_attempt" ? T("sync.review.previousFailure") : labels[row.result] || esc(row.result)}</span><span class="is-destination">${esc(endpoint(row.provider, row.instance))}</span>${row.destination_label ? `<small>${esc(row.destination_label)}</small>` : ""}<small>${esc(value(row.before, row.feature))} → ${row.operation === "remove" ? T("sync.review.removed") : row.operation === "tag_dropped" ? T("sync.review.status.dropped") : row.operation === "rewatch_reset" ? T("sync.review.unwatchedReset") : row.operation === "hide_continue_watching" ? T("sync.review.hiddenContinue") :esc(value(row.item, row.feature))}</small></td><td>${!session?.tracker_import && ["add", "update"].includes(row.operation) && row.feature !== "playlists" && !row.item?._cw_status_mapping ? `<button class="is-btn is-small" data-map="${row.id}" ${locked ? "disabled" : ""}>${TH("sync.review.mapping")}</button>` : row.feature === "playlists" && row.operation === "add" && exclusionEntry(row.item) ? `<button class="is-btn is-small" data-exclude="${row.id}" title="${TH("sync.review.excludeHint", {title: title(row.item)})}" ${locked || excluding.has(row.id) ? "disabled" : ""}>${TH("sync.review.exclude")}</button>` : "—"}</td></tr>`;
+        if (row.result === "conflict") return `<tr class="is-conflict"><td><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></td><td><strong>${esc(title(row.left))}</strong><small>${row.left?._cw_status_mapping ? T("sync.review.titleStatus") : esc(row.key)}</small></td><td>${esc(row.feature)}</td><td><span class="is-badge conflict">${TH("sync.review.conflict")}</span><small>${esc(row.source)}: ${esc(value(row.left, row.feature))} · ${esc(row.target)}: ${esc(value(row.right, row.feature))}</small></td><td><label class="is-sr-label" for="choice-${row.id}">${TH("sync.review.useValueFrom")}</label><select id="choice-${row.id}" data-choice="${row.id}" ${locked ? "disabled" : ""}>${row.left?._cw_status_mapping ? `<option value="" ${!row.winner ? "selected" : ""}>${TH("sync.review.leaveUnchanged")}</option>` : ""}${[row.source, row.target].map(p => `<option value="${esc(p)}" ${p === row.winner ? "selected" : ""}>${TH("sync.review.useProvider", {provider: p})}</option>`).join("")}</select>${ignoreButtonHTML(row, locked)}</td></tr>`;
+        return `<tr><td><input type="checkbox" data-select="${row.id}" aria-label="${TH("sync.review.selectItem", {title: title(row.item)})}" ${row.selected ? "checked" : ""} ${locked || !row.selectable ? "disabled" : ""}></td><td><strong>${esc(title(row.item))}</strong><small>${row.item.type !== "episode" && row.item.year ? `${esc(row.item.year)} · ` : ""}${esc(row.key)}</small>${row.result === "ignored" ? row.ignored_by && ignored ? `<small>${esc(ignored.covers(row.ignored_by))}</small>` : "" : reasonDetailsHTML(row)}</td><td>${esc(row.feature)}</td><td><span class="is-badge ${esc(row.result)}">${row.reason_origin === "previous_attempt" ? T("sync.review.previousFailure") : labels[row.result] || esc(row.result)}</span><span class="is-destination">${esc(endpoint(row.provider, row.instance))}</span>${row.destination_label ? `<small>${esc(row.destination_label)}</small>` : ""}<small>${esc(value(row.before, row.feature))} → ${row.operation === "remove" ? T("sync.review.removed") : row.operation === "tag_dropped" ? T("sync.review.status.dropped") : row.operation === "rewatch_reset" ? T("sync.review.unwatchedReset") : row.operation === "hide_continue_watching" ? T("sync.review.hiddenContinue") :esc(value(row.item, row.feature))}</small></td><td>${row.result === "ignored" ? undoButtonHTML(row, locked) : `${!session?.tracker_import && ["add", "update"].includes(row.operation) && row.feature !== "playlists" && !row.item?._cw_status_mapping ? `<button class="is-btn is-small" data-map="${row.id}" ${locked ? "disabled" : ""}>${TH("sync.review.mapping")}</button>` : ""}${ignoreButtonHTML(row, locked)}` || "—"}</td></tr>`;
       }).join("") || `<tr><td colspan="5"><div class="is-empty"><span class="material-symbols-rounded" aria-hidden="true">${pending() ? "sync" : failedPlan ? "warning" : "done_all"}</span><strong>${pending() ? T("sync.review.readingProviders") : failedPlan ? (count || session?.counts?.conflicts ? T("sync.review.noPartialMatch") : T("sync.review.noPartial")) : count || session?.counts?.conflicts ? T("sync.review.noItemsMatch") : T("sync.review.noChanges")}</strong><p>${pending() ? T("sync.review.rulesChecked") : T("sync.review.refreshAfter")}</p></div></td></tr>`}</tbody></table></div>
       <div class="is-pagination"><button class="is-btn is-small" data-action="first" ${pageLoading || page === 0 ? "disabled" : ""}>${TH("sync.review.first")}</button><button class="is-btn is-small" aria-label="${TH("sync.review.previousPage")}" data-action="prev" ${pageLoading || page === 0 ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span><span>${TH("sync.review.previous")}</span></button><label>${TH("sync.review.page")} <input data-page type="number" min="1" max="${pages}" value="${page + 1}" aria-label="${TH("sync.review.pageNumber")}" ${pageLoading ? "disabled" : ""}> ${TH("sync.review.ofPages", {pages})}</label><button class="is-btn is-small" aria-label="${TH("sync.review.nextPage")}" data-action="next" ${pageLoading || page + 1 >= pages ? "disabled" : ""}><span>${TH("sync.review.next")}</span><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button><button class="is-btn is-small" data-action="last" ${pageLoading || page + 1 >= pages ? "disabled" : ""}>${TH("sync.review.last")}</button></div>
       ${statusMappingHTML(session?.status_mappings)}
@@ -453,6 +457,12 @@
       const input = host.querySelector('[data-filter="query"]');
       input.focus(); input.setSelectionRange(cursor, cursor);
     }
+  }
+  function ignoreButtonHTML(row, locked) {
+    return row.can_ignore ? `<button class="is-btn is-small" data-ignore="${row.id}" ${locked ? "disabled" : ""}>${TH("common.ignored.action")}</button>` : "";
+  }
+  function undoButtonHTML(row, locked) {
+    return row.ignored_id || row.ignored_block ? `<button class="is-btn is-small" data-undo-ignore="${row.id}" ${locked ? "disabled" : ""}>${TH("common.ignored.undo")}</button>` : "—";
   }
   function reasonFilterHTML() {
     const reasons = pageData.reasons || [];
@@ -485,6 +495,7 @@
       if (current !== generation) return;
       busy = false;
       accept(data);
+      return data;
     } catch (error) {
       if (current !== generation) return;
       for (const row of pageData.items) if (previousSelection.has(row.id)) row.selected = previousSelection.get(row.id);
@@ -521,28 +532,30 @@
       });
     } catch (error) { mappingWorkspace = null; showError(error); }
   }
-  function exclusionEntry(item) {
-    const type = String(item?.type || "").toLowerCase();
-    const part = ["season", "episode"].includes(type);
-    const ids = part ? item?.show_ids : item?.ids;
-    if (!ids || !(ids.tmdb || ids.imdb)) return null;
-    return { type: part ? "show" : type, ids: { tmdb: ids.tmdb, imdb: ids.imdb }, title: part ? item.series_title || "" : item.title || "", year: part ? null : item.year };
-  }
-  async function exclude(row) {
-    const entry = row && exclusionEntry(row.item);
-    if (!entry || excluding.has(row.id)) return;
-    excluding.add(row.id);
-    try {
-      await json("/api/playlists/exclusions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [entry] }) });
-      window.cxToast?.(T("sync.review.excludedToast", {title: title(row.item)}));
-      await action("refresh", { reread: false });
-    } catch (error) {
-      const button = host.querySelector(`[data-exclude="${CSS.escape(String(row.id))}"]`);
-      if (button) button.disabled = false;
-      showError(error.data?.error === "exclusions_full" ? new Error(T("playlists.exclusions.full", {max: error.data.max})) : error);
-    } finally {
-      excluding.delete(row.id);
+  async function ignore(row) {
+    if (!ignored || pending() || pageLoading) return;
+    const sid = session.id, pair = session.pair || {}, count = row ? 1 : Number(pageData.selected || 0);
+    const filters = row ? { ids: [row.id] } : { feature, result, reason, q: query };
+    const shown = row ? { ...row, item: row.item || row.left } : null;
+    const only = feature || (session.features?.length === 1 ? session.features[0] : "");
+    let choice = {};
+    if ((row ? row.feature : only) !== "playlists") {
+      const where = [...(session.tracker_import ? [] : [{ value: "pair", label: T("common.ignored.pair") }]),
+        ...["source", "target"].map(side => ({ value: side, label: T("common.ignored.account", { account: endpoint(pair[side], pair[`${side}_instance`]) }) }))];
+      choice = await ignored.askIgnore({
+        title: row ? T("common.ignored.title", { title: title(shown.item) }) : T("common.ignored.titleMany", { count }),
+        what: ignored.whatOptions(row ? [shown] : [], { many: !row, feature: only }), where,
+      });
+      if (!choice || session?.id !== sid) return;
     }
+    const data = await action("ignore", { ...choice, ...filters });
+    if (!data?.ignored) return;
+    const batch = data.ignored.batch;
+    ignored.ignoredMessage(row ? 1 : count, batch ? () => { if (session?.id === sid) undoIgnore({ batch }); } : null);
+  }
+  async function undoIgnore(payload) {
+    const data = await action("ignore/undo", payload);
+    if (data) ignored.undoneMessage(data.undone);
   }
   host?.addEventListener("change", event => {
     const el = event.target;
@@ -579,7 +592,11 @@
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     if (button.dataset.map) return mapping(pageData.items.find(row => row.id === button.dataset.map));
-    if (button.dataset.exclude) { button.disabled = true; return exclude(pageData.items.find(row => row.id === button.dataset.exclude)); }
+    if (button.dataset.ignore) return ignore(pageData.items.find(row => row.id === button.dataset.ignore));
+    if (button.dataset.undoIgnore) {
+      const row = pageData.items.find(row => row.id === button.dataset.undoIgnore);
+      return undoIgnore(row.ignored_id ? { ids: [row.ignored_id] } : { rows: [row.id] });
+    }
     const name = button.dataset.action;
     if (name === "toggle-download") {
       downloadOpen = !downloadOpen;
@@ -605,6 +622,7 @@
     }
     if (name === "download-review") return downloadReview();
     if (name === "map-selected") return mapping();
+    if (name === "ignore-selected") return ignore();
     if (name === "download-report" && session.report) {
       const report = session.report, sid = session.id, issues = [];
       button.disabled = true;
@@ -633,6 +651,7 @@
     if (name === "refresh") return action("refresh");
     if (name === "apply") return action("apply");
     if (name === "toggle-library") { result = result === "not_in_library" ? "" : "not_in_library"; reason = ""; page = 0; return loadPage(); }
+    if (name === "toggle-ignored") { result = result === "ignored" ? "" : "ignored"; reason = ""; page = 0; return loadPage(); }
     if (name === "select" || name === "deselect") return action("selection", { selected: name === "select", feature, result, reason, q: query });
     if (name === "prev" || name === "next") { page += name === "prev" ? -1 : 1; loadPage(); }
     if (name === "first" || name === "last") { page = name === "first" ? 0 : Math.max(0, Math.ceil(pageData.total / PAGE_SIZE) - 1); loadPage(); }
@@ -651,6 +670,7 @@
   async function refresh() {
     if (!host || !active()) return;
     await loadSyncUserLabels();
+    ignored ||= await import(`/assets/js/ignored-items.js?v=${encodeURIComponent(window.APP_VERSION || "1")}`);
     const next = location.hash;
     if (next === route && session) {
       route = `#interactive_sync?session=${encodeURIComponent(session.id)}`;

@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_status_mapping.py
 # CrossWatch - Shared scheduled and interactive native status execution.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +11,9 @@ from uuid import uuid4
 
 import requests
 
+from cw_platform.ignored_items import IgnoredItems
 from cw_platform.interactive_reads import read_once, use_review_reads
+from cw_platform.local_db import ignored_items as ignored_store
 from cw_platform.log_context import log_run_id
 from cw_platform.orchestrator._reviewed import issue_run_id
 from cw_platform.review_store import ReviewedIssueStore
@@ -124,6 +126,14 @@ def pair_scope(pair):
                      Endpoint(str(pair.get("source") or "").lower(), normalize_instance_id(pair.get("source_instance"))),
                      Endpoint(str(pair.get("target") or "").lower(), normalize_instance_id(pair.get("target_instance"))),
                      str(pair.get("mode") or "one-way") == "two-way")
+
+
+def load_ignored(ctx, scope):
+    base = getattr(getattr(ctx, "state_store", None), "base_path", None)
+    if base is None:
+        return IgnoredItems(())
+    accounts = [(endpoint.provider.upper(), endpoint.instance) for endpoint in (scope.a, scope.b)]
+    return IgnoredItems(ignored_store.rows(base, pair_id=scope.pair_id, accounts=accounts, feature="history"))
 
 
 def capabilities(scope):
@@ -373,6 +383,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             config = validate_pair(pair)
             if config is None:
                 return
+            ignored = load_ignored(ctx, scope)
             for endpoint in (scope.a, scope.b):
                 if endpoint not in adapters:
                     cls = adapter_class(endpoint.provider)
@@ -413,7 +424,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             source_sides = ((left, Direction.FORWARD), (right, Direction.REVERSE)) if scope.two_way else ((left, Direction.FORWARD),)
             unmatched = [(record, direction) for side, direction in source_sides for record in side.values()
                          if id(record) not in paired and record.observation.state != ReadState.ABSENT and not _skipped_code(record)
-                         and _status_included(config, record, direction)
+                         and _status_included(config, record, direction) and ignored.rule_for(record.item) is None
                          and not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)]
             missing = len(unmatched)
             summary.update(source_count=len(snapshots[scope.a]), destination_count=len(snapshots[scope.b]), matched=len(matched), unmatched=missing)
@@ -472,6 +483,14 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                         report(pair, f"Skipped ({code})", item=a.item, held=True)
                         continue
                     a, b = current_a, current_b
+                rule = next((found for record in (a, b) if (found := ignored.rule_for(record.item)) is not None), None) if ignored else None
+                if rule is not None:
+                    summary["excluded"] += 1
+                    if review is not None and a.observation.status != b.observation.status:
+                        shown = {**_shown_item(b, a), "watch_status": a.observation.status, "_cw_status_mapping": {"from": b.observation.status, "to": a.observation.status}}
+                        review.ignored_items("history", scope.b.provider.upper(), scope.b.instance, [("update", shown, rule)], source=scope.a.provider.upper(),
+                                             source_instance=scope.a.instance, scope="status:" + store.key(item))
+                    continue
                 execution = {direction: ExecutionScope(True, True, frozenset(Status) - {Status.PLANNED}) for direction in Direction}
                 checks = {}
                 for direction, source, target, endpoint in ((Direction.FORWARD, a, b, scope.b), (Direction.REVERSE, b, a, scope.a)):

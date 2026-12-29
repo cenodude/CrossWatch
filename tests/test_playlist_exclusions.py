@@ -1,9 +1,11 @@
 # tests/test_playlist_exclusions.py
-# CrossWatch - Titles kept out of playlist syncs and published lists
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# CrossWatch - Ignored titles in playlist syncs and published lists
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
+
+import pytest
 
 from cw_platform import playlist_exclusions as X
 from cw_platform import playlists_runner as R
@@ -11,8 +13,14 @@ from cw_platform.id_map import canonical_key
 from cw_platform.playlists import BUILTIN_RULESETS, BUILTIN_TRAKT_FREE_ACCOUNT_RULESET_ID, PlaylistItem, PlaylistResource, PlaylistSnapshot
 from services import playlists as svc
 from services import published_lists as published
+from services.ignored_items import undo
 from tests.test_playlists_runner import _cfg, _mapping, _movie, _providers
 from tests.test_playlists_rulesets import cfg as ruleset_cfg, mapping as ruleset_mapping, movie, providers as ruleset_providers
+
+
+@pytest.fixture(autouse=True)
+def _isolated(config_base):
+    return config_base
 
 
 def _excluding(base: dict[str, Any], *entries: dict[str, Any]) -> dict[str, Any]:
@@ -71,14 +79,62 @@ def test_direct_sync_skips_excluded_source_items(config_base) -> None:
     assert {canonical_key(m) for m in dst["T1"]["items"]} == {"tmdb:1", "tmdb:3"}
 
 
-def test_managed_sync_removes_an_item_it_added_once_it_is_excluded(config_base) -> None:
+@pytest.mark.parametrize("membership", ["managed_only", "mirror"])
+def test_a_sync_never_removes_an_ignored_title_not_even_after_the_undo(config_base, membership) -> None:
     src = {"L1": {"name": "src", "items": [_movie(1), _movie(2)]}}
-    dst = {"T1": {"name": "dst", "items": [_movie(9)]}}
+    dst = {"T1": {"name": "dst", "items": []}}
     provs = _providers(src, dst)
-    R.run_mapping(_cfg(), _mapping(), providers=provs)
-    res = R.run_mapping(_excluding(_cfg(), {"type": "movie", "tmdb": "2"}, {"type": "movie", "tmdb": "9"}), _mapping(), providers=provs)
-    assert res["removed"] == 1
-    assert {canonical_key(m) for m in dst["T1"]["items"]} == {"tmdb:1", "tmdb:9"}
+    mapping = _mapping(membership=membership)
+    conf = {**_cfg(), "playlists": {"mappings": [mapping]}}
+    keys = lambda: {canonical_key(m) for m in dst["T1"]["items"]}
+    R.run_mapping(conf, mapping, providers=provs)
+    X.storage.add(config_base, [X.entry_rule({"type": "movie", "tmdb": "2"})], "b")
+    res = R.run_mapping(conf, mapping, providers=provs)
+    assert res["removed"] == 0 and res["excluded_count"] == 1 and keys() == {"tmdb:1", "tmdb:2"}
+    src["L1"]["items"] = [_movie(1)]
+    assert R.run_mapping(conf, mapping, providers=provs)["removed"] == 0
+    assert undo(config_base, conf, batch="b")
+    assert R.run_mapping(conf, mapping, providers=provs)["removed"] == 0 and keys() == {"tmdb:1", "tmdb:2"}
+    if membership == "managed_only":
+        assert R.run_mapping(conf, mapping, providers=provs)["removed"] == 0 and keys() == {"tmdb:1", "tmdb:2"}
+
+
+def test_undo_forgets_a_source_delete_no_sync_has_seen(config_base) -> None:
+    src = {"L1": {"name": "src", "items": [_movie(1), _movie(2)]}}
+    dst = {"T1": {"name": "dst", "items": []}}
+    provs = _providers(src, dst)
+    mapping = _mapping()
+    conf = {**_cfg(), "playlists": {"mappings": [mapping]}}
+    R.run_mapping(conf, mapping, providers=provs)
+    X.storage.add(config_base, [X.entry_rule({"type": "movie", "tmdb": "2"})], "b")
+    src["L1"]["items"] = [_movie(1)]
+    undo(config_base, conf, batch="b")
+    for _ in range(2):
+        assert R.run_mapping(conf, mapping, providers=provs)["removed"] == 0
+    assert len(dst["T1"]["items"]) == 2
+
+
+def test_an_ignored_title_keeps_its_place_and_does_not_reorder_every_sync(config_base) -> None:
+    assert R._keeping_places(["a", "c", "d"], ["a", "x", "c"], {"x": 1}) == ["a", "x", "c", "d"]
+    assert R._keeping_places(["c", "a"], ["a", "x", "c"], {"x": 1}) == ["c", "x", "a"]
+    assert R._keeping_places(["c", "a"], ["a", "c"], {}) == ["c", "a"]
+
+
+def test_old_exclusions_move_once_and_stay_when_the_save_fails(config_base, monkeypatch) -> None:
+    conf = {"playlists": {"exclusions": [{"type": "movie", "tmdb": "2", "title": "Two", "added_at": 5}, {"imdb": "tt0000099"}], "mappings": []}, "other": 1}
+    _service_store(monkeypatch, conf)
+    keep = X.storage.add
+    monkeypatch.setattr(X.storage, "add", lambda *_a: 0)
+    with pytest.raises(X.storage.StorageUnavailable):
+        svc.move_exclusions()
+    assert len(conf["playlists"]["exclusions"]) == 2 and len(X.list_entries(conf)) == 2
+    monkeypatch.setattr(X.storage, "add", keep)
+    assert svc.move_exclusions() == 2
+    assert conf == {"playlists": {"mappings": []}, "other": 1}
+    assert sorted((X.entry_key(e), e.get("title"), e["added_at"]) for e in X.list_entries(conf))[1] == ("tmdb:2#movie", "Two", 5)
+    conf["playlists"]["exclusions"] = [{"type": "movie", "tmdb": "2"}, {"type": "movie", "tmdb": "3"}]
+    assert svc.move_exclusions() == 2 and svc.move_exclusions() == 0
+    assert {X.entry_key(e) for e in X.list_entries(conf)} == {"imdb:tt0000099", "tmdb:2#movie", "tmdb:3#movie"}
 
 
 def test_add_only_sync_leaves_existing_target_items_alone(config_base) -> None:
@@ -157,25 +213,6 @@ def test_service_skips_a_title_already_excluded_under_another_id(monkeypatch) ->
     monkeypatch.setattr(svc, "_lookup_exclusion_title", lambda entry: None)
     both = svc.add_exclusions({"items": [{"type": "movie", "ids": {"tmdb": "5", "imdb": "tt0000005"}}], "text": "movie:5"})
     assert both["added"] == 1
-
-
-def test_service_merges_into_the_config_read_inside_the_write(monkeypatch) -> None:
-    stale: dict[str, Any] = {}
-    live: dict[str, Any] = {"playlists": {"exclusions": [{"type": "movie", "tmdb": "1"}]}, "other": "kept"}
-    _service_store(monkeypatch, live)
-    monkeypatch.setattr(svc, "_load_config", lambda: stale)
-    res = svc.add_exclusions({"text": "2"})
-    assert [e["key"] for e in res["exclusions"]] == ["tmdb:1#movie", "tmdb:2#movie"]
-    assert live["other"] == "kept"
-
-
-def test_service_refuses_to_grow_past_the_limit(monkeypatch) -> None:
-    conf: dict[str, Any] = {"playlists": {"exclusions": [{"type": "movie", "tmdb": str(i)} for i in range(1, 4)]}}
-    _service_store(monkeypatch, conf)
-    monkeypatch.setattr(X, "MAX_ENTRIES", 4)
-    res = svc.add_exclusions({"text": "10 11"})
-    assert res == {"ok": False, "error": "exclusions_full", "max": 4}
-    assert len(conf["playlists"]["exclusions"]) == 3
 
 
 def test_title_lookup_takes_the_type_from_the_metadata_result(monkeypatch) -> None:

@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_episode_groups.py
 # CrossWatch - History episode groups in ordinary and interactive synchronization
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from ..episode_identity import conflicts, summary
@@ -41,7 +41,9 @@ COMBINE_BLOCKED = ("Plays can't be combined on a pair with History rewatches. "
                    "Map the combined episode on the source side, or disable History rewatches.")
 
 
-def _reason(group, order, feature, fcfg, blocks, blocked):
+def _reason(group, order, feature, fcfg, blocks, blocked, ignored=None):
+    if ignored and any(ignored.rule_for({"type": "episode", **episode}) is not None for side in ("source", "target") for episode in group[side]["episodes"]):
+        return "An episode in this group is ignored for this pair."
     if any(len(filter_manual_block(group[side]["episodes"], set((blocks or [(), ()])[index]))) != len(group[side]["episodes"])
            for side, index in zip(("source", "target"), order)):
         return "An episode in this group is blocked for this pair."
@@ -56,9 +58,10 @@ def _same_show(left, right):
 
 
 class HistoryGroups:
-    def __init__(self, ctx, feature, endpoints, indexes, *, reverse=False, blocked="", fcfg=None, blocks=None, translate=False):
+    def __init__(self, ctx, feature, endpoints, indexes, *, reverse=False, blocked="", fcfg=None, blocks=None, translate=False, ignored=None):
         self.ctx = ctx
         self.endpoints = endpoints
+        self.ignored = ignored
         self.groups = []
         self.kept = [{}, {}]
         self.adds = [[], []]
@@ -114,7 +117,7 @@ class HistoryGroups:
             old = previous.get(group["id"]) or {}
             if old.get("mapping") != signature:
                 old = {}
-            group_blocked = _reason(group, order, feature, fcfg, blocks, blocked)
+            group_blocked = _reason(group, order, feature, fcfg, blocks, blocked, self.ignored)
             planned, state, reason = plan_group(group, current, old, reverse=True, blocked=group_blocked)
             self.states[group["id"]] = {**state, "mapping": signature}
             if group_blocked:
@@ -141,7 +144,7 @@ class HistoryGroups:
                 raise ValueError("Episode group provider instances no longer match this sync pair")
             here, there = sides[self.endpoints[0]], sides[self.endpoints[1]]
             order = [self.endpoints.index(endpoint(group[side])) for side in ("source", "target")]
-            reason = _reason(group, order, feature, fcfg, blocks, "")
+            reason = _reason(group, order, feature, fcfg, blocks, "", self.ignored)
             if not reason and len(group[here]["episodes"]) > 1:
                 reason = COMBINE_BLOCKED
             members = [{token for episode in group[side]["episodes"] for token in tokens(episode)} for side in (here, there)]
