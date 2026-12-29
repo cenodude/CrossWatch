@@ -1,6 +1,6 @@
 /* assets/helpers/card-actions.js */
 /* CrossWatch - Shared media card action menus */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -17,8 +17,8 @@
     if (holder) return {card:holder,button:holder,open:() => holder.dispatchEvent(new CustomEvent('cw:hold',{bubbles:true}))};
     if (!(target instanceof Element) || !target.closest('.cw-profile-shell')) return null;
     if (target.closest('input,select,textarea,label,.cw-card-actions,[data-provider-overflow]')) return null;
-    const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-cw-open');
-    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-cw-card');
+    const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-tape-art,.cw-cw-open');
+    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape,.cw-cw-card');
     const button = card?.querySelector('button.cw-card-actions');
     return button && !button.disabled && button.checkVisibility() ? {card,button,open:() => button.click()} : null;
   };

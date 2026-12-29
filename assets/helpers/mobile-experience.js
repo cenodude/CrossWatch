@@ -1,6 +1,6 @@
 /* assets/helpers/mobile-experience.js */
 /* CrossWatch - Mobile navigation, sheets and viewport behavior */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -76,20 +76,30 @@
   function restoreScroll(top, current = () => true, done = () => {}) {
     cancelScroll();
     if (!mobile.matches || !Number.isFinite(top)) return;
-    let observer, timer, frame, stopped = false;
+    let observer, timer, settled, frame, stopped = false, reported = false;
+    const report = () => {
+      if (reported) return;
+      reported = true;
+      done();
+    };
     const stop = () => {
       if (stopped) return;
       stopped = true;
       observer?.disconnect();
       clearTimeout(timer);
+      clearTimeout(settled);
       cancelAnimationFrame(frame);
       for (const name of ['touchstart', 'wheel', 'keydown', 'pointerdown']) window.removeEventListener(name, stop);
-      done();
+      report();
     };
     const restore = () => {
       if (!current()) return stop();
       window.scrollTo({top:Math.max(0, top), behavior:'instant'});
-      if (Math.abs(window.scrollY - top) < 2) stop();
+      clearTimeout(settled);
+      if (Math.abs(window.scrollY - top) < 2) {
+        report();
+        settled = setTimeout(stop, 500);
+      }
     };
     cancelScroll = stop;
     observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(restore); });

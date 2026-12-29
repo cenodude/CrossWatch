@@ -1,6 +1,6 @@
 ﻿/* tests/profile-mobile.browser.mjs */
 /* CrossWatch - Profile artwork and touch workflows at phone widths */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,10 +15,11 @@ const items = ["The Grand Budapest Hotel", "A long episode title with plenty of 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile More opens the available Hub tabs`, async t => {
   const {page} = await fixture(t,theme,390);
   const more = page.getByRole('button',{name:'More',exact:true});
-  assert.equal(await more.locator('span:not(.material-symbols-rounded)').count(),0);
+  assert.equal(await more.locator('.cw-mobile-nav-label').textContent(),'More');
   await more.click();
   const menu = page.locator('.cw-mobile-context-destinations');
-  assert.deepEqual(await menu.getByRole('button').allTextContents(),await page.locator('.cw-profile-tabs [data-profile-tab]').evaluateAll(nodes=>nodes.map(node=>node.querySelector('.material-symbols-rounded').textContent+node.querySelector('[data-tab-label]').textContent)));
+  const names=await page.locator('.cw-profile-tabs [data-profile-tab]').evaluateAll(nodes=>nodes.map(node=>node.querySelector('.material-symbols-rounded').textContent+node.querySelector('[data-tab-label]').textContent));
+  assert.deepEqual(await menu.getByRole('button').allTextContents(),[...names,'dashboard_customizeChoose tabs']);
   assert.equal(await page.locator('#tab-tools').isVisible(),false);
   if (process.env.CW_MENU_SCREENSHOTS) {
     await mkdir(process.env.CW_MENU_SCREENSHOTS,{recursive:true});
@@ -355,7 +356,7 @@ test('Hub mobile tools keep filters accessible without crowding the media lists'
     await panel.locator('.cw-hist-card,:is(.cw-play-card,.cw-tape),.cw-collection-card').first().waitFor();
     assert.equal(await panel.locator('.cw-hub-records-head').isVisible(),false);
     assert.equal(await panel.locator('.cw-hub-records-controls').isVisible(),false);
-    assert.match(await panel.locator('.cw-hub-mobile-summary').innerText(),/3/);
+    assert.equal(await page.locator(`[data-profile-tab="${key}"] .cw-tab-count`).textContent(),'3');
     const toolbar=await panel.locator('.cw-hub-records-toolbar').boundingBox();
     assert.ok(toolbar.height<=48);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -536,6 +537,7 @@ for(const width of [1440,2250]) for(const count of [3,12]) test(`Hub media grids
   for(const key of ['history','watchlist','ratings','playback','collection']) {
     await page.locator(`[data-profile-tab="${key}"]`).click();
     const panel=page.locator(`#profile-panel-${key}`);
+    if(key==='playback') await clickRecordControl(panel,'[data-playback-view="grid"]');
     const card=panel.locator(key==='collection'?'.cw-collection-card':'.cw-hist-card').first();
     await card.waitFor();
     const size=await card.boundingBox();
@@ -558,7 +560,9 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   if(width<=760) await page.locator('[data-profile-tab="playback"]').click();
   else await page.locator('[data-profile-tab="playback"]').click();
   const panel=page.locator('#profile-panel-playback');
-  await panel.locator(':is(.cw-play-card,.cw-tape)').first().waitFor();
+  await panel.locator('.cw-tape').first().waitFor();
+  await clickRecordControl(panel,'[data-playback-view="grid"]');
+  await panel.locator('.cw-play-card').first().waitFor();
   assert.equal(await panel.locator('.cw-collection-tile').count(),0);
   assert.equal(await panel.locator('.cw-hub-records-stat').count(),4);
   assert.equal(await page.locator('#profile-playback-timeline').isVisible(),false);
@@ -583,7 +587,7 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   await panel.locator('[data-playback-select]').first().uncheck({force:true});
   await clickRecordControl(panel,'[data-playback-filters-toggle]');
   const filters=page.locator('#profile-playback-filters-panel');
-  for(const row of await filters.locator('.cw-play-filterrow').all()) {
+  for(const row of await filters.locator('.cw-play-filterrow:visible').all()) {
     const bounds=await row.boundingBox();
     assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
   }
@@ -812,9 +816,9 @@ for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting
 for (const width of [390,1440]) test(`Hub shared navigation order and icons at ${width}px`, async t => {
   const {page} = await fixture(t, 'flat-dark', width);
   const tabs = page.locator('.cw-profile-tabs [data-profile-tab]:not([data-profile-tab="account"])');
-  assert.deepEqual(await tabs.evaluateAll(nodes => nodes.map(node => node.dataset.profileTab)), ['overview','watchlist','history','ratings','playback','collection']);
-  assert.deepEqual(await tabs.locator('[data-tab-label]').allTextContents(), ['Overview','Watchlist','History','Ratings','Progress','Collection']);
-  assert.deepEqual(await tabs.locator('.material-symbols-rounded').allTextContents(), ['space_dashboard','bookmark','history','star','play_circle','video_library']);
+  assert.deepEqual(await tabs.evaluateAll(nodes => nodes.map(node => node.dataset.profileTab)), ['overview','upnext','playback','watchlist','history','ratings','collection','compare']);
+  assert.deepEqual(await tabs.locator('[data-tab-label]').allTextContents(), ['Overview','Up Next','Continue watching','Watchlist','History','Ratings','Collection','Compare']);
+  assert.deepEqual(await tabs.locator('.material-symbols-rounded').allTextContents(), ['space_dashboard','queue_play_next','play_circle','bookmark','history','star','video_library','compare']);
   if (width > 760) {
     const style = await tabs.first().locator('.material-symbols-rounded').evaluate(el => ({size:getComputedStyle(el).fontSize,axes:getComputedStyle(el).fontVariationSettings}));
     assert.equal(style.size, '19px');
@@ -835,7 +839,7 @@ for (const width of [390,1440]) test(`Account menu opens dedicated Profile and r
   }
   await page.locator('#profile-panel-account.active').waitFor();
   assert.equal(new URL(page.url()).pathname, '/profile');
-  assert.equal(await page.locator('.cw-profile-tabs').count(),0);
+  assert.equal(await page.locator('[data-profile-tab]').count(),0);
   if (width <= 760) assert.equal(await page.locator('#cw-mobile-profile').getAttribute('aria-current'),'page');
   else {
     await page.locator('#cw-nav-profile-link').click();
@@ -879,7 +883,7 @@ for(const theme of ['original','flat-dark','flat-light']) {
         const panel=page.locator(`#profile-panel-${section}`);
         await panel.waitFor();
         if(['collection','history','ratings','watchlist','playback'].includes(section)) {
-          const first=panel.locator('.cw-collection-card,.cw-hist-card').first();
+          const first=panel.locator('.cw-collection-card,.cw-hist-card,.cw-tape').first();
           await first.waitFor();
           await first.scrollIntoViewIfNeeded();
           await page.waitForFunction(()=>{const img=document.querySelector('.cw-profile-panel.active .cw-hist-art img');return !img||img.classList.contains('is-loaded');});
@@ -1030,7 +1034,7 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.equal(await page.locator('#profile-watchlist .cw-hub-providers').first().locator('[data-provider]').count(),2);
   assert.match(await page.locator('.cw-hub-feature-poster img').first().getAttribute('src'),/kind=poster/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  const progress=await page.locator('.cw-hub-continue').boundingBox();
+  const progress=await page.locator('.cw-hub-continue:has(#profile-progress)').boundingBox();
   const watchlist=await page.locator('#profile-watchlist').boundingBox();
   assert.ok(watchlist.y>=progress.y+progress.height);
   if(width>760) {
@@ -1261,7 +1265,7 @@ test('Mobile Hub cover long press opens existing actions without activating the 
     window.CW.ProfileMediaModal={canOpen:()=>true,open:item=>{window.__openedMedia=item;}};
   });
   await page.locator('[data-profile-tab="playback"]').click();
-  const cover=page.locator('#profile-panel-playback .cw-hist-art').first();
+  const cover=page.locator('#profile-panel-playback .cw-tape-art').first();
   await cover.scrollIntoViewIfNeeded();
   const bounds=await cover.boundingBox();
   const point={x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
@@ -1369,6 +1373,7 @@ test('Mobile Hub uses compact shelves, sticky tabs and two-column progress', asy
   await mkdir('.tmp/mobile-implementation',{recursive:true});
   await page.screenshot({path:'.tmp/mobile-implementation/hub-overview.png'});
   await page.locator('[data-profile-tab="playback"]').click();
+  await clickRecordControl(page.locator('#profile-panel-playback'),'[data-playback-view="grid"]');
   await page.locator('#profile-panel-playback .cw-hist-card').first().waitFor();
   const cards = await page.locator('#profile-panel-playback .cw-hist-card').evaluateAll(els => els.slice(0,2).map(el => {const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width};}));
   assert.ok(Math.abs(cards[0].y - cards[1].y) < 2);
@@ -1389,6 +1394,7 @@ test('Hub shows observed live destinations without inventing resume actions', as
   assert.deepEqual(await icons.evaluateAll(nodes=>nodes.map(node=>node.dataset.provider)),['plex','crosswatch','trakt','simkl']);
   assert.match(await page.locator('.cw-cw-card').first().locator('[data-provider="trakt"]').getAttribute('title'),/My Trakt: active watcher route/);
   await page.locator('[data-profile-tab="playback"]').click();
+  await clickRecordControl(page.locator('#profile-panel-playback'),'[data-playback-view="grid"]');
   const card=page.locator('#profile-panel-playback .cw-hist-card').first();
   await card.waitFor();
   const chips=card.locator('.cw-provider-strip > .cw-hist-provider:not(.cw-provider-more)');

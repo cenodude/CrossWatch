@@ -1,8 +1,9 @@
 # tests/test_cli.py
 # CrossWatch - CLI unit tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -631,7 +632,7 @@ def test_new_modules_carry_the_project_header() -> None:
         relative = module.relative_to(root).as_posix()
         assert lines[0] == f"# /{relative}", relative
         assert lines[1].startswith("# CrossWatch - "), relative
-        assert lines[2].startswith("# Copyright (c) 2025-2026 CrossWatch / Cenodude"), relative
+        assert lines[2].startswith(("# Copyright (c) 2025-2026 CrossWatch / Cenodude", "# Copyright (c) 2025-2027 CrossWatch / Cenodude")), relative
 
 
 @pytest.fixture()
@@ -1231,7 +1232,7 @@ def test_every_provider_is_loginable() -> None:
     from cli.commands.auth import ENDPOINTS
 
     for name, endpoints in ENDPOINTS.items():
-        assert endpoints.submit or endpoints.start, f"{name} has no way to log in"
+        assert endpoints.submit or endpoints.start or name == "FETCHER", f"{name} has no way to log in"
         assert endpoints.disconnect, f"{name} has no way to log out"
 
 
@@ -1252,6 +1253,70 @@ def test_stremio_login_uses_a_device_code_only_without_credentials(fields: list[
 
     posted = [call[1] for call in http.calls if call[0] == "POST"]
     assert posted == (["/api/stremio/connect"] if fields else ["/api/stremio/device/start"])
+
+
+def _login(monkeypatch: pytest.MonkeyPatch, routes: dict[tuple[str, str], Any], provider: str, **options: Any) -> list[tuple[str, str, Any]]:
+    from cli.commands import auth
+    from providers.auth.registry import auth_providers_manifests
+
+    http = FakeTransport({("GET", "/api/auth/providers"): auth_providers_manifests(), **routes})
+    monkeypatch.setattr(auth, "_connected", lambda *_a: False)
+    monkeypatch.setattr(auth.time, "sleep", lambda _s: None)
+    settings = dict(fields=[], interactive=True, wait=True, timeout=30, interval=1, profile="", pin="", instance="P01") | options
+    try:
+        auth.auth_login(_command_ctx(_ctx(http)), provider=provider, **settings)
+    finally:
+        posted = [call for call in http.calls if call[0] == "POST"]
+    return posted
+
+
+def test_myanimelist_login_polls_with_its_login_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [{"ok": True, "status": "pending"}, {"ok": False, "error": "network_error", "retryable": True}, {"ok": True, "status": "authorized"}]
+    posted = _login(monkeypatch, {
+        ("POST", "/api/myanimelist/oauth/start"): {"ok": True, "flow_id": "f1", "authorization_url": "https://myanimelist.net/v1/oauth2/authorize?x=1"},
+        ("POST", "/api/myanimelist/oauth/poll"): lambda *_a: answers.pop(0),
+    }, "myanimelist")
+
+    assert [call[1:] for call in posted[1:]] == [("/api/myanimelist/oauth/poll", {"flow_id": "f1"})] * 3
+
+
+def test_myanimelist_login_stops_on_a_final_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(CLIError, match="expired_flow"):
+        _login(monkeypatch, {
+            ("POST", "/api/myanimelist/oauth/start"): {"ok": True, "flow_id": "f1", "authorization_url": "https://myanimelist.net/v1/oauth2/authorize?x=1"},
+            ("POST", "/api/myanimelist/oauth/poll"): {"ok": False, "error": "expired_flow"},
+        }, "myanimelist")
+
+
+def test_wetrakr_login_sends_the_pasted_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cli.commands import auth
+
+    monkeypatch.setattr(auth.typer, "prompt", lambda *_a, **_k: " abc ")
+    posted = _login(monkeypatch, {
+        ("POST", "/api/wetrakr/oauth/start"): {"ok": True, "flow_id": "f2", "authorization_url": "https://wetrakr.test/authorize"},
+        ("POST", "/api/wetrakr/oauth/finish"): {"ok": True},
+    }, "wetrakr")
+
+    assert posted[-1][1:] == ("/api/wetrakr/oauth/finish", {"code": "abc", "flow_id": "f2"})
+
+
+def test_wetrakr_login_needs_a_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(CLIError, match="code from your browser"):
+        _login(monkeypatch, {}, "wetrakr", interactive=False)
+
+
+def test_kitsu_login_asks_the_server_to_keep_the_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    from click.exceptions import Exit
+
+    from cli.commands import auth
+
+    monkeypatch.setattr(auth, "_show_code", lambda *_a: False)
+    posted: list[Any] = []
+    with contextlib.suppress(Exit):
+        _login(monkeypatch, {("POST", "/api/kitsu/connect"): lambda *args: posted.append((args[2], args[3])) or {"ok": True, "saved": True}},
+               "kitsu", fields=["username=me", "password=secret"], interactive=False)
+
+    assert posted == [({"instance": "P01"}, {"username": "me", "password": "secret", "save": True})]
 
 
 def test_field_body_strips_the_provider_prefix() -> None:

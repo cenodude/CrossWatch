@@ -227,13 +227,16 @@ def test_shifted_history_corrections_do_not_propose_the_original_viewings(config
 def test_history_correction_on_the_same_viewing_still_syncs(config_base, monkeypatch, editor_client, mode):
     _, api, cfg = editor_client
     key, row = history_viewing(2, 1700000000, tvdb="111")
-    fixed = {**row, "ids": {"tvdb": "222"}}
+    fixed = {**row, "ids": {"tvdb": "222"}, "_cw_rewatch_sync": True}
     api._save_policy_manual_batch([("history", "SRC", {canonical_key(fixed): fixed}, [key], "default")], pair_id="p1",
                                   mappings={("history", "SRC", "default"): {canonical_key(fixed): dict(original_key=key, origin="interactive_sync")}})
 
     rows = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {key: row}, {}))
 
     assert [entry["item"]["ids"] for entry in rows] == [{"tvdb": "222"}]
+    node = effective_policy(api._load_policy(), "p1")["providers"]["SRC"]["history"]
+    assert list(node["mappings"]) == list(node["adds"]["items"])
+    assert [record["original_key"] for record in node["mappings"].values()] == [key]
 
 
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])

@@ -1,6 +1,6 @@
 # tests/test_kitsu_auth.py
 # CrossWatch - Kitsu tokens, account isolation and auth API tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -193,6 +193,9 @@ def test_auth_routes_stage_tokens_and_disconnect_named_profile(account, monkeypa
     assert result.status_code == 200 and result.json()["ok"]
     assert result.headers["cache-control"] == "no-store"
     assert "secret" not in result.text and not calls
+    kept = client.post("/api/kitsu/connect?instance=P02", json={"username": "test", "password": "secret", "save": True})
+    assert kept.json() == {"ok": True, "saved": True}
+    assert calls.pop()["kitsu"]["instances"]["P02"]["access_token"] == "new-access"
     assert client.get("/api/kitsu/status?instance=P01").json()["connected"]
     assert not client.get("/api/kitsu/status").json()["connected"]
     assert client.post("/api/kitsu/disconnect?instance=P01").json()["ok"]
