@@ -1,8 +1,9 @@
 /* assets/js/import-export/index.js */
 /* CrossWatch - Import and Export Page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { mountPlexRecovery } from "./plex-recovery.js";
+import { mountProviderImport } from "./provider-import.js";
 import { pageBackLink } from "../page-return.js";
 import { NEW_TRACKER, createTracker, trackerOptions } from "./tracker-instance.js";
 
@@ -35,11 +36,12 @@ const template = `
 <div class="ie-page" hidden>
   <a class="ie-back cw-page-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
   <header class="ie-header"><div><span class="ie-eyebrow">${TH("importExport.page.kicker")}</span><h1>${TH("importExport.page.title")}</h1></div></header>
-  <nav class="ie-tabs" aria-label="${TH("importExport.page.direction")}"><button type="button" data-mode="import" aria-pressed="true">${icon("upload_file")}${TH("importExport.page.importFile")}</button><button type="button" data-mode="export" aria-pressed="false">${icon("download")}${TH("importExport.page.export")}</button><button type="button" data-mode="recovery" aria-pressed="false">${icon("history")}${TH("importExport.page.recover")}</button></nav>
-  <label class="ie-mobile-view ie-field"><span>${TH("importExport.page.action")}</span><select id="ie-mobile-mode" data-cw-native-select="true"><option value="import">${TH("importExport.page.importFile")}</option><option value="export">${TH("importExport.page.export")}</option><option value="recovery">${TH("importExport.page.recover")}</option></select></label>
+  <nav class="ie-tabs" aria-label="${TH("importExport.page.direction")}"><button type="button" data-mode="import" aria-pressed="true">${icon("upload_file")}${TH("importExport.page.importFile")}</button><button type="button" data-mode="provider" aria-pressed="false">${icon("cloud_download")}${TH("importExport.page.importProvider")}</button><button type="button" data-mode="export" aria-pressed="false">${icon("download")}${TH("importExport.page.export")}</button><button type="button" data-mode="recovery" aria-pressed="false">${icon("history")}${TH("importExport.page.recover")}</button></nav>
+  <label class="ie-mobile-view ie-field"><span>${TH("importExport.page.action")}</span><select id="ie-mobile-mode" data-cw-native-select="true"><option value="import">${TH("importExport.page.importFile")}</option><option value="provider">${TH("importExport.page.importProvider")}</option><option value="export">${TH("importExport.page.export")}</option><option value="recovery">${TH("importExport.page.recover")}</option></select></label>
   <div id="ie-notice" class="ie-notice" role="status" hidden></div>
   <div id="ie-progress" class="ie-progress" role="status" hidden><div class="ie-progress-copy"><strong id="ie-activity"></strong><span id="ie-elapsed"></span></div><div class="ie-progress-track" role="progressbar" aria-label="${TH("importExport.page.inProgress")}"><span></span></div><p id="ie-progress-note"></p></div>
   <div id="ie-recovery" hidden></div>
+  <div id="ie-provider-import" hidden></div>
   <fieldset id="ie-controls">
     <section id="ie-import-setup" class="ie-setup">
       <div id="ie-drop" class="ie-drop">
@@ -88,21 +90,26 @@ function loadStyles() {
 }
 
 function updateBackLink(host) {
-  const route = new URLSearchParams(window.location.hash.split("?")[1] || "");
+  const route = routeParams();
   const back = pageBackLink(route.get("returnTo"), window.location.href, "import_export");
   const link = host.querySelector(".ie-back");
   link.setAttribute("href", back.href);
   link.innerHTML = `${icon("arrow_back")}${esc(back.label)}`;
 }
 
+function routeParams() {
+  return new URLSearchParams(window.location.hash.split("?")[1] || "");
+}
+
 let active;
 const ImportExport = {
   async mount(host) {
     if (!host) return;
-    if (new URLSearchParams(window.location.hash.split("?")[1] || "").has("recovery")) (window.CW ||= {}).pendingPlexRecovery ||= {};
+    if (routeParams().has("recovery")) (window.CW ||= {}).pendingPlexRecovery ||= {};
     if (active?.host === host) {
       updateBackLink(host);
       if (window.CW?.pendingPlexRecovery) await active.openRecovery();
+      else await active.openProvider();
       return;
     }
     this.unmount();
@@ -112,7 +119,7 @@ const ImportExport = {
     const $ = selector => host.querySelector(selector);
     const $$ = selector => [...host.querySelectorAll(selector)];
     const lifetime = new AbortController();
-    let recoveryCleanup = null;
+    let recoveryCleanup = null, providerImport = null;
     let mode = "import", busy = false, loading = false, file = null, preview = null, scopeChanged = false;
     let importOptions = null, exportOptions = null, data = null, rows = [], offset = 0, pageSize = 50;
     let all = true, selected = new Set(), excluded = new Set(), pageController, pageSequence = 0, searchTimer, progressTimer;
@@ -121,8 +128,13 @@ const ImportExport = {
     active = { host, async openRecovery() {
       await setMode("recovery");
       window.dispatchEvent(new CustomEvent("cw:open-plex-recovery"));
+    }, async openProvider() {
+      const wanted = routeParams().has("provider");
+      if (wanted && mode !== "provider") await setMode("provider");
+      else if (mode === "provider") void providerImport.open(wanted ? routeParams().get("target") : "");
     }, cleanup() {
       recoveryCleanup?.();
+      providerImport?.destroy();
       lifetime.abort(); pageController?.abort(); clearTimeout(searchTimer); clearInterval(progressTimer);
       window.CW?.IconSelect?.closeAll();
       $$("select").forEach(input => { input.__cwOptionsObserver?.disconnect(); input.nextElementSibling?.__cwMenu?.remove(); });
@@ -334,11 +346,18 @@ const ImportExport = {
       if (isImport()) importMedia=checked("media"); else if (mode === "export") exportMedia=checked("media");
       mode=next; data=null; rows=[]; resetSelection(); notice();
       $("#ie-mobile-mode").value = mode;
-      $("#ie-controls").hidden=mode === "recovery";
+      $("#ie-controls").hidden=["recovery","provider"].includes(mode);
       $("#ie-recovery").hidden=mode !== "recovery";
+      $("#ie-provider-import").hidden=mode !== "provider";
       if (mode === "recovery") {
         $$("[data-mode]").forEach(button => button.setAttribute("aria-pressed",String(button.dataset.mode===mode)));
         recoveryCleanup ||= mountPlexRecovery($("#ie-recovery"), { NEW_TRACKER, createTracker, trackerOptions });
+        return;
+      }
+      if (mode === "provider") {
+        $$("[data-mode]").forEach(button => button.setAttribute("aria-pressed",String(button.dataset.mode===mode)));
+        providerImport ||= mountProviderImport($("#ie-provider-import"), { NEW_TRACKER, createTracker });
+        void providerImport.open(routeParams().get("target"));
         return;
       }
       $("#ie-search").value="";
@@ -401,7 +420,7 @@ const ImportExport = {
     on(host,"change",event=> {
       const input=event.target;
       if (input.id === "ie-mobile-mode") { setMode(input.value); return; }
-      if (busy || mode === "recovery" || input.id === "ie-search" || input.closest("#ie-recovery")) return;
+      if (busy || ["recovery","provider"].includes(mode) || input.id === "ie-search" || input.closest("#ie-recovery")) return;
       if (input.dataset.row != null) {
         if (loading) return;
         const row=rows[Number(input.dataset.row)];
@@ -447,7 +466,7 @@ const ImportExport = {
       if (lifetime.signal.aborted) return;
       $("#ie-source").innerHTML=importOptions.sources.map(source=>option(source.id,source.id === "auto" ? T("importExport.page.autoDetect") : source.label)).join("");
       $("#ie-target").innerHTML=trackerOptions(importOptions.targets, option);
-      const wanted=new URLSearchParams(window.location.hash.split("?")[1] || "").get("target");
+      const wanted=routeParams().get("target");
       const connected=importOptions.targets.find(target=>target.id===wanted) || importOptions.targets.find(target=>target.connected);
       if (connected) $("#ie-target").value=connected.id;
       $("#ie-provider").innerHTML=exportOptions.providers.map(provider=>option(provider,provider)).join("");
@@ -458,7 +477,8 @@ const ImportExport = {
       if (!lifetime.signal.aborted) { notice(T("importExport.page.optionsFailed"),"error",`${error.message} ${T("importExport.page.refreshRetry")}`); $("#ie-controls").dataset.unavailable="true"; }
     } finally {
       if (!lifetime.signal.aborted) { finishProgress(); if ($("#ie-controls").dataset.unavailable) $("#ie-controls").disabled=true; }
-      if (!lifetime.signal.aborted && (window.CW?.pendingPlexRecovery || new URLSearchParams(window.location.hash.split("?")[1] || "").has("recovery"))) await setMode("recovery");
+      if (!lifetime.signal.aborted && (window.CW?.pendingPlexRecovery || routeParams().has("recovery"))) await setMode("recovery");
+      else if (!lifetime.signal.aborted && routeParams().has("provider")) await setMode("provider");
       const styled = await stylesheet;
       if (!lifetime.signal.aborted) {
         if (styled) {

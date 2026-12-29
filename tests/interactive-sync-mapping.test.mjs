@@ -604,9 +604,7 @@ test("Tracker import reviews use the shared selection controls without permanent
   assert.match(context.host.innerHTML,/data-select="one"/);
   assert.match(context.host.innerHTML,/Apply selected \(1\)/);
   assert.match(context.host.innerHTML,/Nothing is written back to the source/);
-  assert.doesNotMatch(context.host.innerHTML,/data-map=|data-action="map-selected"|Mappings are saved permanently/);
-  context.session.tracker_import=false;
-  vm.runInContext("render();",context);
+  assert.doesNotMatch(context.host.innerHTML,/Mappings are saved permanently/);
   assert.match(context.host.innerHTML,/data-map="one"/);
   assert.match(context.host.innerHTML,/data-action="map-selected"/);
 });

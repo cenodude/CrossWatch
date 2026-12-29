@@ -4650,6 +4650,7 @@
       "title": "Import and Export",
       "direction": "Transfer direction",
       "importFile": "Import a file",
+      "importProvider": "Import from provider",
       "export": "Export your data",
       "recover": "Recover Plex history",
       "action": "Action",

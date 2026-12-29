@@ -4650,6 +4650,7 @@
       "title": "Importeren en exporteren",
       "direction": "Overdrachtsrichting",
       "importFile": "Een bestand importeren",
+      "importProvider": "Importeren van provider",
       "export": "Je gegevens exporteren",
       "recover": "Plex-geschiedenis herstellen",
       "action": "Actie",

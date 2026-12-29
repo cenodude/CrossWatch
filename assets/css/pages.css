@@ -1105,6 +1105,10 @@ body.cw-profile-page :is(.cw-tl-action,.cw-selection-button):is([data-action-res
 
 #ie-recovery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
 #ie-recovery .ie-panel { min-width: 0; }
+#ie-provider-import .pi-features { margin-top: 20px; }
+#ie-provider-import #pi-hint { margin-top: 16px; font-size: 12px; }
+#ie-provider-import .pi-actions { display: flex; margin-top: 20px; }
+#ie-provider-import .ie-progress-copy { align-items: center; }
 #ie-recovery .pr-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-block: 16px; }
 #ie-recovery .pr-match { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
 #ie-recovery .pr-match .ie-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1112,7 +1116,7 @@ body.cw-profile-page :is(.cw-tl-action,.cw-selection-button):is([data-action-res
 .is-mapping-dialog .is-map-search-bar > label:first-child { flex: 1 1 240px; }
 .is-mapping-dialog .is-map-search-bar :is(input, select, .cw-icon-select, .cw-icon-select-btn) { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .is-mapping-dialog .is-map-search-bar > button { flex: 0 0 auto; }
-@media (max-width: 600px) { .ie-tabs { flex-wrap: wrap; gap: 8px 16px; } #ie-recovery .ie-fields, #ie-recovery .pr-match .ie-fields { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .ie-tabs { flex-wrap: wrap; gap: 8px 16px; } #ie-recovery .ie-fields, #ie-recovery .pr-match .ie-fields, #ie-provider-import .ie-fields { grid-template-columns: 1fr; } }
 .cw-row-viewing-group .cw-viewing-summary{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-height:34px;color:var(--cw-fg)}.cw-row-viewing-group .cw-viewing-summary strong{font-weight:600}.cw-row-viewing-group .cw-viewing-year{color:var(--cw-fg-soft)}.cw-row-viewing-group .cw-viewing-count{padding:2px 8px;border-radius:6px;border:1px solid var(--cw-theme-accent);color:var(--cw-theme-accent);font-size:11px}.cw-row-viewing-group .cw-viewing-latest{display:inline-flex;align-items:center;gap:6px;color:var(--cw-fg-soft);font-size:12px}
 #page-editor.cw-editor-simple .cw-advanced-only{display:none!important}
 #page-editor.cw-editor-simple.cw-editor-single-source :is(label[for="cw-source"],#cw-source,#cw-source+.cw-icon-select){display:none!important}

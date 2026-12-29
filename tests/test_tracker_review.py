@@ -99,7 +99,7 @@ def test_preview_api_creates_private_review_without_persisting_a_pair(cfg, fake_
         assert cfg == original
         assert client.get(f"/api/interactive-sync/{session.id}").status_code == 200
         with pytest.raises(HTTPException) as error:
-            interactiveSyncAPI.mapping_row(session, "row")
+            interactiveSyncAPI.save_mappings(session, cfg, None, [], "pair")
         assert error.value.status_code == 400
         monkeypatch.setattr("cw_platform.access_policy.user_can_access_instance", lambda *_: False)
         assert client.get(f"/api/interactive-sync/{session.id}").status_code == 403
@@ -299,3 +299,62 @@ def test_new_tracker_apply_rechecks_config_atomically_before_creating(pending_im
         tracker_import.create_preview_tracker(pending, session.import_pair, expected)
     assert pending["id"] not in cfg["crosswatch"].get("instances", {})
     assert writes == []
+
+
+@pytest.mark.parametrize("new_tracker", [False, True])
+def test_correction_in_an_import_is_kept_for_the_same_account_only(config_base, monkeypatch, new_tracker):
+    from api import editorAPI
+
+    wrong = {"type": "movie", "title": "Twin", "ids": {}, "watched_at": "2024-01-01T12:00:00Z"}
+    cfg, source, other = feature_setup(config_base, monkeypatch, "history", [wrong], [])
+    cfg["src"] = {**(cfg.get("src") or {}), "instances": {"SRC-P01": {}}}
+    cfg["crosswatch"] = {"root_dir": str(config_base / "tracker")}
+    monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"SRC": source, "DST": other, "CROSSWATCH": OPS})
+    monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
+    monkeypatch.setattr(editorAPI, "_STATE_BASE", config_base)
+    monkeypatch.setattr(editorAPI, "_require_instance_scope", lambda *_: None)
+
+    def update(mutator):
+        result = mutator(cfg)
+        return deepcopy(cfg), result
+    monkeypatch.setattr("cw_platform.config_base.update_config", update)
+
+    def launch(session, target, config, *args, prepare=None, **kwargs):
+        prepare()
+        target(session, config, *args, **kwargs)
+        assert session.status == "review", session.message
+    monkeypatch.setattr(interactiveSyncAPI, "launch", launch)
+    monkeypatch.setattr(interactiveSyncAPI, "public", lambda session, cfg: {})
+
+    pending = tracker_import.preview_tracker(cfg, "Fixed import") if new_tracker else None
+    inst = pending["id"] if pending else "default"
+
+    def review(account="default", target=inst, tracker=None):
+        pair = tracker_import.pair_for("SRC", account, target, ["history"])
+        session = interactive_sync.Session(pair_id=pair["id"], owner="local", import_pair=pair, new_tracker=tracker)
+        session.pair = pair
+        interactive_sync.refresh(session, cfg, {})
+        assert session.status == "review", session.message
+        return session
+
+    session = review(tracker=pending)
+    try:
+        [rid] = session.plan.rows
+        fixed = {"type": "movie", "title": "Twin", "year": 2020, "ids": {"tmdb": "949"}}
+        edit = interactiveSyncAPI.MappingChange(row_id=rid, item=fixed, selected=True)
+        interactiveSyncAPI.save_mappings(session, cfg, None, [edit], "shared")
+        [(rid, row)] = session.plan.rows.items()
+        assert row["key"] == "tmdb:949" and row["result"] == "add"
+        interactive_sync.apply(session, cfg, {rid})
+        assert session.status == "complete", session.message
+    finally:
+        session.close()
+    root = crosswatch_profile_root(cfg["crosswatch"], inst, cfg["crosswatch"]["instances"][inst]) if new_tracker else config_base / "tracker"
+    assert [item["ids"] for item in TrackerStore(root).read_current("history")["items"].values()] == [{"tmdb": "949"}]
+    for account, keys in (("default", ["tmdb:949"]), ("SRC-P01", ["movie|title:twin|year:"])):
+        again = review(account, "default")
+        try:
+            found = [row["key"] for row in again.plan.rows.values()]
+            assert found == ([] if account == "default" and not new_tracker else keys)
+        finally:
+            again.close()

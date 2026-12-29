@@ -389,8 +389,6 @@ def apply(sid: str, payload: Apply, request: Request):
 
 
 def mapping_row(session, row_id):
-    if session.import_pair is not None:
-        raise HTTPException(400, "Import review does not save sync mappings. Fix imported matches in Tracker.")
     row = session.plan.rows.get(row_id)
     if not row or row["operation"] not in ("add", "update") or row["feature"] == "playlists" or row["item"].get("_cw_status_mapping"):
         raise HTTPException(400, "This change cannot be remapped")
@@ -450,6 +448,8 @@ def save_mappings(session, cfg, request, changes, scope="pair"):
     from .editorAPI import _require_instance_scope, _save_policy_manual_batch
     from services.saved_mappings import mapping_details
 
+    if scope == "pair" and session.import_pair is not None:
+        raise HTTPException(400, "An import has no sync pair. Save the correction for the provider instance.")
     prepared, corrections, seen, targets = [], [], set(), set()
     mappings = {}
     for edit in changes:

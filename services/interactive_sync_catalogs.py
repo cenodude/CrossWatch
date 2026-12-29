@@ -1,6 +1,6 @@
 # services/interactive_sync_catalogs.py
 # CrossWatch - Configured mapping catalogs and destination searches
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from importlib import import_module
@@ -51,8 +51,12 @@ def configured(provider, block):
     return bool(block.get("api_key"))
 
 
+def metadata_only(row):
+    return bool(row.get("metadata_only")) or str(row.get("provider") or "").upper() == "CROSSWATCH"
+
+
 def search_catalogs(cfg, row):
-    if row.get("metadata_only"):
+    if metadata_only(row):
         return dict(ok=True, catalogs=[dict(id="tmdb", label="TMDb metadata")] if (cfg.get("tmdb") or {}).get("api_key") else [])
     provider = str(row["provider"]).upper()
     block = provider_block(cfg, provider, row.get("instance") or "default")

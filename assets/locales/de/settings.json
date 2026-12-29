@@ -4650,6 +4650,7 @@
       "title": "Import und Export",
       "direction": "Übertragungsrichtung",
       "importFile": "Datei importieren",
+      "importProvider": "Vom Anbieter importieren",
       "export": "Deine Daten exportieren",
       "recover": "Plex-Verlauf wiederherstellen",
       "action": "Aktion",

@@ -4650,6 +4650,7 @@
       "title": "匯入與匯出",
       "direction": "傳輸方向",
       "importFile": "匯入檔案",
+      "importProvider": "從服務匯入",
       "export": "匯出你的資料",
       "recover": "復原 Plex 觀看紀錄",
       "action": "動作",
