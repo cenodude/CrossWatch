@@ -1,6 +1,6 @@
 # /providers/sync/mdblist/_history.py
 # MDBList watched history sync module (delta semantics)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 import json
@@ -1320,6 +1320,7 @@ def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, d
                         row[field] = wanted[field]
             else:
                 season, episode = play.get("season_num"), play.get("episode_num")
+                season = 0 if season == -1 else season
                 if typ == "episode" and (str(season), str(episode)) != (str(wanted.get("season")), str(wanted.get("episode"))):
                     continue
                 if not isinstance(season, int) or not isinstance(episode, int):

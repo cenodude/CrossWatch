@@ -1678,9 +1678,12 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                 feature=feature,
             )
             res = create_snapshot(provider, feature, label=label, instance_id=instance, trigger="scheduler") or {}
+            complete = res.get("ok") is not False
             _append_log(
                 "SYNC",
-                f"[i] Scheduler capture: saved {provider} {feature} ({instance}) -> {res.get('path') or 'capture created'}",
+                f"[i] Scheduler capture: saved {provider} {feature} ({instance}) -> {res.get('path') or 'capture created'}"
+                if complete else
+                f"[!] Scheduler capture: {provider} {feature} ({instance}) -> {res.get('path') or 'no file'}. {res.get('message') or 'Capture incomplete.'}",
             )
             if auto_delete_old:
                 cleanup = enforce_capture_retention(
@@ -1690,6 +1693,7 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                     retention_days=retention_days,
                     max_captures=max_captures,
                     auto_delete_old=True,
+                    incomplete_only=not complete,
                     trigger="scheduler",
                 ) or {}
                 deleted = cleanup.get("deleted") or []
@@ -1697,7 +1701,7 @@ def _start_sync_from_scheduler(payload: dict[str, Any] | None = None) -> bool:
                     _append_log("SYNC", f"[i] Scheduler capture cleanup: removed {len(deleted)} older capture(s)")
                 if cleanup.get("errors"):
                     _append_log("SYNC", f"[!] Scheduler capture cleanup issues: {', '.join(map(str, cleanup.get('errors') or []))}")
-            return True
+            return complete
         except Exception as e:
             _append_log("SYNC", f"[!] Scheduler capture failed: {e}")
             return False

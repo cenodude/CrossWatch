@@ -1,6 +1,6 @@
 # tests/test_mdblist_status_mapping.py
 # CrossWatch - MDBList status mappings, complete reads and preserved account state.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -14,6 +14,7 @@ from cw_platform.status_mapping_store import StatusStore
 from cw_platform.tracker_store import TrackerStore
 from providers.sync._status_mapping import provider_caps
 from providers.sync.mdblist import _status
+from services import capture_statuses
 
 
 def show(ident):
@@ -104,12 +105,36 @@ def test_clamped_cursor_pagination_and_native_states(server):
     (10, {"inprogress": True, "completed": None, "has_unwatched_aired": None}, "caught_up"),
     (12, {"inprogress": True, "completed": None, "has_unwatched_aired": None}, "caught_up"),
     (5, {"inprogress": True, "completed": None, "has_unwatched_aired": None}, "unknown"),
+    (5, {"inprogress": True, "completed": None, "has_unwatched_aired": None, "total_episodes_aired": None}, "unknown"),
     (5, {"inprogress": True, "completed": None, "has_unwatched_aired": True}, "watching"),
     (10, {"inprogress": None, "completed": True, "has_unwatched_aired": None}, "completed"),
 ])
 def test_null_progress_flags_read_as_not_set(server, watched, flags, native):
     server.native[3].update(watched_episode_count=watched, **flags)
     assert server.adapter.read()["show:3"].observation.native_status == native
+
+
+NO_REGULAR_PROGRESS = {"watched": False, "inprogress": None, "completed": None, "watched_episode_count": 0,
+                       "total_episodes_aired": 11, "has_unwatched_aired": None}
+
+
+@pytest.mark.parametrize("season,native,skipped", [(0, "untracked", False), (1, "unknown", True)])
+def test_history_capture_survives_a_show_without_regular_progress(server, monkeypatch, season, native, skipped):
+    server.rows["plays"][2][1]["episode"]["season"] = season
+    server.native[3].update(NO_REGULAR_PROGRESS)
+    rows = server.adapter.read()
+    assert rows["show:3"].observation.native_status == native and _skipped(rows) == {}
+    monkeypatch.setattr(capture_statuses, "adapter_class", lambda _: _status.StatusAdapter)
+    payload = capture_statuses.capture_statuses({"mdblist": {}}, "MDBLIST", "default")
+    assert [row["native_id"] for row in payload["items"]] == ["show:1", "show:2"]
+    assert [row["reason"] for row in payload.get("skipped", [])] == (["status_unclear:unknown"] if skipped else [])
+
+
+def test_dropped_show_with_only_a_special_stays_dropped(server):
+    server.rows["plays"][2][1]["episode"]["season"] = 0
+    server.native[3].update(NO_REGULAR_PROGRESS)
+    server.rows["/sync/dropped"] = [("shows", {"show": show(3)})]
+    assert server.adapter.read()["show:3"].observation.status == Status.DROPPED
 
 
 def test_drop_restore_preserves_history_dates_ratings_collection_and_progress(server):

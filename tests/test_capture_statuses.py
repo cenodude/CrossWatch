@@ -1,6 +1,6 @@
 # tests/test_capture_statuses.py
 # CrossWatch - Native status capture, restore and pending-write protection.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -342,16 +342,25 @@ def test_pending_other_instance_does_not_block_feature_restore(case, tmp_path):
 
 @pytest.mark.parametrize('feature', ['history', 'all'])
 @pytest.mark.parametrize('unknown', [True, False])
-def test_incomplete_observations_fail_capture_instead_of_counting_missing_status(case, tmp_path, feature, unknown):
+def test_an_unclear_title_is_listed_and_the_history_is_saved(case, tmp_path, feature, unknown):
     case.rows['1'].observation = Observation(ReadState.UNKNOWN) if unknown else replace(case.rows['1'].observation, rewatching=None)
+    case.rows['2'] = record(ident='2')
+    result = snapshots.create_snapshot('SIMKL', feature, cfg=case.cfg)
+    assert result['ok']
+    assert result['stats']['title_statuses'] == 1 and result['stats']['title_statuses_skipped'] == 1
+    assert result['stats']['title_statuses_skipped_titles'] == [{'title': 'A show', 'year': None, 'reason': 'status_unclear' if unknown else 'status_unclear:dropped'}]
+    assert len(list((tmp_path / 'snapshots').rglob('*__history__*.json'))) == 1
+
+
+@pytest.mark.parametrize('feature', ['history', 'all'])
+def test_a_failed_status_read_still_fails_the_capture(case, tmp_path, feature):
+    case.fault = 'read'
     if feature == 'history':
-        with pytest.raises(ValueError, match='1 incomplete observations'):
+        with pytest.raises(TimeoutError, match='failed read'):
             snapshots.create_snapshot('SIMKL', feature, cfg=case.cfg)
     else:
         result = snapshots.create_snapshot('SIMKL', feature, cfg=case.cfg)
-        assert not result['ok']
-        assert 'title_statuses' not in result['stats']
-        assert '1 incomplete observations' in result['children'][0]['error']
+        assert not result['ok'] and 'failed read' in result['children'][0]['error']
     assert not list((tmp_path / 'snapshots').rglob('*__history__*.json'))
 
 
@@ -435,14 +444,11 @@ def mal_case(monkeypatch, tmp_path, config_base):
 
 
 @pytest.mark.parametrize('feature', ['history', 'all'])
-def test_real_mal_missing_comments_is_not_a_successful_status_capture(mal_case, feature):
+def test_real_mal_missing_comments_is_listed_as_skipped(mal_case, feature):
     mal_case.entry.pop('comments')
-    if feature == 'history':
-        with pytest.raises(ValueError, match='incomplete observations'):
-            snapshots.create_snapshot('MYANIMELIST', feature, cfg=mal_case.cfg)
-    else:
-        result = snapshots.create_snapshot('MYANIMELIST', feature, cfg=mal_case.cfg)
-        assert not result['ok'] and 'title_statuses' not in result['stats']
+    result = snapshots.create_snapshot('MYANIMELIST', feature, cfg=mal_case.cfg)
+    assert result['ok']
+    assert result['stats']['title_statuses'] == 0 and result['stats']['title_statuses_skipped'] == 1
 
 
 def test_real_mal_history_writer_cannot_overwrite_pending_status(mal_case, tmp_path):
@@ -571,12 +577,17 @@ def test_caught_up_titles_are_left_out_instead_of_failing_the_capture(case, nati
     assert result['ok'] and result['stats']['title_statuses'] == 1
 
 
-@pytest.mark.parametrize('native', ['ambiguous', ''])
-def test_unclear_titles_still_fail_the_capture(case, native):
+@pytest.mark.parametrize('native,reason', [('ambiguous', 'status_unclear:ambiguous'), ('', 'status_unclear')])
+def test_an_unclear_title_is_left_alone_on_restore(case, native, reason):
     case.rows['2'] = Record('2', 'shows', {'type': 'show', 'ids': {'tmdb': '2'}, 'title': 'Unclear'},
                             Observation(ReadState.UNKNOWN, native_status=native), {})
-    with pytest.raises(ValueError, match='1 incomplete observations'):
-        snapshots.create_snapshot('SIMKL', 'history', cfg=case.cfg)
+    payload = service.capture_statuses(case.cfg, 'SIMKL', 'default')
+    assert [row['native_id'] for row in payload['items']] == ['1']
+    assert payload['skipped'] == [{'title': 'Unclear', 'year': None, 'reason': reason}]
+    case.rows['1'] = record(Status.WATCHING)
+    result = restore(case, payload)
+    assert result['ok'], result
+    assert [native_id for native_id, _ in case.writes] == ['1']
 
 
 @pytest.mark.parametrize('feature', ['history', 'all'])
@@ -600,9 +611,3 @@ def test_a_skipped_title_is_left_alone_on_restore(case):
     result = restore(case, payload)
     assert result['ok'], result
     assert [native_id for native_id, _ in case.writes] == ['1']
-
-
-def test_the_incomplete_error_names_the_titles(case):
-    case.rows['1'].observation = Observation(ReadState.UNKNOWN)
-    with pytest.raises(ValueError, match=r'1 incomplete observations \(A show\)'):
-        service.capture_statuses(case.cfg, 'SIMKL', 'default')

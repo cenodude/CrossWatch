@@ -17,6 +17,7 @@ import re
 import time
 import uuid
 
+from _logging import _redact_log_text
 from cw_platform import capture_mode
 from cw_platform.config_base import CONFIG, load_config
 from cw_platform.history_dates import feature_flag
@@ -246,13 +247,14 @@ def _capture_progress_done(progress_id: str | None, *, result: Mapping[str, Any]
 
 
 def _capture_progress_error(progress_id: str | None, error: Any) -> None:
+    message = _redact_log_text(error or "Capture failed")
     _capture_progress_update(
         progress_id,
         ok=False,
         done=True,
         stage="error",
-        message=str(error or "Capture failed"),
-        error=str(error or "Capture failed"),
+        message=message,
+        error=message,
         percent=100,
     )
 
@@ -1098,7 +1100,7 @@ def _create_snapshot(
                     feats_total[feat] = n
                     total += n
                 except Exception as e:
-                    children.append({"feature": feat, "error": str(e)})
+                    children.append({"feature": feat, "error": _redact_log_text(e)})
 
             if not children:
                 raise ValueError(f"No snapshot-capable features for provider: {pid}")
@@ -1225,6 +1227,14 @@ def _snapshot_sort_stamp(meta: Mapping[str, Any]) -> datetime:
     return datetime.fromtimestamp(0, tz=timezone.utc)
 
 
+def _is_incomplete_capture(path: str) -> bool:
+    try:
+        children = read_snapshot(path).get("children")
+    except Exception:
+        return False
+    return isinstance(children, list) and any(isinstance(child, Mapping) and "error" in child for child in children)
+
+
 @logged_operation('captures', 'Capture retention cleanup')
 def enforce_capture_retention(
     provider: str,
@@ -1234,6 +1244,7 @@ def enforce_capture_retention(
     retention_days: int = 0,
     max_captures: int = 0,
     auto_delete_old: bool = False,
+    incomplete_only: bool = False,
     trigger: str = "manual",
 ) -> dict[str, Any]:
     pid = _norm_provider(provider)
@@ -1251,6 +1262,8 @@ def enforce_capture_retention(
         and normalize_instance_id(row.get("instance") or "default") == inst
         and str(row.get("feature") or "").strip().lower() == feat_any
     ]
+    if incomplete_only:
+        rows = [row for row in rows if _is_incomplete_capture(str(row.get("path") or ""))]
     rows.sort(key=_snapshot_sort_stamp, reverse=True)
 
     cutoff = _utc_now() - timedelta(days=keep_days) if keep_days > 0 else None
