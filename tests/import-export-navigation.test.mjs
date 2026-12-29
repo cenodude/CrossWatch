@@ -123,7 +123,7 @@ test('failed import/export stylesheet loads can retry', async () => {
 
 test('an already mounted page updates the back link when its caller changes', async () => {
   const f = fixture('http://localhost/#import_export?' + new URLSearchParams({returnTo: '/#editor'}));
-  f.context.active = {host: f.host};
+  f.context.active = {host: f.host, openProvider() {}};
   const start = importer.indexOf('  async mount(host)');
   const end = importer.indexOf('    this.unmount();', start);
   vm.runInContext('globalThis.remount = async function(host) {' + importer.slice(importer.indexOf('\n', start), end) + '};', f.context);

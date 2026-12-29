@@ -747,7 +747,7 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
     (async () => {
       try {
         const rules = [];
-        for (const scopeId of [pairId, "shared"]) {
+        for (const scopeId of new Set([pairId, "shared"])) {
           let offset = 0;
           while (!closed) {
             const params = new URLSearchParams({provider:first.source, instance:first.source_instance || "default", feature:first.feature, pair_id:scopeId, offset, limit:100});

@@ -4824,11 +4824,15 @@
 
   async function trackerTool(name, query = "") {
     if (!cwTracker) return;
+    if (name === "import") {
+      const returnTo = `${location.pathname}${location.search}${location.hash}`;
+      location.href = `/?main=1#import_export?${new URLSearchParams({ provider: "1", target: cwTracker.instance, returnTo })}`;
+      return;
+    }
     const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
     try {
       const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
       if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, query });
-      if (name === "import") tools.openTrackerImport({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "duplicates") tools.openTrackerDuplicates({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
       if (name === "cleanup") {

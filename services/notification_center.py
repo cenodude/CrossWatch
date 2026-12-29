@@ -286,7 +286,7 @@ def _import_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
         origin += f" ({job.get('source_instance_label') or source_inst})"
     inst = job.get("instance")
     into = f" into {job.get('label') or inst}" if inst and inst != "default" else ""
-    base = {"id": f"import:{job['id']}", "href": _hub("history", inst, tool="import"), "action": "Open import", "time": job.get("finished_at") or job.get("started_at")}
+    base = {"id": f"import:{job['id']}", "href": f"/?main=1#import_export?provider=1&target={quote(str(inst or 'default'), safe='')}", "action": "Open import", "time": job.get("finished_at") or job.get("started_at")}
     state = job.get("state")
     if state == "running":
         if job.get("phase") == "writing" and job.get("total"):
@@ -304,7 +304,7 @@ def _import_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
         return {**base, "revision": "cancelled", "icon": "block", "title": f"Import - stopped{into}",
                 "detail": f"{_plural(added, 'record was', 'records were')} added from {origin} before it stopped."}
     return {**base, "revision": state, "icon": "error_outline", "title": f"Import - did not finish{into}",
-            "detail": "CrossWatch restarted during the import. Run it again from the Hub." if state == "interrupted" else "The import stopped with an error. See the sync log for details."}
+            "detail": "CrossWatch restarted during the import. Run it again." if state == "interrupted" else "The import stopped with an error. See the sync log for details."}
 
 
 def _migration_item(move: Mapping[str, Any] | None) -> dict[str, Any] | None:

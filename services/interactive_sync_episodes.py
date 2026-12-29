@@ -1,6 +1,6 @@
 # services/interactive_sync_episodes.py
 # CrossWatch - Episode identity suggestions for Interactive Sync
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import re
@@ -11,11 +11,11 @@ import requests
 from fastapi import HTTPException
 from providers.metadata._meta_TMDB import TmdbProvider
 
-from services.interactive_sync_catalogs import configured, provider_block
+from services.interactive_sync_catalogs import configured, metadata_only, provider_block
 
 
 def metadata_key(cfg, row):
-    if row.get("metadata_only"):
+    if metadata_only(row):
         return (cfg.get("tmdb") or {}).get("api_key")
     provider = str(row["provider"]).upper()
     block = provider_block(cfg, provider, row.get("instance") or "default")

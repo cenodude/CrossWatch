@@ -4650,6 +4650,7 @@
       "title": "Nhập và xuất",
       "direction": "Hướng chuyển",
       "importFile": "Nhập tệp",
+      "importProvider": "Nhập từ dịch vụ",
       "export": "Xuất dữ liệu của bạn",
       "recover": "Khôi phục lịch sử Plex",
       "action": "Thao tác",

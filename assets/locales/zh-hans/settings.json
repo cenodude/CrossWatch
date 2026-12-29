@@ -4650,6 +4650,7 @@
       "title": "导入与导出",
       "direction": "传输方向",
       "importFile": "导入文件",
+      "importProvider": "从服务导入",
       "export": "导出你的数据",
       "recover": "恢复 Plex 观看记录",
       "action": "动作",

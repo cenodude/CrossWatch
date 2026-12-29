@@ -63,6 +63,20 @@ def test_unverified_destination_search_is_not_advertised_as_native(provider):
     assert not search_catalogs(cfg, row)["catalogs"]
 
 
+@pytest.mark.parametrize("instance", ["default", "not-created-yet"])
+def test_the_tracker_can_be_searched_with_tmdb_metadata(instance, monkeypatch):
+    from services import interactive_sync_mapping
+    from services.interactive_sync_episodes import metadata_key
+
+    monkeypatch.setattr(interactive_sync_mapping, "_tmdb_search", lambda client, key, entity, query, language: [{"id": 949, "title": "Heat", "release_date": "1995-12-15"}])
+    row = dict(provider="CROSSWATCH", instance=instance, item=dict(type="movie", title="Heat"))
+    cfg = {"crosswatch": {}, "tmdb": {"api_key": "metadata-key"}}
+    assert search_catalogs(cfg, row)["catalogs"] == [{"id": "tmdb", "label": "TMDb metadata"}]
+    assert metadata_key(cfg, row) == "metadata-key"
+    assert search_candidates(cfg, row, "Heat", catalog="tmdb")["results"][0]["ids"]["tmdb"] == "949"
+    assert not search_catalogs({"crosswatch": {}}, row)["catalogs"]
+
+
 @pytest.mark.parametrize("provider", ["JELLYFIN", "EMBY"])
 def test_server_search_uses_selected_user_and_external_ids(provider, monkeypatch):
     cfg, row = context(provider)
