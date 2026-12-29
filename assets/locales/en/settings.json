@@ -1140,6 +1140,23 @@
           "stepTitle": "Choose folder and quality",
           "stepCopy": "Set where new shows are stored"
         }
+      },
+      "fetcher": {
+        "browsers": "Browsers",
+        "title": "CrossWatch Fetcher",
+        "intro": "Reads your streaming history in your own browser and sends it to CrossWatch.",
+        "connectYourBrowser": "Connect your browser",
+        "journey": "Install CrossWatch Fetcher in your browser and enter the address below. CrossWatch then asks you to approve the browser.",
+        "step1": "Install",
+        "step1Hint": "Add the extension to your browser",
+        "step2": "Approve",
+        "step2Hint": "Enter this address in the extension and approve",
+        "step3": "Choose services",
+        "step3Hint": "Turn on your services in the extension",
+        "services": "Services",
+        "servicesHint": "See what was checked and when",
+        "servicesTitle": "Streaming services",
+        "servicesCopy": "Titles that can't be matched show up in Interactive sync."
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "Add tracker",
       "anotherMetadata": "Connect another metadata source.",
       "anotherService": "Connect another service.",
-      "requestServer": "Add request server"
+      "requestServer": "Add request server",
+      "browser": "Connect a browser"
     },
     "instances": {
       "max_one": "Maximum {{count}} instance reached.",
@@ -1185,7 +1203,8 @@
       "others": "Others",
       "metadata": "Metadata",
       "profiles": "Profiles",
-      "requests": "Requests and downloads"
+      "requests": "Requests and downloads",
+      "streaming": "Streaming services"
     },
     "metaItems": {
       "tmdb": "TMDb Metadata",
@@ -1207,7 +1226,8 @@
       "clients": "Manage media client connections.",
       "metadata": "Manage metadata providers and mappings.",
       "others": "Manage monitoring connections.",
-      "requests": "Manage the servers that get missing titles."
+      "requests": "Manage the servers that get missing titles.",
+      "streaming": "Bring your streaming history in from your browser."
     },
     "scrobbleOnly": "Scrobble only (Watcher or Webhook)",
     "beta": "Beta",
@@ -1917,7 +1937,14 @@
         "andCode": "and this code."
       },
       "loadLibraries": "Load libraries",
-      "delete": "Delete"
+      "delete": "Delete",
+      "fetcher": {
+        "lastSeen": "Last seen {{time}}",
+        "notSeen": "Not seen yet",
+        "remove": "Remove",
+        "address": "Address for the extension",
+        "get": "Get the extension"
+      }
     },
     "su": {
       "notFound": "This connection instance no longer exists.",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "Choose a quality profile before adding titles.",
         "quality_profile_missing": "The chosen quality profile no longer exists on {{name}}.",
         "tag_missing": "A chosen tag no longer exists on {{name}}. Save the settings to remove it."
+      }
+    },
+    "fetcher": {
+      "chooseServices": "Your browser is connected. Turn on your services in the extension.",
+      "check": "Check now",
+      "turnOff": "Turn off",
+      "forget": "Delete stored entries",
+      "forgetAsk": "Delete the stored {{name}} entries and turn {{name}} off? Watches that are already synced stay where they are.",
+      "state": {
+        "off": "Off",
+        "waiting": "Waiting for your browser",
+        "readingOf": "Reading {{done}} of {{total}}",
+        "reading_one": "Reading, {{count}} entry so far",
+        "reading_other": "Reading, {{count}} entries so far",
+        "details": "Reading details, {{count}} to go",
+        "matching": "Finding titles, {{count}} to go",
+        "asked": "Checks within a minute while your browser is open",
+        "checked": "Last checked {{time}}",
+        "live": "Last played {{time}}",
+        "noLive": "Nothing played yet",
+        "login": "Sign in to {{name}} in your browser",
+        "changed": "CrossWatch Fetcher needs an update for {{name}}",
+        "profile": "Another {{name}} profile is open. Open {{profile}} to continue",
+        "waits": "{{name}} does not answer. Tries again {{time}}",
+        "failed": "{{name}} could not be read"
+      },
+      "connect": {
+        "title": "Connect this browser?",
+        "wants": "{{name}} wants to send streaming history to CrossWatch.",
+        "notYours": "This request didn't come from this browser. Only connect if your extension shows this code.",
+        "connection": "Connection",
+        "connect": "Connect",
+        "done": "Browser connected",
+        "doneHint": "Go back to the extension to choose your streaming services. You can close this tab.",
+        "cancelled": "Not connected",
+        "cancelledHint": "This browser gets no access. You can close this tab.",
+        "notAllowed": "Your account can't connect a browser. Ask your administrator."
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "Item",
       "featureDestination": "Feature / destination",
       "reason": "Reason",
+      "allReasons": "All reasons",
       "loadingItems": "Loading item details…",
       "noMatching": "No matching items.",
       "loading": "Loading...",
@@ -2798,7 +2863,8 @@
       "saving": "Saving...",
       "saveChanges": "Save changes",
       "different": "Source and destination must use different providers or instances",
-      "confirmDelete": "Confirm delete"
+      "confirmDelete": "Confirm delete",
+      "fetcherNoFilter": "CrossWatch Fetcher only sends the profile you confirmed, so there is no user filter."
     },
     "page": {
       "peopleLinked_one": "{{count}} person linked",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "Ignore dropped",
       "anime": "Anime",
       "animeEpisodeMapping": "Anime episode mapping",
-      "removeUnavailable": "Remove is not available when Tautulli or Tracearr is the source. They only import watch history.",
+      "removeUnavailable": "Remove is not available when {{source}} is the source. It only imports watch history.",
       "enableAnimeHistory": "Enable global Anime ID Mapping for episode history.",
       "playsRewatch": "Synchronize plays between providers. Rewatches require event-capable providers; SIMKL requires Pro/VIP. Remove is not recommended.",
       "playsNoRewatch": "Synchronize plays between providers. Rewatches are available only when both sides support event history; SIMKL requires Pro/VIP.",

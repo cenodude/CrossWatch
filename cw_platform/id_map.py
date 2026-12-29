@@ -131,6 +131,7 @@ _MINIMAL_FIELDS: tuple[str, ...] = (
     "copies",
     "media_paths",
 )
+REVIEW_FIELD = "_cw_review"
 _MINIMAL_ID_FIELDS: tuple[str, ...] = (
     "_trakt_history_id",
     "trakt_history_id",
@@ -178,6 +179,7 @@ _MINIMAL_ID_FIELDS: tuple[str, ...] = (
     "_cw_rewatch_sync",
     "_cw_anime_map",
     "_cw_anime_aliases",
+    REVIEW_FIELD,
 )
 _MINIMAL_NAMES = _MINIMAL_FIELDS + _MINIMAL_ID_FIELDS
 _MINIMAL_RANK = {name: rank for rank, name in enumerate(_MINIMAL_NAMES)}

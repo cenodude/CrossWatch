@@ -1918,7 +1918,7 @@ left.innerHTML = `
           </label>
         </div>
       </div>
-      ${hsRemoveAllowed ? "" : `<div class="muted">${TH("pairs.cfg.removeUnavailable")}</div>`}
+      ${hsRemoveAllowed ? "" : `<div class="muted">${TH("pairs.cfg.removeUnavailable",{source:byName(state,state.src)?.label||state.src})}</div>`}
       ${hsCumulative && !globalAnimeMappingEnabled(state) ? `<div class="muted"><b>${TH("pairs.cfg.enableAnimeHistory")}</b></div>` : ""}
       ${hsCumulative ? `<div class="muted">${TH("pairs.cfg.cumulativeHint",{provider:hasAniList(state) ? "AniList" : [state?.src,state?.dst].some(p=>same(p,"myanimelist")) ? "MyAnimeList" : "Kitsu"})}</div>` : ""}
       <div class="muted">${rwSupported ? T("pairs.cfg.playsRewatch") : T("pairs.cfg.playsNoRewatch")}</div>

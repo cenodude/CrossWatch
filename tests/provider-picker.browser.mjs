@@ -42,7 +42,7 @@ async function fixture(t) {
 
 test("category Add buttons open their matching providers and generic Add resets filters",async t=>{
   const {page,picker}=await fixture(t);
-  for(const [category,count] of [["sec-auth-media",5],["sec-auth-trackers",16],["sec-auth-clients",3],["sec-auth-requests",2],["sec-auth-metadata",3]]) {
+  for(const [category,count] of [["sec-auth-media",5],["sec-auth-trackers",16],["sec-auth-clients",3],["sec-auth-streaming",1],["sec-auth-requests",2],["sec-auth-metadata",3]]) {
     await page.locator(`[data-cw-auth-category="${category}"]`).click();
     assert.equal(await picker.locator(`[data-cw-picker-category="${category}"]`).getAttribute("aria-selected"),"true");
     assert.equal(await picker.locator(".cw-auth-picker-row").count(),count);
@@ -52,7 +52,7 @@ test("category Add buttons open their matching providers and generic Add resets 
   }
   await page.locator("#add").click();
   assert.equal(await picker.getByRole("tab",{name:"All providers",exact:true}).getAttribute("aria-selected"),"true");
-  assert.equal(await picker.locator(".cw-auth-picker-row").count(),28);
+  assert.equal(await picker.locator(".cw-auth-picker-row").count(),29);
   await picker.getByRole("searchbox").fill("plex");
   assert.equal(await picker.locator(".cw-auth-picker-row").count(),1);
   assert.equal(await picker.getByRole("searchbox").evaluate(el=>el===document.activeElement),true);

@@ -33,6 +33,7 @@
     stremio: "crosswatch/settings/connections/media-clients/stremio",
     tautulli: "crosswatch/settings/connections/others/tautulli",
     tracearr: "crosswatch/settings/connections/others/tracearr",
+    fetcher: "crosswatch/settings/connections/streaming-services/crosswatch-fetcher",
     "tmdb-metadata": "crosswatch/settings/connections/metadata/tmdb-metadata",
     "fanart-metadata": "crosswatch/settings/connections/metadata/fanart-tv",
     "anime-mapping": "crosswatch/settings/connections/metadata/anime-id-mapping",

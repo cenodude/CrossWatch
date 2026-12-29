@@ -1070,6 +1070,11 @@ def api_provider_instances_delete(provider: str, instance_id: str, request: Requ
         stremio_addon.set_instance_enabled(cfg, inst, False)
         stremio_addon.forget_instance(inst)
 
+    if _cfg_key(provider) == "fetcher":
+        from services.fetcher_store import delete_instance as delete_fetcher_entries
+
+        delete_fetcher_entries(inst)
+
     if _cfg_key(provider) == "tofa":
         _tofa_revoke_keys(cfg, inst, _tofa_key_refs(_tofa_saved_users(cfg, inst)))
 

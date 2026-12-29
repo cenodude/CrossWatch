@@ -15,6 +15,8 @@ import weakref
 from cw_platform.library_presence import REASON as NOT_IN_LIBRARY
 
 INFO_RESULTS = ("skipped", NOT_IN_LIBRARY)
+REASON_LENGTH = 80
+REASON_LIMIT = 50
 
 
 class ReviewRows(MutableMapping):
@@ -70,7 +72,7 @@ class ReviewStore:
         self.db.execute("PRAGMA cache_size=-2048")
         self.db.execute("PRAGMA temp_store=FILE")
         if owner:
-            self.db.execute("CREATE TABLE review (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, selectable INTEGER NOT NULL, selected INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL)")
+            self.db.execute("CREATE TABLE review (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, selectable INTEGER NOT NULL, selected INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL, reason TEXT NOT NULL)")
         self.rows = ReviewRows(self, "change")
         self.conflicts = ReviewRows(self, "conflict")
         self.counts = dict(changes=0, conflicts=0, attention=0, selected=0, removals=0)
@@ -107,10 +109,12 @@ class ReviewStore:
         search = " ".join(str(item.get(k) or "") for k in ("title", "series_title", "year", "season", "episode"))
         search += " " + str(value.get("key") or "") + " " + json.dumps(item.get("ids") or {}, ensure_ascii=False)
         selectable = bool(value.get("selectable")) and kind == "change"
+        reason = str(value.get("reason_label") or value.get("reason") or "") if kind == "change" and result != value.get("operation") else ""
+        reason = reason if len(reason) <= REASON_LENGTH else ""
         payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
         with self.lock:
-            self.db.execute("INSERT INTO review(id,kind,feature,result,selectable,selected,search,payload) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,search=excluded.search",
-                            (key, kind, value["feature"], result, selectable, selectable and result != "unresolved", search.casefold(), payload))
+            self.db.execute("INSERT INTO review(id,kind,feature,result,selectable,selected,search,payload,reason) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,search=excluded.search,reason=excluded.reason",
+                            (key, kind, value["feature"], result, selectable, selectable and result != "unresolved", search.casefold(), payload, reason))
 
     def finish(self, previous=None, *, select_new=False):
         with self.lock:
@@ -127,6 +131,7 @@ class ReviewStore:
             self.db.execute("CREATE INDEX IF NOT EXISTS review_filter ON review(feature,result,seq)")
             self.db.execute("CREATE INDEX IF NOT EXISTS review_result ON review(result,seq)")
             self.db.execute("CREATE INDEX IF NOT EXISTS review_selection ON review(selected,id)")
+            self.db.execute("CREATE INDEX IF NOT EXISTS review_reason ON review(reason,result,feature) WHERE reason!=''")
             self.db.commit()
             groups = self.db.execute("SELECT kind,result,COUNT(*),SUM(selected),SUM(selectable) FROM review GROUP BY kind,result").fetchall()
             self.counts = dict(changes=0, conflicts=0, attention=0, selected=0, not_in_library=0, skipped=0, removals=0)
@@ -148,9 +153,9 @@ class ReviewStore:
             self.features = [r[0] for r in self.db.execute("SELECT DISTINCT feature FROM review ORDER BY feature")]
 
     @staticmethod
-    def where(feature="", result="", q=""):
+    def where(feature="", result="", q="", reason=""):
         clauses, args = ["1=1"], []
-        for name, value in (("feature", feature), ("result", result)):
+        for name, value in (("feature", feature), ("result", result), ("reason", reason)):
             if value:
                 clauses.append(f"{name}=?")
                 args.append(value)
@@ -162,15 +167,21 @@ class ReviewStore:
             args.append(q.casefold())
         return " AND ".join(clauses), args
 
-    def page(self, *, offset=0, limit=75, feature="", result="", q="", selected_only=False, editable_only=False):
+    def reasons(self, *, feature="", result="", q=""):
         where, args = self.where(feature, result, q)
+        with self.lock:
+            found = self.db.execute(f"SELECT reason,COUNT(*) FROM review WHERE reason!='' AND {where} GROUP BY reason ORDER BY COUNT(*) DESC,reason LIMIT ?", (*args, REASON_LIMIT)).fetchall()
+        return [dict(reason=reason, count=count) for reason, count in found]
+
+    def page(self, *, offset=0, limit=75, feature="", result="", q="", reason="", selected_only=False, editable_only=False):
+        where, args = self.where(feature, result, q, reason)
         if selected_only:
             where += " AND selected=1"
         if editable_only:
             where += " AND kind='change' AND feature!='playlists' AND json_extract(payload,'$.operation') IN ('add','update')"
             where += " AND json_extract(payload,'$.item._cw_status_mapping') IS NULL"
         with self.lock:
-            if not feature and not result and not q and not selected_only and not editable_only:
+            if not feature and not result and not q and not reason and not selected_only and not editable_only:
                 total = self.counts["changes"] + self.counts["conflicts"] + self.counts.get("skipped", 0)
                 selectable, selected = self.selectable_count, self.counts["selected"]
             else:
@@ -191,7 +202,8 @@ class ReviewStore:
                             if values is not None:
                                 row[field][order + "_count"] = len(values)
             items.append(row)
-        return dict(items=items, total=total, selectable=selectable, selected=selected, offset=offset, limit=limit)
+        return dict(items=items, total=total, selectable=selectable, selected=selected, offset=offset, limit=limit,
+                    reasons=self.reasons(feature=feature, result=result, q=q))
 
     def snapshot(self):
         snapshot = ReviewStore()
@@ -204,8 +216,8 @@ class ReviewStore:
             snapshot.close()
             raise
 
-    def export_rows(self, *, scope="all", feature="", result="", q=""):
-        where, args = self.where(feature, result, q) if scope == "filtered" else ("1=1", [])
+    def export_rows(self, *, scope="all", feature="", result="", q="", reason=""):
+        where, args = self.where(feature, result, q, reason) if scope == "filtered" else ("1=1", [])
         with self.lock:
             cursor = self.db.execute(f"SELECT payload,kind,selected FROM review WHERE {where} ORDER BY seq", args)
             while batch := cursor.fetchmany(256):
@@ -220,8 +232,8 @@ class ReviewStore:
         with self.lock:
             return dict(self.db.execute("SELECT result,COUNT(*) FROM review GROUP BY result").fetchall())
 
-    def select(self, selected, *, ids=None, feature="", result="", q=""):
-        where, args = self.where(feature, result, q)
+    def select(self, selected, *, ids=None, feature="", result="", q="", reason=""):
+        where, args = self.where(feature, result, q, reason)
         with self.lock:
             if ids is not None:
                 placeholders = ",".join("?" for _ in ids)

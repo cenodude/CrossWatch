@@ -576,6 +576,11 @@ DEFAULT_CFG: dict[str, Any] = {
          },
      },
 
+    "fetcher": {
+        "browsers": [],                                 # Approved browsers with CrossWatch Fetcher (token hashes only)
+        "services": {}                                  # Streaming services turned on in the extension
+    },
+
     "tracearr": {
         "server_url": "",                               # http(s)://host:3000
         "api_key": "",                                  # Tracearr public API key (trr_pub_...)
@@ -1054,6 +1059,7 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "scrob": {"api_key", "password", "access_token"},
         "tautulli": {"api_key"},
         "tracearr": {"api_key"},
+        "fetcher": set(),
         "radarr": {"api_key"},
         "sonarr": {"api_key"},
         "trakt": {"access_token", "refresh_token", "client_secret"},
@@ -1091,6 +1097,10 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
             if parent is not blk:
                 for k in keys:
                     _mask_leaf(parent, k)
+            if provider == "fetcher":
+                for row in parent.get("browsers") or []:
+                    if isinstance(row, dict):
+                        row.pop("token_hash", None)
             users = parent.get("sync_users")
             if isinstance(users, dict):
                 for entry in users.values():
@@ -1197,6 +1207,7 @@ CONFIG_TOP_LEVEL_ORDER: tuple[str, ...] = (
     "floppy",
     "scrob",
     "crosswatch",
+    "fetcher",
     "metadata",
     "tmdb",
     "fanart",

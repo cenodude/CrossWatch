@@ -73,6 +73,7 @@
     if (p === 'anilist') return has(b.access_token) || has(b.token);
     if (p === 'mdblist') return has(b.api_key) || has(b.access_token);
     if (p === 'tracearr') return has(b.server_url || b.server) && has(b.api_key);
+    if (p === 'fetcher') return Array.isArray(b.browsers) && b.browsers.length > 0;
     if (p === 'tautulli') return has((b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server_url || (b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server);
     if (p === 'tmdb') return has(b.api_key) && has(b.session_id || b.session);
     return has(b.access_token) || has(b.api_key) || has(b.token);

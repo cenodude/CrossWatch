@@ -27,6 +27,7 @@ from .probesAPI import (
 )
 from .scrobbleAPI import router as scrobble_router
 from .kodiSyncAPI import router as kodi_sync_router
+from .fetcherAPI import router as fetcher_router
 from .scrobblerManagementAPI import router as scrobbler_management_router
 from .authenticationAPI import register_auth
 from .wallAPI import register_wall
@@ -128,6 +129,7 @@ def register(
     app.include_router(scheduling_router)
     app.include_router(scrobble_router)
     app.include_router(kodi_sync_router)
+    app.include_router(fetcher_router)
     app.include_router(scrobbler_management_router)
     app.include_router(sync_router)
     app.include_router(version_router)

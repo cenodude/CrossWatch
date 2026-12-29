@@ -1140,6 +1140,23 @@
           "stepTitle": "選擇資料夾和品質",
           "stepCopy": "設定新劇集的儲存位置"
         }
+      },
+      "fetcher": {
+        "browsers": "瀏覽器",
+        "title": "CrossWatch Fetcher",
+        "intro": "在你自己的瀏覽器中讀取串流觀看紀錄，並傳送到 CrossWatch。",
+        "connectYourBrowser": "連線你的瀏覽器",
+        "journey": "在瀏覽器中安裝 CrossWatch Fetcher 並輸入下方網址，隨後 CrossWatch 會請你核准該瀏覽器。",
+        "step1": "安裝",
+        "step1Hint": "將擴充功能加入瀏覽器",
+        "step2": "核准",
+        "step2Hint": "在擴充功能中輸入此網址並核准",
+        "step3": "選擇服務",
+        "step3Hint": "在擴充功能中開啟你的服務",
+        "services": "服務",
+        "servicesHint": "查看檢查的內容和時間",
+        "servicesTitle": "串流服務",
+        "servicesCopy": "無法比對的標題會顯示在互動式同步中。"
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "新增追蹤器",
       "anotherMetadata": "連線另一個中繼資料來源。",
       "anotherService": "連線另一個服務。",
-      "requestServer": "新增請求伺服器"
+      "requestServer": "新增請求伺服器",
+      "browser": "連線瀏覽器"
     },
     "instances": {
       "max_one": "已達到最多 {{count}} 個執行個體。",
@@ -1185,7 +1203,8 @@
       "others": "其他",
       "metadata": "中繼資料",
       "profiles": "個人檔案",
-      "requests": "請求與下載"
+      "requests": "請求與下載",
+      "streaming": "串流服務"
     },
     "metaItems": {
       "tmdb": "TMDb 中繼資料",
@@ -1207,7 +1226,8 @@
       "clients": "管理媒體用戶端連線。",
       "metadata": "管理中繼資料服務和對應。",
       "others": "管理監控連線。",
-      "requests": "管理用於取得缺少影視的伺服器。"
+      "requests": "管理用於取得缺少影視的伺服器。",
+      "streaming": "從瀏覽器匯入你的串流觀看紀錄。"
     },
     "scrobbleOnly": "僅限播放紀錄回報（播放監控或事件回呼）",
     "beta": "測試版",
@@ -1917,7 +1937,14 @@
         "andCode": "以及此代碼。"
       },
       "loadLibraries": "載入媒體庫",
-      "delete": "刪除"
+      "delete": "刪除",
+      "fetcher": {
+        "lastSeen": "上次連線 {{time}}",
+        "notSeen": "尚未連線",
+        "remove": "移除",
+        "address": "擴充功能使用的網址",
+        "get": "取得擴充功能"
+      }
     },
     "su": {
       "notFound": "此連線執行個體已不存在。",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "新增影視前請選擇品質設定檔。",
         "quality_profile_missing": "所選品質設定檔在 {{name}} 上已不存在。",
         "tag_missing": "所選的某個標籤在 {{name}} 上已不存在。儲存設定即可移除。"
+      }
+    },
+    "fetcher": {
+      "chooseServices": "瀏覽器已連線。請在擴充功能中開啟你的服務。",
+      "check": "立即檢查",
+      "turnOff": "關閉",
+      "forget": "刪除已儲存的項目",
+      "forgetAsk": "刪除已儲存的 {{name}} 項目並關閉 {{name}}？已同步的觀看會保留在原處。",
+      "state": {
+        "off": "關閉",
+        "waiting": "正在等待瀏覽器",
+        "readingOf": "正在讀取 {{done}}/{{total}}",
+        "reading_one": "正在讀取，目前 {{count}} 筆",
+        "reading_other": "正在讀取，目前 {{count}} 筆",
+        "details": "正在讀取詳細資料，剩餘 {{count}}",
+        "matching": "正在尋找標題，剩餘 {{count}}",
+        "asked": "瀏覽器開啟時會在 1 分鐘內檢查",
+        "checked": "上次檢查：{{time}}",
+        "live": "上次播放 {{time}}",
+        "noLive": "尚未播放",
+        "login": "請在瀏覽器中登入 {{name}}",
+        "changed": "CrossWatch Fetcher 需要更新才能支援 {{name}}",
+        "profile": "目前開啟的是另一個 {{name}} 個人檔案。開啟 {{profile}} 以繼續",
+        "waits": "{{name}} 沒有回應。將於 {{time}} 重試",
+        "failed": "無法讀取 {{name}}"
+      },
+      "connect": {
+        "title": "連線此瀏覽器？",
+        "wants": "{{name}} 想要傳送串流觀看紀錄到 CrossWatch。",
+        "notYours": "此請求並非來自此瀏覽器。僅當你的擴充功能顯示此代碼時才連線。",
+        "connection": "連線",
+        "connect": "連線",
+        "done": "瀏覽器已連線",
+        "doneHint": "返回擴充功能以選擇你的串流服務。你可以關閉此分頁。",
+        "cancelled": "未連線",
+        "cancelledHint": "此瀏覽器不會取得存取權限。你可以關閉此分頁。",
+        "notAllowed": "你的帳號無法連線瀏覽器，請聯絡管理員。"
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "項目",
       "featureDestination": "功能／目的地",
       "reason": "原因",
+      "allReasons": "所有原因",
       "loadingItems": "正在載入項目詳細資料…",
       "noMatching": "沒有符合的項目。",
       "loading": "載入中...",
@@ -2798,7 +2863,8 @@
       "saving": "儲存中...",
       "saveChanges": "儲存變更",
       "different": "來源和目的地必須使用不同的服務或執行個體",
-      "confirmDelete": "確認刪除"
+      "confirmDelete": "確認刪除",
+      "fetcherNoFilter": "CrossWatch Fetcher 只傳送你確認的個人檔案，因此沒有使用者篩選。"
     },
     "page": {
       "peopleLinked_one": "已連結 {{count}} 個人",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "忽略已棄劇",
       "anime": "動畫",
       "animeEpisodeMapping": "動畫集數對應",
-      "removeUnavailable": "當 Tautulli 或 Tracearr 為來源時無法使用移除。它們只會匯入觀看紀錄。",
+      "removeUnavailable": "當 {{source}} 為來源時無法使用移除。它只會匯入觀看紀錄。",
       "enableAnimeHistory": "為集數觀看紀錄啟用全域動畫 ID 對應。",
       "playsRewatch": "在服務之間同步播放紀錄。重看需要支援事件的服務；SIMKL 需要 Pro/VIP。不建議使用移除。",
       "playsNoRewatch": "在服務之間同步播放紀錄。只有在兩側都支援事件觀看紀錄時才能使用重看；SIMKL 需要 Pro/VIP。",

@@ -102,7 +102,7 @@ def send_grouped(ev, cfg, send):
         return send(ev)
     base, policy, pair, group, order, item = selected
     watch = (cfg.get("scrobble") or {}).get("watch") or {}
-    if not str(ev.account or "").strip() and watch.get("route_provider") != "stremio":
+    if not str(ev.account or "").strip() and watch.get("route_provider") not in {"stremio", "fetcher"}:
         return _skip("episode_group_account_required")
     check_corrections(policy, str(pair["id"]), [group], viewings=False)
     effective = effective_policy(policy, str(pair["id"]))

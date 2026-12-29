@@ -66,11 +66,12 @@ def test_emby_and_jellyfin_do_not_source_rewatches() -> None:
 
 
 def test_event_history_providers_can_source_rewatches() -> None:
-    from providers.sync import _mod_FLICKLIST, _mod_PUNCHPLAY, _mod_TAUTULLI, _mod_TRACEARR
+    from providers.sync import _mod_FETCHER, _mod_FLICKLIST, _mod_PUNCHPLAY, _mod_TAUTULLI, _mod_TRACEARR
 
     target = _Ops(True, True)
 
     for name, ops in (
+        ("FETCHER", _mod_FETCHER.OPS),
         ("FLICKLIST", _mod_FLICKLIST.OPS),
         ("PUNCHPLAY", _mod_PUNCHPLAY.OPS),
         ("TAUTULLI", _mod_TAUTULLI.OPS),

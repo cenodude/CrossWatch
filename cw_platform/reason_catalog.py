@@ -23,6 +23,7 @@ def stored_rewatch_window_text(code: object, reason: object) -> tuple[str, str] 
 
 
 OUTCOMES = {
+    "finish_unknown": ("Not sure if you finished it", "The service does not say how far this was watched. Select it if you finished it."),
     "outside_supported_progress_window": ("Progress outside supported range", "Scrob progress sync accepts positions above 5% and below 90%. This position was not written because it falls outside that range."),
     "missing_duration_or_percent": ("Playback data missing", "The item needs a usable runtime and progress percentage. Refresh the source progress before retrying."),
     "missing_supported_id_or_type": ("Media identity unsupported", "The item lacks a supported media ID or media type for this operation. Check its metadata and mapping before retrying."),

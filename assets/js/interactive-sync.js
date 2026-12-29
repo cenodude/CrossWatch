@@ -14,7 +14,7 @@
   };
   const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary") };
   let session = null, busy = false, timer = null, page = 0, route = "", generation = 0, startError = null;
-  let feature = "", result = "", query = "", mappingDirty = false, mappingWorkspace = null;
+  let feature = "", result = "", reason = "", query = "", mappingDirty = false, mappingWorkspace = null;
   let pageData = { items: [], total: 0 }, pageLoading = false, pageRequest = 0, pageController = null, searchTimer = null;
   let progressTimer = null, progressReceived = Date.now(), pollFailures = 0;
   const excluding = new Set();
@@ -199,7 +199,7 @@
   function accept(data, forcePage = false) {
     const changed = !session || session.id !== data.id || session.revision !== data.revision || session.selection_version !== data.selection_version || session.status !== data.status;
     if (data.report && (!session?.report || session.id !== data.id)) {
-      page = 0; feature = ""; result = ""; query = ""; pageData = {items: [], total: 0};
+      page = 0; feature = ""; result = ""; reason = ""; query = ""; pageData = {items: [], total: 0};
     }
     session = data;
     progressReceived = Date.now();
@@ -224,7 +224,7 @@
     pageController = new AbortController();
     pageLoading = true;
     render();
-    const params = new URLSearchParams({ revision: session.revision, offset: page * PAGE_SIZE, limit: PAGE_SIZE, feature, result, q: query });
+    const params = new URLSearchParams({ revision: session.revision, offset: page * PAGE_SIZE, limit: PAGE_SIZE, feature, result, reason, q: query });
     try {
       const data = await json(`${API}/${sid}/${session.report ? "report-issues" : "rows"}?${params}`, { signal: pageController.signal });
       if (request !== pageRequest || current !== generation) return;
@@ -281,7 +281,7 @@
     const format = downloadFormat, scope = downloadScope;
     const params = new URLSearchParams({ revision, selection_version: session.selection_version, format, scope });
     if (scope === "filtered") {
-      params.set("feature", feature); params.set("result", result); params.set("q", query);
+      params.set("feature", feature); params.set("result", result); params.set("reason", reason); params.set("q", query);
     }
     downloading = true;
     render();
@@ -436,8 +436,8 @@
       ${done ? `<div class="is-metrics">${[[T("sync.review.added"), summary.added], [T("sync.review.updated"), summary.updated], [T("sync.review.removed"), summary.removed], [T("sync.review.unresolved"), summary.unresolved], [T("sync.review.errors"), summary.errors], [T("sync.review.changedSince"), summary.not_applied]].map(([label, n]) => `<div><strong>${Number(n || 0)}</strong><span>${label}</span></div>`).join("")}</div>` : `<div class="is-metrics"><div><strong>${count}</strong><span>${failedPlan ? T("sync.review.partialProposals") : T("sync.review.proposedChanges")}</span></div><div><strong>${selectedCount}</strong><span>${TH("sync.review.selected")}</span></div><div><strong>${session?.counts?.conflicts || 0}</strong><span>${failedPlan ? T("sync.review.conflictsSoFar") : T("sync.review.conflictsToReview")}</span></div><div><strong>${failedPlan && !session?.counts?.attention ? T("sync.review.unknown") : session?.counts?.attention || 0}</strong><span>${failedPlan ? T("sync.review.checksIncomplete") : T("sync.review.needAttention")}</span></div>${(session?.guards || []).length ? `<div><strong>${number(session.guards.length)}</strong><span>${TH("sync.guards.metric")}</span></div>` : ""}</div>`}
       ${done ? "" : guardsHTML(session?.guards, false)}
       ${noticesHTML(failedPlan, partialReady)}
-      <div class="is-toolbar"><label class="is-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input data-filter="query" type="search" maxlength="256" placeholder="${TH("sync.review.searchTitles")}" aria-label="${TH("sync.review.searchProposed")}" value="${esc(query)}"></label><label>${TH("sync.review.feature")}<select data-filter="feature"><option value="">${TH("sync.review.allFeatures")}</option>${(session?.features || []).map(f => `<option value="${esc(f)}" ${feature === f ? "selected" : ""}>${esc(f.charAt(0).toUpperCase() + f.slice(1))}</option>`).join("")}</select></label><label>${TH("sync.review.result")}<select data-filter="result"><option value="">${TH("sync.review.allResults")}</option>${Object.entries(labels).map(([k, v]) => `<option value="${k}" ${result === k ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
-      <div class="is-list-actions"><span>${pageLoading ? T("sync.review.loadingPage") : TH("sync.review.matching", {count: Number(pageData.total || 0)})}</span>${hiddenCount ? `<button class="is-link" data-action="toggle-library" title="${TH("sync.review.notInLibraryHint")}">${result === "not_in_library" ? T("sync.review.backToProposed") : TH("sync.review.hiddenNotInLibrary", {count: hiddenCount})}</button>` : ""}${session?.tracker_import ? "" : `<button class="is-btn is-small" data-action="map-selected" ${locked || !selectedCount ? "disabled" : ""} title="${TH("sync.review.editCheckedHint")}">${TH("sync.review.editSelected")}</button>`}<div class="is-header-actions"><button class="is-btn is-small is-primary" data-action="select" title="${TH("sync.review.selectAllHint")}" ${locked || !selectableCount || filteredSelected === selectableCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">select_all</span>${TH(feature || result || query ? "sync.review.selectAllFiltered" : "sync.review.selectAll")}</button><button class="is-btn is-small" data-action="deselect" title="${TH("sync.review.deselectAllHint")}" ${locked || !filteredSelected ? "disabled" : ""}>${TH(feature || result || query ? "sync.review.deselectAllFiltered" : "sync.review.deselectAll")}</button></div></div>
+      <div class="is-toolbar"><label class="is-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input data-filter="query" type="search" maxlength="256" placeholder="${TH("sync.review.searchTitles")}" aria-label="${TH("sync.review.searchProposed")}" value="${esc(query)}"></label><label>${TH("sync.review.feature")}<select data-filter="feature"><option value="">${TH("sync.review.allFeatures")}</option>${(session?.features || []).map(f => `<option value="${esc(f)}" ${feature === f ? "selected" : ""}>${esc(f.charAt(0).toUpperCase() + f.slice(1))}</option>`).join("")}</select></label><label>${TH("sync.review.result")}<select data-filter="result"><option value="">${TH("sync.review.allResults")}</option>${Object.entries(labels).map(([k, v]) => `<option value="${k}" ${result === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>${reasonFilterHTML()}</div>
+      <div class="is-list-actions"><span>${pageLoading ? T("sync.review.loadingPage") : TH("sync.review.matching", {count: Number(pageData.total || 0)})}</span>${hiddenCount ? `<button class="is-link" data-action="toggle-library" title="${TH("sync.review.notInLibraryHint")}">${result === "not_in_library" ? T("sync.review.backToProposed") : TH("sync.review.hiddenNotInLibrary", {count: hiddenCount})}</button>` : ""}${session?.tracker_import ? "" : `<button class="is-btn is-small" data-action="map-selected" ${locked || !selectedCount ? "disabled" : ""} title="${TH("sync.review.editCheckedHint")}">${TH("sync.review.editSelected")}</button>`}<div class="is-header-actions"><button class="is-btn is-small is-primary" data-action="select" title="${TH("sync.review.selectAllHint")}" ${locked || !selectableCount || filteredSelected === selectableCount ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">select_all</span>${TH(feature || result || reason || query ? "sync.review.selectAllFiltered" : "sync.review.selectAll")}</button><button class="is-btn is-small" data-action="deselect" title="${TH("sync.review.deselectAllHint")}" ${locked || !filteredSelected ? "disabled" : ""}>${TH(feature || result || reason || query ? "sync.review.deselectAllFiltered" : "sync.review.deselectAll")}</button></div></div>
       <div class="is-table-wrap" aria-busy="${pageLoading}"><table class="is-table"><thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="${TH("sync.review.selectAllMatching")}" title="${TH("sync.review.selectToggleHint")}" ${selectableCount > 0 && filteredSelected === selectableCount ? "checked" : ""} ${locked || !selectableCount ? "disabled" : ""}></th><th scope="col">${TH("sync.review.item")}</th><th scope="col">${TH("sync.review.feature")}</th><th scope="col">${TH("sync.review.proposedChange")}</th><th scope="col">${TH("sync.review.review")}</th></tr></thead><tbody>${rows.map(row => {
         if (row.result === "conflict") return `<tr class="is-conflict"><td><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></td><td><strong>${esc(title(row.left))}</strong><small>${row.left?._cw_status_mapping ? T("sync.review.titleStatus") : esc(row.key)}</small></td><td>${esc(row.feature)}</td><td><span class="is-badge conflict">${TH("sync.review.conflict")}</span><small>${esc(row.source)}: ${esc(value(row.left, row.feature))} · ${esc(row.target)}: ${esc(value(row.right, row.feature))}</small></td><td><label class="is-sr-label" for="choice-${row.id}">${TH("sync.review.useValueFrom")}</label><select id="choice-${row.id}" data-choice="${row.id}" ${locked ? "disabled" : ""}>${row.left?._cw_status_mapping ? `<option value="" ${!row.winner ? "selected" : ""}>${TH("sync.review.leaveUnchanged")}</option>` : ""}${[row.source, row.target].map(p => `<option value="${esc(p)}" ${p === row.winner ? "selected" : ""}>${TH("sync.review.useProvider", {provider: p})}</option>`).join("")}</select></td></tr>`;
         return `<tr><td><input type="checkbox" data-select="${row.id}" aria-label="${TH("sync.review.selectItem", {title: title(row.item)})}" ${row.selected ? "checked" : ""} ${locked || !row.selectable ? "disabled" : ""}></td><td><strong>${esc(title(row.item))}</strong><small>${row.item.type !== "episode" && row.item.year ? `${esc(row.item.year)} · ` : ""}${esc(row.key)}</small>${reasonDetailsHTML(row)}</td><td>${esc(row.feature)}</td><td><span class="is-badge ${esc(row.result)}">${row.reason_origin === "previous_attempt" ? T("sync.review.previousFailure") : labels[row.result] || esc(row.result)}</span><span class="is-destination">${esc(endpoint(row.provider, row.instance))}</span>${row.destination_label ? `<small>${esc(row.destination_label)}</small>` : ""}<small>${esc(value(row.before, row.feature))} → ${row.operation === "remove" ? T("sync.review.removed") : row.operation === "tag_dropped" ? T("sync.review.status.dropped") : row.operation === "rewatch_reset" ? T("sync.review.unwatchedReset") : row.operation === "hide_continue_watching" ? T("sync.review.hiddenContinue") :esc(value(row.item, row.feature))}</small></td><td>${!session?.tracker_import && ["add", "update"].includes(row.operation) && row.feature !== "playlists" && !row.item?._cw_status_mapping ? `<button class="is-btn is-small" data-map="${row.id}" ${locked ? "disabled" : ""}>${TH("sync.review.mapping")}</button>` : row.feature === "playlists" && row.operation === "add" && exclusionEntry(row.item) ? `<button class="is-btn is-small" data-exclude="${row.id}" title="${TH("sync.review.excludeHint", {title: title(row.item)})}" ${locked || excluding.has(row.id) ? "disabled" : ""}>${TH("sync.review.exclude")}</button>` : "—"}</td></tr>`;
@@ -453,6 +453,12 @@
       const input = host.querySelector('[data-filter="query"]');
       input.focus(); input.setSelectionRange(cursor, cursor);
     }
+  }
+  function reasonFilterHTML() {
+    const reasons = pageData.reasons || [];
+    if (!reasons.length && !reason) return "";
+    const options = !reason || reasons.some(row => row.reason === reason) ? reasons : [{reason, count:0}, ...reasons];
+    return `<label>${TH("sync.review.reason")}<select data-filter="reason"><option value="">${TH("sync.review.allReasons")}</option>${options.map(row => `<option value="${esc(row.reason)}" ${reason === row.reason ? "selected" : ""}>${esc(row.reason)} (${number(row.count)})</option>`).join("")}</select></label>`;
   }
   async function action(name, body = {}) {
     if (!session || pending() || (pageLoading && ["selection", "apply", "mapping"].includes(name))) return;
@@ -542,10 +548,11 @@
     const el = event.target;
     if (el.dataset.download === "scope") downloadScope = el.value;
     if (el.dataset.download === "format") downloadFormat = el.value;
-    if (el.hasAttribute("data-select-all")) action("selection", { selected: el.checked, feature, result, q: query });
+    if (el.hasAttribute("data-select-all")) action("selection", { selected: el.checked, feature, result, reason, q: query });
     else if (el.dataset.select) action("selection", { selected: el.checked, ids: [el.dataset.select] });
-    if (el.dataset.filter === "feature") { feature = el.value; page = 0; loadPage(); }
-    if (el.dataset.filter === "result") { result = el.value; page = 0; loadPage(); }
+    if (el.dataset.filter === "feature") { feature = el.value; reason = ""; page = 0; loadPage(); }
+    if (el.dataset.filter === "result") { result = el.value; reason = ""; page = 0; loadPage(); }
+    if (el.dataset.filter === "reason") { reason = el.value; page = 0; loadPage(); }
     if (el.hasAttribute("data-page")) {
       page = Math.max(0, Math.min(Math.ceil(pageData.total / PAGE_SIZE) - 1, Math.trunc(Number(el.value) || 1) - 1));
       loadPage();
@@ -625,8 +632,8 @@
     }
     if (name === "refresh") return action("refresh");
     if (name === "apply") return action("apply");
-    if (name === "toggle-library") { result = result === "not_in_library" ? "" : "not_in_library"; page = 0; return loadPage(); }
-    if (name === "select" || name === "deselect") return action("selection", { selected: name === "select", feature, result, q: query });
+    if (name === "toggle-library") { result = result === "not_in_library" ? "" : "not_in_library"; reason = ""; page = 0; return loadPage(); }
+    if (name === "select" || name === "deselect") return action("selection", { selected: name === "select", feature, result, reason, q: query });
     if (name === "prev" || name === "next") { page += name === "prev" ? -1 : 1; loadPage(); }
     if (name === "first" || name === "last") { page = name === "first" ? 0 : Math.max(0, Math.ceil(pageData.total / PAGE_SIZE) - 1); loadPage(); }
     if (name === "discard") {
@@ -662,7 +669,7 @@
       try { sessionStorage.setItem("cw.interactive_sync.origin", ORIGINS[params.get("from")] ? params.get("from") : "settings"); } catch {}
     }
     invalidatePage();
-    session = null; startError = null; pageData = { items: [], total: 0 }; pageLoading = false; page = 0; feature = ""; result = ""; query = ""; busy = true;
+    session = null; startError = null; pageData = { items: [], total: 0 }; pageLoading = false; page = 0; feature = ""; result = ""; reason = ""; query = ""; busy = true;
     render();
     try {
       await window.__cwAuthBootstrapPromise;

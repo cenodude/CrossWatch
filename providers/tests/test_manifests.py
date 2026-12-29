@@ -77,6 +77,12 @@ CASES: tuple[ProviderCase, ...] = (
         minimal_cfg={"tracearr": {"server_url": "http://localhost", "api_key": "k"}},
         empty_configured=False,
     ),
+    ProviderCase(
+        module_path="sync._mod_FETCHER",
+        expected_name="FETCHER",
+        minimal_cfg={"fetcher": {"browsers": [{"id": "b", "token_hash": "h"}]}},
+        empty_configured=False,
+    ),
     # TRAKT's connect() performs a network preflight
     ProviderCase(
         module_path="sync._mod_TRAKT",

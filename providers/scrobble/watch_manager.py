@@ -338,6 +338,8 @@ def _make_watcher(provider: str, group_dispatcher: MultiDispatcher, cfg_provider
         from providers.scrobble.scrob.watch import make_default_watch as make_watch
     elif prov == "stremio":
         from providers.scrobble.stremio.watch import make_default_watch as make_watch
+    elif prov == "fetcher":
+        from providers.scrobble.fetcher.watch import make_default_watch as make_watch
     elif prov == "silo":
         from providers.scrobble.silo.watch import make_default_watch as make_watch
     elif prov == "tofa":
