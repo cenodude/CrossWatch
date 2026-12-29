@@ -1,6 +1,6 @@
 # /cli/commands/auth.py
 # CrossWatch - CLI provider logins and API token management
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -36,6 +36,10 @@ class Endpoints:
     needs_origin: bool = False
     profiles: str = ""
     select_profile: str = ""
+    uses_flow_id: bool = False
+    needs_code: bool = False
+    submit_extra: dict[str, Any] = field(default_factory=dict)
+    fields: tuple[dict[str, Any], ...] = ()
 
 
 ENDPOINTS: dict[str, Endpoints] = {
@@ -57,6 +61,30 @@ ENDPOINTS: dict[str, Endpoints] = {
         start="/api/anilist/authorize",
         needs_origin=True,
         disconnect="/api/anilist/token/delete",
+    ),
+    "MYANIMELIST": Endpoints(
+        start="/api/myanimelist/oauth/start",
+        poll="/api/myanimelist/oauth/poll",
+        cancel="/api/myanimelist/oauth/cancel",
+        disconnect="/api/myanimelist/disconnect",
+        uses_flow_id=True,
+    ),
+    "KITSU": Endpoints(
+        submit="/api/kitsu/connect",
+        submit_extra={"save": True},
+        disconnect="/api/kitsu/disconnect",
+        fields=(
+            {"key": "kitsu.username", "label": "Email or username", "type": "text", "required": True},
+            {"key": "kitsu.password", "label": "Password", "type": "password", "required": True},
+        ),
+    ),
+    "WETRAKR": Endpoints(
+        start="/api/wetrakr/oauth/start",
+        finish="/api/wetrakr/oauth/finish",
+        cancel="/api/wetrakr/oauth/cancel",
+        disconnect="/api/wetrakr/disconnect",
+        uses_flow_id=True,
+        needs_code=True,
     ),
     "MDBLIST": Endpoints(
         submit="/api/mdblist/save",
@@ -168,7 +196,7 @@ def _manifests(state: Ctx) -> list[Manifest]:
         name = str(block.get("name") or "").strip().upper()
         if not name:
             continue
-        fields = [as_dict(f) for f in (block.get("fields") or []) if isinstance(f, dict)]
+        fields = [as_dict(f) for f in (block.get("fields") or ENDPOINTS.get(name, Endpoints()).fields) if isinstance(f, dict)]
         out.append(
             Manifest(
                 name=name,
@@ -359,6 +387,7 @@ def _show_code(state: Ctx, manifest: Manifest, started: dict[str, Any]) -> bool:
         or started.get("verificationUrl")
         or started.get("verification_uri")
         or started.get("authorize_url")
+        or started.get("authorization_url")
         or started.get("url")
         or manifest.verify_url
         or ""
@@ -377,15 +406,20 @@ def _show_code(state: Ctx, manifest: Manifest, started: dict[str, Any]) -> bool:
     return True
 
 
-def _wait(state: Ctx, manifest: Manifest, instance: str, timeout: float, interval: float) -> bool:
+def _flow_body(manifest: Manifest, started: dict[str, Any] | None) -> dict[str, Any]:
+    return {"flow_id": str(as_dict(started).get("flow_id") or "")} if manifest.endpoints.uses_flow_id else {}
+
+
+def _wait(state: Ctx, manifest: Manifest, instance: str, timeout: float, interval: float, started: dict[str, Any] | None = None) -> bool:
     endpoints = manifest.endpoints
+    body = _flow_body(manifest, started)
     deadline = time.time() + max(30.0, timeout)
     state.out.info("Waiting for authorization... (Ctrl-C to stop)")
     while time.time() < deadline:
         time.sleep(interval)
         if endpoints.poll:
             try:
-                result = as_dict(state.post(endpoints.poll, params={"instance": instance}))
+                result = as_dict(state.post(endpoints.poll, params={"instance": instance}, json_body=body or None))
             except CLIError:
                 continue
             status = str(result.get("status") or "").strip().lower()
@@ -397,9 +431,33 @@ def _wait(state: Ctx, manifest: Manifest, instance: str, timeout: float, interva
                 return True
             if status and status not in PENDING:
                 raise CLIError(f"{manifest.label} authorization failed: {status}")
+            if endpoints.uses_flow_id and _rejected(result) and not result.get("retryable"):
+                raise CLIError(f"{manifest.label} authorization failed: {_rejected(result)}")
         if _connected(state, manifest.name):
             return True
     return False
+
+
+def _cancel_login(state: Ctx, manifest: Manifest, instance: str, started: dict[str, Any] | None) -> None:
+    if not manifest.endpoints.cancel:
+        return
+    try:
+        state.post(manifest.endpoints.cancel, params={"instance": instance}, json_body=_flow_body(manifest, started) or None)
+    except CLIError:
+        pass
+
+
+def _finish_with_code(state: Ctx, manifest: Manifest, instance: str, started: dict[str, Any]) -> bool:
+    try:
+        code = str(typer.prompt("Authorization code") or "").strip()
+    except (KeyboardInterrupt, typer.Abort):
+        _cancel_login(state, manifest, instance, started)
+        raise CLIError("Login cancelled", exit_code=0) from None
+    result = state.post(manifest.endpoints.finish, params={"instance": instance}, json_body={"code": code, **_flow_body(manifest, started)})
+    rejected = _rejected(result)
+    if rejected:
+        raise CLIError(f"{manifest.label} refused the code: {rejected}")
+    return True
 
 
 def _choose_profile(state: Ctx, manifest: Manifest, instance: str, wanted: str, pin: str, *, interactive: bool) -> None:
@@ -568,13 +626,16 @@ def auth_login(
             exit_code=EXIT_USAGE,
         )
 
+    if endpoints.needs_code and not (interactive and wait):
+        raise CLIError(f"{manifest.label} needs a code from your browser, so it cannot log in without prompting", exit_code=EXIT_USAGE)
+
     values = _collect_fields(manifest, _parse_field_args(fields), interactive=interactive)
     params = {"instance": instance}
     started: dict[str, Any] | None = None
 
     if values or (endpoints.submit and not endpoints.start):
         if endpoints.submit:
-            result = state.post(endpoints.submit, params=params, json_body=_nest(values, drop_prefix=True))
+            result = state.post(endpoints.submit, params=params, json_body={**_nest(values, drop_prefix=True), **endpoints.submit_extra})
             rejected = _rejected(result)
             if rejected:
                 raise CLIError(f"{manifest.label} rejected those details: {rejected}")
@@ -610,13 +671,9 @@ def auth_login(
         return
 
     try:
-        ok = _wait(state, manifest, instance, timeout, interval)
+        ok = _finish_with_code(state, manifest, instance, started) if endpoints.needs_code else _wait(state, manifest, instance, timeout, interval, started)
     except KeyboardInterrupt:
-        if endpoints.cancel:
-            try:
-                state.post(endpoints.cancel, params=params)
-            except CLIError:
-                pass
+        _cancel_login(state, manifest, instance, started)
         raise CLIError("Login cancelled", exit_code=0) from None
 
     if ok:

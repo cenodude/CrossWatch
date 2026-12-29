@@ -1,6 +1,6 @@
 /* assets/js/profile-page.js */
 /* CrossWatch managed user profile page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -2760,7 +2760,7 @@
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
-    if (current()) renderOverview({...next, widgets:next.widgets || {}, wall:next.wall || {items:[]}});
+    if (current()) renderOverview({...next, widgets:next.widgets || {}, wall:next.wall || {items:[]}, progress:next.progress || {items:[]}});
   }
 
   async function refreshOverviewProgress(current, update, force = false) {

@@ -1,6 +1,6 @@
 /* tests/hub-compare.browser.mjs */
 /* CrossWatch - Hub Compare tab in list, cover and side by side view */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -571,4 +571,21 @@ for (const theme of ["original", "flat-light"]) test(`${theme}: Compare works on
   await list.locator(".cw-compare-stage").waitFor();
   await snapshot(page, `${theme}-phone-slider`);
   assert.equal(await wide(), false);
+});
+
+for (const view of ["list", "grid"]) test(`${view}: a swiped title follows the finger on phones and opens the side panel`, async t => {
+  const {page, panel, side} = await fixture(t, {width:390, height:844, touch:true, settings:{view}});
+  await panel.locator("article[data-compare-key]").first().waitFor();
+  const send = (type, distance) => page.evaluate(({type, distance}) => {
+    const node = document.querySelector("#profile-panel-compare article[data-compare-key]");
+    const box = (window.swipeBox ||= node.getBoundingClientRect().toJSON());
+    const touch = new Touch({identifier:1, target:node, clientX:box.right - 30 + distance, clientY:box.top + 20});
+    node.dispatchEvent(new TouchEvent(type, {bubbles:true, cancelable:true, touches:type === "touchend" ? [] : [touch], changedTouches:[touch]}));
+    return Math.round(node.getBoundingClientRect().left - box.left);
+  }, {type, distance});
+  await send("touchstart", 0);
+  assert.equal(await send("touchmove", -100), -60);
+  await send("touchend", -100);
+  await side.waitFor({state:"visible"});
+  assert.equal(await panel.locator("article.is-swiping").count(), 0);
 });

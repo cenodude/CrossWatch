@@ -2305,9 +2305,9 @@ body.cw-profile-page .cw-profile-tabs .cw-tab-short{display:none}
   .cw-side-grab .material-symbols-rounded{font-size:18px;line-height:1}
   .cw-side-grab i{position:absolute;top:8px;left:5px;display:none;width:6px;height:6px;border-radius:50%}
   .cw-side-grab.has-attention i{display:block}
-  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swiping{translate:var(--swipe-x,0) 0;transition:none}
-  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swipe-return{transition:translate .2s ease}
-  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swipe-armed{opacity:.82}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key],article[data-compare-key]).is-swiping{translate:var(--swipe-x,0) 0;transition:none}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key],article[data-compare-key]).is-swipe-return{transition:translate .2s ease}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key],article[data-compare-key]).is-swipe-armed{opacity:.82}
 }
 @keyframes cw-side-in{from{transform:translateX(100%)}to{transform:none}}
 @keyframes cw-side-fade{from{opacity:0}}
@@ -4081,7 +4081,7 @@ html body img:is([src*="/assets/img/placeholder_poster.svg"],[src*="/art/tmdb/"]
   
 }
 @media (max-width:760px),(pointer:coarse) and (max-height:600px){
-  :is(.cw-profile-shell) :is(.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card):has(button.cw-card-actions) :is(.cw-hist-art,.cw-collection-poster){-webkit-touch-callout:none;user-select:none}
+  :is(.cw-profile-shell) :is(.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape):has(button.cw-card-actions) :is(.cw-hist-art,.cw-collection-poster,.cw-tape-art){-webkit-touch-callout:none;user-select:none}
 }
 .trk-month-banner{position:relative}.trk-month-dismiss{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:50%;cursor:pointer;z-index:2}.trk-month-dismiss svg{width:18px;height:18px}
 .trk-month-entry{position:relative;display:flex;align-items:center;gap:28px;width:100%;min-height:160px;padding:24px 38px;overflow:hidden;text-align:left;isolation:isolate;cursor:pointer;border-radius:24px}

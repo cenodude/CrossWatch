@@ -1,6 +1,6 @@
 # /api/editorAPI.py
 # CrossWatch - Tracker editor API for history / ratings / watchlist / progress / collection
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Literal, Mapping, cast
@@ -468,10 +468,22 @@ def _save_policy_manual(
     _save_policy_manual_batch([(kind, provider, adds_items, blocks, provider_instance)], merge=merge)
 
 
+def _rekey_mapping_records(edits, mappings):
+    out = {scope: dict(records) for scope, records in (mappings or {}).items()}
+    for kind, provider, items, _blocks, instance in edits:
+        records = out.get((kind, provider, normalize_instance_id(instance))) or {}
+        for key in [key for key in items or {} if key in records]:
+            saved_key = next(iter(_canonicalize_manual_items({key: items[key]}, kind)), key)
+            if saved_key != key:
+                records[saved_key] = records.pop(key)
+    return out
+
+
 def _save_policy_manual_batch(edits, *, merge=True, mappings=None, pair_id=""):
     from cw_platform.mapping_policy import update_mappings
     prepared = [(kind, provider, _canonicalize_manual_items(items, kind), blocks, normalize_instance_id(instance))
                 for kind, provider, items, blocks, instance in edits]
+    mappings = _rekey_mapping_records(edits, mappings)
     try:
         sqlite_manual_policy.update_policy(_STATE_BASE, lambda raw: update_mappings(
             raw, prepared, mappings=mappings, pair_id=pair_id, merge=merge))
