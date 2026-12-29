@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import time
 
+import pytest
+
 
 class FakeSyncOps:
     def __init__(self, feature_rows: dict[str, list[dict]]) -> None:
@@ -210,6 +212,25 @@ def test_provider_hears_when_a_capture_fails(tmp_path: Path, monkeypatch) -> Non
     assert ops.calls == ["done"]
 
 
+def test_failed_capture_never_keeps_an_api_key(tmp_path: Path, monkeypatch) -> None:
+    from services import snapshots
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("Max retries exceeded with url: /api/lists?api_key=SECRET123&page=1")
+
+    _patch_snapshot_env(monkeypatch, snapshots, tmp_path, FakeSyncOps({"watchlist": []}), datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(snapshots, "_create_single_snapshot", boom)
+
+    result = snapshots.create_snapshot("PLEX", "all", cfg={"version": "test"})
+    saved = (snapshots._snapshots_dir() / result["path"]).read_text(encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        snapshots.create_snapshot("PLEX", "watchlist", cfg={"version": "test"}, progress_id="leak-check")
+    progress = snapshots.get_capture_progress("leak-check")
+
+    assert result["ok"] is False and "Max retries exceeded" in saved
+    assert "SECRET123" not in saved + str(result) + str(progress)
+
+
 def test_full_capture_progress_tracks_feature_total(tmp_path: Path, monkeypatch) -> None:
     import services.snapshots as snapshots
 
@@ -308,3 +329,25 @@ def test_delete_all_captures_preserves_unrelated_files(tmp_path: Path, monkeypat
     assert keep.exists()
     assert not first_day.exists()
     assert not second_day.exists()
+
+
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_restore_api_refuses_a_dry_run_and_never_restores(monkeypatch, dry_run, background):
+    from api import snapshotsAPI as api
+
+    started = []
+    monkeypatch.setattr(api, "load_config", lambda: {})
+    monkeypatch.setattr(api, "read_snapshot", lambda _path: {"provider": "PLEX"})
+    monkeypatch.setattr(api, "_snapshot_allowed", lambda *_args: True)
+    monkeypatch.setattr(api, "user_can_access_instance", lambda *_args: True)
+    monkeypatch.setattr(api, "request_user", lambda _request: None)
+    monkeypatch.setattr(api, "restore_snapshot", lambda path, **_kw: started.append(path) or {"ok": True})
+    monkeypatch.setattr(api, "start_restore_job", lambda path, **_kw: started.append(path) or {"progress_id": "job"})
+
+    response = api.api_snapshots_restore({"path": "a.json", "dry_run": dry_run, "background": background}, None)
+
+    assert started == ([] if dry_run else ["a.json"])
+    assert response.status_code == (400 if dry_run else 202 if background else 200)
+    if dry_run:
+        assert b"snapshot_restore_dry_run_unsupported" in response.body

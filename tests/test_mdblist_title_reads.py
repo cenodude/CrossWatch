@@ -1,6 +1,6 @@
 # tests/test_mdblist_title_reads.py
 # CrossWatch - MDBList play reads of a single title
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -53,6 +53,17 @@ def test_an_episode_read_keeps_only_that_episode_and_a_show_read_keeps_all(serve
     assert [(row["season"], row["episode"], row["history_id"]) for row in episode.values()] == [(1, 2, "7")]
     assert sorted(row["history_id"] for row in show.values()) == ["6", "7"]
     assert server.calls == ["show/tmdb/99", "show/tmdb/99"]
+
+
+def test_a_special_is_found_although_mdblist_numbers_it_as_season_minus_one(server: Any) -> None:
+    server.body = {"truncated": False, "plays": [
+        {"play_id": 9, "watched_at": "2022-05-06T12:00:00.000Z", "season_num": -1, "episode_num": 14},
+        {"play_id": 8, "watched_at": "2021-03-04T12:00:00.000Z", "season_num": 1, "episode_num": 14},
+    ]}
+    episode = history.read_titles(adapter(), [{"type": "episode", "show_ids": {"tmdb": "99"}, "season": 0, "episode": 14}])
+    show = history.read_titles(adapter(), [{"type": "show", "ids": {"tmdb": "99"}}])
+    assert [(row["season"], row["episode"], row["title"], row["history_id"]) for row in episode.values()] == [(0, 14, "S00E14", "9")]
+    assert sorted((row["season"], row["history_id"]) for row in show.values()) == [(0, "9"), (1, "8")]
 
 
 @pytest.mark.parametrize("item", [{"type": "movie", "ids": {"imdb": "tt1"}}, {"type": "season", "show_ids": {"tmdb": "99"}, "season": 1}])

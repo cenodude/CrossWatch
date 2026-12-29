@@ -1,6 +1,6 @@
 # services/capture_statuses.py
 # CrossWatch - Native title status capture and guarded restore.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -17,7 +17,13 @@ from providers.sync._status_mapping import NativeStatusAdapter, Record, adapter_
 
 
 def _skip_code(record):
-    return record.raw.get('_cw_skipped') if isinstance(record.raw, dict) else None
+    code = record.raw.get('_cw_skipped') if isinstance(record.raw, dict) else None
+    if code or record.observation.complete:
+        return code
+    native = record.observation.native_status
+    if record.observation.state == ReadState.UNKNOWN and native in UNTRACKED_STATES:
+        return None
+    return f'status_unclear:{native}' if native else 'status_unclear'
 
 
 def capture_statuses(cfg, provider, instance):
@@ -40,10 +46,6 @@ def capture_statuses(cfg, provider, instance):
     records = {key: record for key, record in records.items()
                if not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)
                and not _skip_code(record)}
-    incomplete = [str(record.item.get('title') or record.native_id) for record in records.values() if not record.observation.complete]
-    if incomplete:
-        more = f' and {len(incomplete) - 5} more' if len(incomplete) > 5 else ''
-        raise ValueError(f'Cannot capture title statuses: {len(incomplete)} incomplete observations ({", ".join(incomplete[:5])}{more}). No title statuses were saved.')
     rows = []
     for record in records.values():
         if record.observation.state == ReadState.ABSENT:

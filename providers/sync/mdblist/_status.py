@@ -1,6 +1,6 @@
 # providers/sync/mdblist/_status.py
 # CrossWatch - MDBList dropped and on-hold show mappings with preserved account state.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections import Counter
@@ -202,7 +202,7 @@ class StatusAdapter(NativeStatusAdapter):
                     membership.add(key)
                     if membership is hidden and row.get("on_hold") is True:
                         held.add(key)
-        counts = Counter()
+        counts, regular = Counter(), Counter()
         play_ids = set()
         for bucket, row in plays:
             found = self.identify(bucket, row)
@@ -218,6 +218,9 @@ class StatusAdapter(NativeStatusAdapter):
                 bad[key] = "mdblist_status_missing_episode"
                 continue
             counts[key] += 1
+            season = (row.get("episode") or {}).get("season")
+            if bucket != "episodes" or str(row.get("season") if season is None else season) != "0":
+                regular[key] += 1
         active = {found[0] for found in (self.identify("movies" if row.get("type") == "movie" else "episodes", row) for row in playback) if found}
         protected = owned_digests(lists, playback)
         shared = {name: sorted(rows) for name, rows in protected.get(None, {}).items()}
@@ -237,7 +240,7 @@ class StatusAdapter(NativeStatusAdapter):
             completed = state.get("completed") is True if show else state["watched"]
             caught_up = (show and state["watched"] and type(aired) is int and type(watched_count) is int and watched_count >= aired
                          and state.get("has_unwatched_aired") is not True and state.get("completed") is not True)
-            untracked = not state["watched"] and not counts[key]
+            untracked = not state["watched"] and not regular[key]
             native = ("planned" if key in listed else "dropped_seasons" if key in season_hidden else
                       "completed" if completed else "on_hold" if key in held else "dropped" if key in hidden else
                       "watching" if partial and state["watched"] and counts[key] else

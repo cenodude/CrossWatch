@@ -1,6 +1,6 @@
 # tests/test_capture_events.py
 # CrossWatch - Capture and backup events in the Events archive tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -102,6 +102,54 @@ def test_capture_retention_records_removed_captures(monkeypatch):
 
     assert len(result["deleted"]) == 3
     assert seen == [("PLEX", "default", "watchlist", 3, "scheduler")]
+
+
+def test_incomplete_scheduled_captures_never_remove_complete_ones_and_stay_limited(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    import crosswatch
+    from services import snapshots
+
+    state: dict[str, Any] = {"day": 0, "fail": False}
+    logs: list[str] = []
+
+    class Ops:
+        def is_configured(self, _cfg):
+            return True
+
+        def features(self):
+            return {"watchlist": True, "ratings": True}
+
+        def build_index(self, _cfg, *, feature):
+            if state["fail"] and feature == "ratings":
+                raise RuntimeError("read failed")
+            return {}
+
+    start = datetime.now(timezone.utc) - timedelta(days=20)
+    monkeypatch.setattr(snapshots, "CONFIG", tmp_path)
+    monkeypatch.setattr(snapshots, "load_config", lambda: {})
+    monkeypatch.setattr(snapshots, "load_sync_ops", lambda _provider: Ops())
+    monkeypatch.setattr(snapshots, "_record_capture_event", lambda *_a, **_kw: None)
+    monkeypatch.setattr(snapshots, "_utc_now", lambda: start + timedelta(days=state["day"]))
+    monkeypatch.setattr(crosswatch, "_append_log", lambda _tag, line: logs.append(line))
+
+    def run(fail: bool) -> tuple[bool, str]:
+        state["fail"] = fail
+        logs.clear()
+        done = crosswatch._start_sync_from_scheduler({
+            "scheduler_mode": "advanced_capture", "capture_job_id": "nightly",
+            "capture": {"provider": "PLEX", "feature": "all", "max_captures": 2, "auto_delete_old": True},
+        })
+        state["day"] += 1
+        paths = sorted(row["path"] for row in snapshots.list_snapshots() if row["feature"] == "all")
+        kept = "".join("x" if any("error" in child for child in snapshots.read_snapshot(path)["children"]) else "o" for path in paths)
+        return done, kept
+
+    assert [run(False) for _ in range(3)] == [(True, "o"), (True, "oo"), (True, "oo")]
+    assert [run(True) for _ in range(4)] == [(False, "oox"), (False, "ooxx"), (False, "ooxx"), (False, "ooxx")]
+    assert any("Failed features: ratings" in line for line in logs)
+    assert run(False) == (True, "xo")
+    assert not any("Capture incomplete" in line for line in logs)
 
 
 def test_backup_prune_records_cleanup_with_trigger(monkeypatch):

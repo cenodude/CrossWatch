@@ -1,6 +1,6 @@
 # /cli/commands/capture.py
 # CrossWatch - CLI capture and snapshot commands
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import time
@@ -9,7 +9,7 @@ from typing import Any
 import typer
 
 from .._context import Ctx
-from .._errors import CLIError
+from .._errors import EXIT_USAGE, CLIError
 from .._util import as_dict, error_text, fmt_ts, rows_from_payload
 
 capture_app = typer.Typer(help="Captures, the rollback tool for watchlist, ratings, history, progress and collections.", no_args_is_help=True)
@@ -17,6 +17,11 @@ capture_app = typer.Typer(help="Captures, the rollback tool for watchlist, ratin
 
 def _rows(payload: Any, *keys: str) -> list[dict[str, Any]]:
     return rows_from_payload(payload, *keys)
+
+
+def _require_complete(block: dict[str, Any], path: Any) -> None:
+    if block.get("ok") is False:
+        raise CLIError(error_text(block, "Capture incomplete."), hint=f"Saved without the failed features: {path}" if path else "")
 
 
 def _size(value: Any) -> str:
@@ -93,6 +98,8 @@ def capture_create(
     result = as_dict(state.post("/api/snapshots/create", json_body=body))
     if result.get("ok") is False:
         raise CLIError(error_text(result, "Capture rejected"))
+    snapshot = as_dict(result.get("snapshot"))
+    _require_complete(snapshot, snapshot.get("path"))
 
     progress_id = str(result.get("progress_id") or result.get("id") or "")
     if not wait or not progress_id:
@@ -116,6 +123,7 @@ def capture_create(
             state.out.info(note)
             last = note
         if status in ("done", "finished", "complete", "ok"):
+            _require_complete(current, current.get("result_path"))
             if state.out.json_mode:
                 state.out.data(progress)
                 return
@@ -150,27 +158,33 @@ def capture_delete(
 def capture_restore(
     ctx: typer.Context,
     path: str = typer.Argument(..., help="Capture path from 'cw capture list'."),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Report what would change, change nothing."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Not available for captures. The command stops without changing anything."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
 ) -> None:
     """Restore a capture back to its provider."""
     state: Ctx = ctx.obj
+    if dry_run:
+        raise CLIError("A dry run is not available for a capture restore. Nothing was changed.", exit_code=EXIT_USAGE)
     state.require_service("Restoring a capture")
-    if not dry_run and not yes:
+    if not yes:
         state.out.warn("This writes to the provider.")
         if not typer.confirm(f"Restore {path}?", default=False):
             raise CLIError("Cancelled", exit_code=0)
-    body = {"path": path, "dry_run": bool(dry_run)}
-    result = as_dict(state.post("/api/snapshots/restore", json_body=body))
+    result = as_dict(state.post("/api/snapshots/restore", json_body={"path": path}))
     if result.get("ok") is False:
         raise CLIError(error_text(result, "Restore rejected"))
+    restored = as_dict(result.get("result"))
+    if restored.get("ok") is False:
+        errors = [str(error) for error in restored.get("errors") or []]
+        raise CLIError("Restore incomplete. " + ("; ".join(errors[:5]) or error_text(restored, "Some restore actions failed.")),
+                       hint=f"Already applied: {restored.get('added') or 0} added, {restored.get('removed') or 0} removed.")
     if state.out.json_mode:
         state.out.data(result)
         return
-    state.out.success(("Dry run finished." if dry_run else "Restore finished."))
-    for key in ("added", "removed", "updated", "skipped", "errors"):
-        if key in result:
-            state.out.info(f"{key}: {result.get(key)}")
+    state.out.success("Restore finished.")
+    for key in ("added", "removed"):
+        if key in restored:
+            state.out.info(f"{key}: {restored.get(key)}")
 
 
 @capture_app.command("read")

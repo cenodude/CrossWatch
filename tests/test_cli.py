@@ -1085,6 +1085,78 @@ def test_backup_retention_uses_max_backups(
     assert state._http.calls == [("POST", "/api/backups/retention", {"max_backups": 7})]
 
 
+@pytest.mark.parametrize("output", ["plain", "json"])
+@pytest.mark.parametrize("complete", [True, False])
+def test_capture_create_reports_an_incomplete_capture(clean_cli_env, capsys: pytest.CaptureFixture[str], output: str, complete: bool) -> None:
+    from cli._app import run_isolated
+
+    snapshot = {"ok": complete, "path": "2026-12-29/all.json"}
+    if not complete:
+        snapshot["message"] = "Capture incomplete. Failed features: history."
+    state = Ctx.build(url="http://cw.test", output=output)
+    state._http = FakeTransport({("POST", "/api/snapshots/create"): {"ok": True, "snapshot": snapshot}})
+
+    assert (run_isolated(state, ["capture", "create", "--provider", "mdblist", "--feature", "all"]) == 0) is complete
+
+    captured = capsys.readouterr()
+    shown = captured.out + captured.err
+    assert ("Failed features: history" in shown) is not complete
+    assert ("2026-12-29/all.json" in shown) is (output == "json" or not complete)
+    if output == "plain":
+        assert ("Capture done." in shown) is complete
+
+
+def test_capture_create_wait_reports_a_failed_job(clean_cli_env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from cli._app import run_isolated
+    from cli.commands import capture
+
+    monkeypatch.setattr(capture.time, "sleep", lambda _seconds: None)
+    state = Ctx.build(url="http://cw.test", output="plain")
+    state._http = FakeTransport({
+        ("POST", "/api/snapshots/create"): {"ok": True, "progress_id": "job-1"},
+        ("GET", "/api/snapshots/capture-progress/job-1"): {"ok": True, "progress": {
+            "ok": False, "done": True, "stage": "done", "message": "Capture incomplete. Failed features: history.", "result_path": "all.json"}},
+    })
+
+    assert run_isolated(state, ["capture", "create", "--provider", "mdblist"]) != 0
+
+    captured = capsys.readouterr()
+    assert "Failed features: history" in captured.out + captured.err
+    assert "Capture finished." not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("extra", [[], ["--yes"]])
+def test_capture_restore_dry_run_is_refused_before_any_request(clean_cli_env, capsys: pytest.CaptureFixture[str], extra: list[str]) -> None:
+    from cli._app import run_isolated
+
+    state = Ctx.build(url="http://cw.test", output="plain")
+    state._http = FakeTransport({("POST", "/api/snapshots/restore"): {"ok": True, "result": {"ok": True}}})
+
+    assert run_isolated(state, ["capture", "restore", "all.json", "--dry-run", *extra]) != 0
+
+    captured = capsys.readouterr()
+    assert state._http.calls == []
+    assert "Nothing was changed" in captured.out + captured.err
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_capture_restore_reports_a_failed_restore(clean_cli_env, capsys: pytest.CaptureFixture[str], complete: bool) -> None:
+    from cli._app import run_isolated
+
+    restored = {"ok": complete, "added": 3, "removed": 1, "errors": [] if complete else ["Provider timed out"]}
+    state = Ctx.build(url="http://cw.test", output="plain")
+    state._http = FakeTransport({("POST", "/api/snapshots/restore"): {"ok": True, "result": restored}})
+
+    assert (run_isolated(state, ["capture", "restore", "all.json", "--yes"]) == 0) is complete
+
+    captured = capsys.readouterr()
+    shown = captured.out + captured.err
+    assert state._http.calls == [("POST", "/api/snapshots/restore", {"path": "all.json"})]
+    assert ("Restore finished." in shown) is complete
+    assert ("Provider timed out" in shown) is not complete
+    assert ("added: 3" in shown) if complete else ("3 added, 1 removed" in shown)
+
+
 def test_capture_diff_reads_nested_diff_rows(
     clean_cli_env,
     capsys: pytest.CaptureFixture[str],

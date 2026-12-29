@@ -293,7 +293,7 @@ cw capture list
 cw capture create [--provider PLEX] [--feature watchlist]
 cw capture diff <older> <newer>
 cw capture read <path>
-cw capture restore <path> [--dry-run]
+cw capture restore <path>
 cw capture delete <path>
 cw capture clear
 ```

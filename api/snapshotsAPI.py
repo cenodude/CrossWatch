@@ -1,6 +1,6 @@
 # /api/snapshotsAPI.py
 # CrossWatch - Snapshots API (watchlist/ratings/history)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import logging
@@ -55,6 +55,7 @@ _SAFE_ERROR_PREFIXES = (
     "snapshot_create_failed",
     "snapshot_progress_failed",
     "snapshot_restore_failed",
+    "snapshot_restore_dry_run_unsupported",
     "snapshot_delete_failed",
     "snapshot_clear_failed",
     "snapshot_tools_clear_failed",
@@ -246,6 +247,8 @@ def api_snapshots_capture_progress(progress_id: str) -> JSONResponse:
 
 @router.post("/restore")
 def api_snapshots_restore(body: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    if body.get("dry_run") or body.get("dryRun"):
+        return _err("snapshot_restore_dry_run_unsupported")
     path = str(body.get("path") or "").strip()
     mode = str(body.get("mode") or "merge").strip().lower()
     instance = str(body.get("instance") or body.get("instance_id") or body.get("profile") or "").strip()
