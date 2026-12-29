@@ -1,6 +1,6 @@
 /* tests/item-actions.test.mjs */
 /* CrossWatch - provider icon action request and result tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -557,4 +557,12 @@ test("a removal the live check finds already gone clears the saved record", asyn
   const kept = await run({ ...plex, ok: false, error: "needs_live_match", result: {} });
   assert.equal(kept.result.ok, false);
   assert.match(kept.result.error, /Plex/);
+});
+
+test("a title already watched on the account says so instead of already there", async () => {
+  const { api } = load([{ ok: true, results: [{ ok: true, result: { confirmed: 0, skipped: 1 }, excluded: [{ reason: "already_watched" }] }] }]);
+  const out = await api.sendAdd("watchlist", { provider: "SIMKL", instance: "default" }, { type: "movie", ids: { tmdb: "1" } }, "SIMKL");
+  assert.equal(out.ok, false);
+  assert.equal(out.skipped, true);
+  assert.equal(out.error, "Already watched on SIMKL, so it stays off the watchlist");
 });

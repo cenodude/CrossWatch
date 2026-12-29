@@ -1290,7 +1290,7 @@ export default {
     const rxIssueText = (issue, name) => {
       const reason = String(issue.reason || "").toLowerCase();
       if (issue.status === "skipped") return T("library.quickAdd.review.issueHas", {name});
-      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : reason === "unsupported_type" ? "library.actions.err.unsupportedType" : "library.actions.err.notUpdated", {name});
+      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : reason === "unsupported_type" ? "library.actions.err.unsupportedType" : reason === "already_watched" ? "library.actions.err.watchedTitle" : "library.actions.err.notUpdated", {name});
       return T(reason === "unsupported_type" ? "library.actions.err.unsupportedType" : reason.includes("not_found") ? "library.actions.err.notFound" : "library.actions.err.noMatch", {name});
     };
     const rxResult = (data) => {
@@ -2196,6 +2196,7 @@ export default {
       const lines = [
         ...(saved.length ? [{ok: true, text: T("library.quickAdd.flow.resultSaved", {what: saved.join(", ")})}] : []),
         ...(row.outcome.history === "unsure" ? [{ok: false, text: T("library.quickAdd.flow.resultUnsure")}] : []),
+        ...(row.outcome.watchlist === "watched" ? [{ok: false, text: T("library.quickAdd.flow.watchedOffWatchlist")}] : []),
         ...(failed.length ? [{ok: false, text: T("library.quickAdd.flow.resultFailed", {what: failed.join(", ")})}] : []),
       ];
       return `<div class="cw-mw-sum" data-result="${esc(key)}"><span class="cw-mw-acc-logo">${logoHtml(row.ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(row.ref))}</b><ul>${lines.map((line) => `<li class="${line.ok ? "" : "skip"}"><span class="material-symbols-rounded" aria-hidden="true">${line.ok ? "check" : "error"}</span>${esc(line.text)}</li>`).join("")}</ul></div></div>`;

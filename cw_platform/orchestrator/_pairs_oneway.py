@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_pairs_oneway.py
 # One-way synchronization logic for data pairs.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
@@ -352,6 +352,7 @@ from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, rec
 from ._completed_watches import load_completed, split_completed, without_older
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
+from ._watched_titles import split_watched_titles, watched_title_marks
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -2000,6 +2001,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
                                                 call=provider_call, provider=dst, instance=dst_inst,
                                                 prefilter=filter_provider_adds)
+    adds, watched_titles = split_watched_titles(ctx, dst_ops, dst_cfg, feature, adds, call=provider_call, provider=dst, instance=dst_inst)
 
     adds, unknown_adds = split_unknown_dates(feature, dst_ops, adds, event_mode=history_event_mode,
         emit=emit, provider=dst, instance=dst_inst)
@@ -2059,7 +2061,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
         for operation, skipped in playing_skipped:
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", labelled=True, **review_args)
-        review.excluded(feature, dst, dst_inst, "add", same_watch_skipped, result="skipped", labelled=True, **review_args)
+        review.excluded(feature, dst, dst_inst, "add", [*same_watch_skipped, *watched_titles], result="skipped", labelled=True, **review_args)
         adds = review.filter(feature, dst, dst_inst, "add", adds, **review_args)
         updates = review.filter(feature, dst, dst_inst, "update", updates, **review_args)
         removes = review.filter(feature, dst, dst_inst, "remove", removes, **review_args)
@@ -2603,7 +2605,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
                           reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else
-                          {(dst, dst_inst): same_watch_marks(same_watch_skipped)} if same_watch_skipped else None,
+                          {(dst, dst_inst): {**same_watch_marks(same_watch_skipped), **watched_title_marks(watched_titles)}},
                           absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):

@@ -23,6 +23,7 @@
         "notUpdated": "Không thể cập nhật {{name}}",
         "noMatch": "{{name}} không thể khớp tựa này",
         "unsupportedType": "{{name}} không hỗ trợ loại này",
+        "watchedTitle": "Đã xem trên {{name}} nên không thêm vào danh sách xem",
         "returned": "{{name}} trả về lỗi",
         "notConfirmed": "{{name}} không xác nhận thay đổi",
         "removalFailed": "Gỡ thất bại trên {{name}}",

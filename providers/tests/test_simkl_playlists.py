@@ -71,7 +71,7 @@ def test_enumerates_fixed_status_bucket_endpoints():
     assert by_id["completed"].can_reorder is False
     assert by_id["completed"].extra["endpoint_type"] == "status_bucket"
     assert by_id["completed"].extra["destructive_remove"] is True
-    assert by_id["completed"].extra["custom_lists_supported"] is False
+    assert by_id["completed"].extra["custom_lists_supported"] is True
 
 
 def test_status_snapshot_reads_all_allowed_categories():
@@ -221,3 +221,31 @@ def test_existing_watchlist_path_still_delegates_to_plan_to_watch(monkeypatch):
 
     assert res["count"] == 1
     assert called["items"][0]["ids"]["tmdb"] == 1
+
+
+def test_plan_to_watch_never_takes_a_watched_title_off_its_status():
+    session = FakeSession(
+        {
+            ("GET", "https://api.simkl.com/sync/all-items/movies/completed"): {
+                "movies": [{"movie": {"ids": {"tmdb": "1"}}}]
+            },
+            ("POST", "https://api.simkl.com/sync/add-to-list"): {
+                "added": {"movies": [{"ids": {"tmdb": 9}, "status": "plantowatch"}]}
+            },
+        }
+    )
+
+    res = pl.add(FakeAdapter(session), "plantowatch", [_movie(), _movie(9)])
+
+    call = next(c for c in session.calls if c["method"] == "POST")
+    assert call["json"] == {"movies": [{"ids": {"tmdb": "9"}, "to": "plantowatch"}]}
+    assert res["confirmed_keys"] == ["tmdb:9"]
+    assert [(u["item"]["ids"]["tmdb"], u["hint"]) for u in res["unresolved"]] == [("1", "already_watched")]
+
+
+def test_other_statuses_are_written_without_a_watched_check():
+    session = FakeSession()
+
+    pl.add(FakeAdapter(session), "completed", [_movie()])
+
+    assert [c["method"] for c in session.calls] == ["POST"]

@@ -1,6 +1,6 @@
 /* assets/js/item-actions.js */
 /* CrossWatch - add and remove one title on providers from its provider icons */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -136,6 +136,7 @@
     const excluded = Array.isArray(row.excluded) ? row.excluded[0]?.reason : "";
     if (excluded === "unknown_watch_date_unsupported") return { ok: false, skipped: true, error: T("library.actions.err.unknownDate", {name}) };
     if (excluded === "unknown_rewatch_unsupported") return { ok: false, skipped: true, error: T("library.actions.err.unknownRewatch", {name}) };
+    if (excluded === "already_watched") return { ok: false, skipped: true, error: T("library.actions.err.watchedTitle", {name}) };
     if (row.error === "rewatch_not_supported") return { ok: false, skipped: true, error: T("library.actions.keepsOne", {name}) };
     if (row.error === "undated_not_supported") return { ok: false, skipped: true, error: T("library.actions.needsDate", {name}) };
     if (row.error === "undated_rewatch_not_supported") return { ok: false, skipped: true, error: T("library.actions.alreadyWatched", {name}) };

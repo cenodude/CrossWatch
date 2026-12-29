@@ -79,6 +79,15 @@ def test_simkl_never_puts_a_watched_title_on_the_watchlist(calls, monkeypatch, a
     assert "watchlist" in [feature for provider, feature, _ in calls if provider == "TRAKT"]
 
 
+def test_quick_add_says_so_when_the_account_reports_the_title_as_watched(calls, monkeypatch) -> None:
+    monkeypatch.setattr(manualAPI, "_has_saved_record", lambda *a: False)
+    monkeypatch.setattr(_Ops, "add", lambda self, _cfg, items, feature="": {"ok": True, "count": 0, "skipped_keys": ["tmdb:605"], "skipped_reasons": {"tmdb:605": "already_watched"}})
+    row = _body(manualAPI.api_manual_watched({"request_id": "wl-live", "item": {"type": "movie", "tmdb": 605, "title": "Movie", "year": 2003},
+                                              "actions": {"history": False, "watchlist": True}, "providers": [SIMKL]}, None))["results"][0]
+    assert row["outcome"] == {"watchlist": "watched"}
+    assert row["watchlist_skipped"] == "watched_off_watchlist" and "watchlist" not in row
+
+
 @pytest.mark.parametrize("saved", [False, True])
 def test_a_changed_score_is_rated_now_and_a_first_score_keeps_the_watch_date(calls, monkeypatch, saved) -> None:
     monkeypatch.setattr(manualAPI, "_has_saved_record", lambda feature, *a: saved)

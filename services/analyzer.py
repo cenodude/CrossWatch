@@ -1,6 +1,6 @@
 # services/analyzer.py
 # CrossWatch - Data analyzer for state
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import asyncio
@@ -3115,6 +3115,8 @@ def _pair_exclusions(
                 rec["excluded_rewatch_reset"] = excluded_skips["rewatch_reset"]
             if excluded_skips.get("provider_skipped"):
                 rec["excluded_provider_skipped"] = excluded_skips["provider_skipped"]
+            if excluded_skips.get("already_watched"):
+                rec["excluded_already_watched"] = excluded_skips["already_watched"]
             if excluded_skips.get("rewatch_window"):
                 from cw_platform.orchestrator._same_watch import window_hours
 

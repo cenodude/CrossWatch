@@ -78,33 +78,19 @@ def simkl_watchlist_state(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     monkeypatch.setattr(m, "get_watermark", lambda *a, **k: None)
     monkeypatch.setattr(m, "save_watermark", lambda *a, **k: None)
     monkeypatch.setattr(m, "normalize_flat_watermarks", lambda: None)
+    monkeypatch.setenv("CW_PAIR_KEY", "cw2_test")
     return store
 
 
-def _history_cache_doc(item: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "schema": 4,
-        "generated_at": "2026-08-30T00:00:00Z",
-        "rewatches": False,
-        "items": {
-            "tmdb:340837@1788085800": {
-                "type": "movie",
-                "watched": True,
-                "watched_at": "2026-07-18T17:58:00Z",
-                "title": item["title"],
-                "year": item["year"],
-                "ids": dict(item["ids"]),
-                "simkl_bucket": "movies",
-            }
-        },
-    }
+def _history_cover_doc(item: dict[str, Any]) -> dict[str, Any]:
+    return {"schema": 1, "updated_at": 0, "items": {"tmdb:340837": {"type": "movie", "ids": dict(item["ids"]), "simkl_bucket": "movies"}}}
 
 
 def test_add_skips_movie_already_covered_by_simkl_history(simkl_watchlist_state: dict[str, str]) -> None:
     from providers.sync.simkl import _watchlist as m
 
     movie = _movie()
-    simkl_watchlist_state["simkl.history.cache.json"] = json.dumps(_history_cache_doc(movie))
+    simkl_watchlist_state["simkl.watchlist.history_cover.json"] = json.dumps(_history_cover_doc(movie))
     session = _Session()
 
     result = m.add(_adapter(session), [movie])
@@ -117,13 +103,13 @@ def test_add_skips_movie_already_covered_by_simkl_history(simkl_watchlist_state:
     assert session.posts == []
 
 
-def test_history_cache_does_not_make_simkl_watchlist_read_export_virtual_items(
+def test_history_cover_does_not_make_simkl_watchlist_read_export_virtual_items(
     simkl_watchlist_state: dict[str, str],
 ) -> None:
     from providers.sync.simkl import _watchlist as m
 
     history_movie = _movie()
-    simkl_watchlist_state["simkl.history.cache.json"] = json.dumps(_history_cache_doc(history_movie))
+    simkl_watchlist_state["simkl.watchlist.history_cover.json"] = json.dumps(_history_cover_doc(history_movie))
 
     index = m.build_index(_adapter(_Session(get_payload={})))
 
@@ -790,3 +776,60 @@ def test_strict_state_reads_fail_on_a_broken_file_and_plain_reads_stay_empty(mon
 
     monkeypatch.setattr(_common.os, "replace", locked)
     assert _common.save_json_state(tmp_path / "ok.pair-a.json", {"a": 2}) is False
+
+
+def _live_adapter(statuses: dict[str, Any], status: int = 200) -> Any:
+    from providers.sync.simkl import _watchlist as m
+
+    urls = {m.URL_INDEX_STATUS.format(bucket=bucket, status=name): {bucket: rows}
+            for (bucket, name), rows in statuses.items()}
+    return _adapter(_Session(get_by_url=urls, get_status=status, post_payload={"added": {"movies": 1}}))
+
+
+@pytest.mark.parametrize("item,statuses", [
+    ({"type": "movie", "ids": {"tmdb": "1"}}, {("movies", "completed"): [{"status": "completed", "movie": {"ids": {"tmdb": "1"}}}]}),
+    ({"type": "show", "ids": {"tvdb": "2"}}, {("shows", "watching"): [{"status": "watching", "show": {"ids": {"tvdb": "2"}}}]}),
+    ({"type": "show", "ids": {"tvdb": "2"}}, {("shows", "completed"): [{"status": "completed", "show": {"ids": {"tvdb": "2"}}}]}),
+    ({"type": "movie", "ids": {"mal": "3"}}, {("anime", "completed"): [{"status": "completed", "anime_type": "movie", "show": {"ids": {"mal": "3"}}}]}),
+])
+def test_add_without_a_pair_never_takes_a_watched_title_off_its_status(monkeypatch: pytest.MonkeyPatch, item, statuses) -> None:
+    from providers.sync.simkl import _watchlist as m
+
+    monkeypatch.delenv("CW_PAIR_KEY")
+    adapter = _live_adapter(statuses)
+    result = m.add(adapter, [item])
+    key = m.simkl_key_of(m.id_minimal(item))
+    assert adapter.client.session.posts == []
+    assert result["ok"] is True and result["count"] == 0 and result["unresolved"] == []
+    assert result["skipped_keys"] == [key]
+    assert result["skipped_reasons"] == {key: "already_watched"}
+
+
+def test_add_without_a_pair_still_sends_unwatched_titles(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.simkl import _watchlist as m
+
+    monkeypatch.delenv("CW_PAIR_KEY")
+    watched, fresh = {"type": "movie", "ids": {"tmdb": "1"}}, {"type": "movie", "ids": {"tmdb": "9"}}
+    adapter = _live_adapter({("movies", "completed"): [{"status": "completed", "movie": {"ids": {"tmdb": "1"}}}]})
+    result = m.add(adapter, [watched, fresh])
+    assert [post["json"] for post in adapter.client.session.posts] == [{"movies": [{"ids": {"tmdb": "9"}, "to": "plantowatch"}]}]
+    assert result["ok"] is True and result["confirmed_keys"] == ["tmdb:9"] and result["skipped_keys"] == ["tmdb:1"]
+
+
+def test_add_without_a_pair_writes_nothing_when_simkl_cannot_be_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.simkl import _watchlist as m
+
+    monkeypatch.delenv("CW_PAIR_KEY")
+    adapter = _live_adapter({}, status=500)
+    result = m.add(adapter, [_movie()])
+    assert adapter.client.session.posts == []
+    assert result["ok"] is False and result["count"] == 0
+    assert [row["hint"] for row in result["unresolved"]] == ["completed_check_failed"]
+
+
+def test_add_in_a_pair_uses_the_saved_cover_without_extra_reads() -> None:
+    from providers.sync.simkl import _watchlist as m
+
+    session = _Session()
+    m.add(_adapter(session), [_movie()])
+    assert session.gets == [] and len(session.posts) == 1

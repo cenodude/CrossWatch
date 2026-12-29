@@ -23,6 +23,7 @@
         "notUpdated": "{{name}} konnte nicht aktualisiert werden",
         "noMatch": "{{name}} konnte diesen Titel nicht zuordnen",
         "unsupportedType": "{{name}} unterstützt diesen Typ nicht",
+        "watchedTitle": "Auf {{name}} bereits gesehen, daher nicht auf die Watchlist gesetzt",
         "returned": "{{name}} hat einen Fehler gemeldet",
         "notConfirmed": "{{name}} hat die Änderung nicht bestätigt",
         "removalFailed": "Entfernen fehlgeschlagen auf {{name}}",

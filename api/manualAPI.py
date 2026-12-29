@@ -1,6 +1,6 @@
 # /api/manualAPI.py
 # CrossWatch - Manual history marking API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -304,21 +304,9 @@ def _capability_text(ops: Any, name: str) -> str:
 
 
 def _has_saved_record(feature: str, provider: str, instance: str, item: Mapping[str, Any]) -> bool:
-    from .editorAPI import _load_state_items
+    from .editorAPI import _saved_record_flags
 
-    try:
-        rows = _load_state_items(cast(Any, feature), provider, instance)
-    except Exception:
-        return False
-    movie = str(item.get("type") or "").lower() == "movie"
-    wanted = {(name, str(value)) for name, value in (item.get("ids") or {}).items() if name in {"tmdb", "imdb", "tvdb"} and value}
-    for row in rows.values():
-        if not isinstance(row, Mapping) or (str(row.get("type") or "").lower() == "movie") != movie:
-            continue
-        ids = row.get("ids") if movie or str(row.get("type") or "").lower() in {"show", "tv"} else row.get("show_ids")
-        if wanted & {(name, str(value)) for name, value in (ids or {}).items()}:
-            return True
-    return False
+    return _saved_record_flags(cast(Any, feature), provider, instance, [item])[0]
 
 
 def _target_actions(raw: Mapping[str, Any]) -> set[str]:
@@ -1010,6 +998,8 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
                     wr = send(cfg_view, [item_payload], "watchlist")
                     watchlist_res = dict(wr) if isinstance(wr, dict) else {"ok": bool(wr)}
                     _remember_sent(provider, instance, "watchlist", [item_payload], watchlist_res)
+                    if "already_watched" in (watchlist_res.get("skipped_reasons") or {}).values():
+                        watchlist_res, watchlist_skipped = None, "watched_off_watchlist"
                 except Exception:
                     _LOG.exception("manual watchlist add failed for %s:%s", provider, instance)
                     watchlist_res = {"ok": False, "error": "watchlist_add_failed"}
@@ -1071,6 +1061,8 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         for name, passed in (("history", history_ok), ("rating", rating_ok), ("watchlist", watchlist_ok), ("collection", collection_ok)):
             if name in outcome:
                 outcome[name] = "saved" if passed else "unsure" if name == "history" else "failed"
+        if watchlist_skipped == "watched_off_watchlist":
+            outcome["watchlist"] = "watched"
 
         entry: dict[str, Any] = {"provider": provider, "instance": instance, "ok": ok, "outcome": outcome}
         if history_res is not None:

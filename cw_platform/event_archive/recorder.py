@@ -1,6 +1,6 @@
 # cw_platform/event_archive/recorder.py
 # CrossWatch - Runtime event recording
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +24,7 @@ from .run_scope import pair_id_from_scope, record_pair_last_runs, record_run_pai
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 DETAIL_TITLE_BUDGET = 3800
-ARCHIVE_ITEM_EVENTS = frozenset({"history:skipped", "archive:item_resolutions"})
+ARCHIVE_ITEM_EVENTS = frozenset({"history:skipped", "watchlist:skipped", "archive:item_resolutions"})
 LOG_ITEM_TITLES = 3
 
 
@@ -491,7 +491,7 @@ class RunRecorder:
                 self._guards[str(f["id"])] = {**f, "_sync_user": self._sync_user}
             return
 
-        if event == "history:skipped":
+        if event in ("history:skipped", "watchlist:skipped"):
             src, si, dst, di = self._destination_route(f.get("provider"), f.get("destination_instance"))
             reason = str(f.get("reason") or "")
             hours = f.get("rewatch_window_hours")

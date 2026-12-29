@@ -1881,6 +1881,44 @@ def _unsupported_type_items(feature: Kind, ops: Any, items: list[dict[str, Any]]
     return out
 
 
+def _saved_record_flags(feature: Kind, provider: str, instance: str, items: list[Any]) -> list[bool]:
+    try:
+        rows = _load_state_items(feature, provider, instance)
+    except Exception:
+        return [False] * len(items)
+    wanted: dict[tuple[bool, str, str], set[int]] = {}
+    for index, item in enumerate(items):
+        movie = str(item.get("type") or "").lower() == "movie"
+        for name, value in (item.get("ids") or {}).items():
+            if name in {"tmdb", "imdb", "tvdb"} and value:
+                wanted.setdefault((movie, name, str(value)), set()).add(index)
+    found: set[int] = set()
+    for row in rows.values():
+        if not isinstance(row, Mapping):
+            continue
+        kind = str(row.get("type") or "").lower()
+        ids = row.get("ids") if kind in {"movie", "show", "tv"} else row.get("show_ids")
+        for name, value in (ids or {}).items():
+            found |= wanted.get((kind == "movie", name, str(value)), set())
+    return [index in found for index in range(len(items))]
+
+
+def _watched_items(feature: Kind, ops: Any, provider: str, instance: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if feature != "watchlist" or not items or not feature_flag(ops, "watchlist", "excludes_watched"):
+        return []
+    return [item for item, watched in zip(items, _saved_record_flags("history", provider, instance, items)) if watched]
+
+
+def _split_watched_skips(feature: Kind, items: list[dict[str, Any]], res: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[Any, str]]]:
+    keys = {str(key) for key, reason in (res.get("skipped_reasons") or {}).items() if reason == "already_watched"}
+    watched = [item for item in items if _send_item_keys(feature, item) & keys] if feature == "watchlist" and keys else []
+    if not watched:
+        return res, []
+    left = {**res, "skipped": max(0, int(res.get("skipped", 0) or 0) - len(watched)),
+            "skipped_keys": [key for key in res.get("skipped_keys") or [] if str(key) not in keys]}
+    return left, [(item, "already_watched") for item in watched]
+
+
 def _send_issue(item: Mapping[str, Any], status: str, reason: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {"status": status, "reason": reason}
     for field in ("type", "title", "year", "season", "episode", "series_title", "show_title"):
@@ -2198,11 +2236,11 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         account_items = deepcopy(items)
         eligible_items, unknown_skipped = split_unknown_dates(feature, ops, account_items, event_mode=rewatch,
             emit=_emit, provider=provider, instance=instance)
-        wrong_type = _unsupported_type_items(feature, ops, eligible_items)
-        if wrong_type:
-            wrong_ids = {id(item) for item in wrong_type}
-            eligible_items = [item for item in eligible_items if id(item) not in wrong_ids]
-            unknown_skipped = [*unknown_skipped, *((item, "unsupported_type") for item in wrong_type)]
+        for left_out, why in ((_unsupported_type_items(feature, ops, eligible_items), "unsupported_type"),
+                              (_watched_items(feature, ops, provider, instance, eligible_items), "already_watched")):
+            left_ids = {id(item) for item in left_out}
+            eligible_items = [item for item in eligible_items if id(item) not in left_ids]
+            unknown_skipped = [*unknown_skipped, *((item, why) for item in left_out)]
         if not eligible_items:
             return ({"provider": provider, "instance": instance, "ok": True,
                      "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
@@ -2252,6 +2290,8 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         if not dry_run:
             res = _split_queued(instance, res)
             remember_sent_items(provider, instance, feature, send_items, res, rewatch=rewatch)
+            res, watched_skips = _split_watched_skips(feature, send_items, res)
+            unknown_skipped = [*unknown_skipped, *watched_skips]
         if rejected:
             res = {**res, "errors": int(res.get("errors", 0) or 0) + len(rejected), "ok": False}
         if unknown_skipped:
