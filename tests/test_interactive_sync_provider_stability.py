@@ -1,6 +1,6 @@
 # tests/test_interactive_sync_provider_stability.py
 # CrossWatch - Interactive Sync Provider Read Stability Tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -146,7 +146,7 @@ def test_kodi_uncommitted_observation_times_are_stable(config_base, monkeypatch,
     monkeypatch.setattr(common, "_utc_now_iso", lambda: now[0])
 
     def read():
-        current = adapter(FakeKodiClient(movies=[movie()]))
+        current = adapter(FakeKodiClient(movies=[movie(lastplayed="")]))
         current.config = {"_cw_interactive_planned_at": 1788650000} if interactive else {}
         return common.feature_index(current, feature)
 

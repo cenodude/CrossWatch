@@ -1,6 +1,6 @@
 // tests/kitsu-auth.test.mjs
 // CrossWatch - Kitsu auth modal staging and cancellation tests
-// Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+// Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -144,7 +144,7 @@ test("Closing Kitsu during login prevents a late response from staging tokens", 
 test("Kitsu is selectable for watcher and webhook scrobbles and Plex rating forwarding", () => {
   for (const name of ["route", "webhook"]) {
     const source = readFileSync(new URL(`../assets/js/modals/scrobbler-${name}/index.js`, import.meta.url), "utf8")
-      .replace(/export default \{ mount, unmount \};/, "").replace(/export (async )?function/g, "$1function");
+      .replace(/^import .*;\r?\n/gm, "").replace(/export default \{ mount, unmount \};/, "").replace(/export (async )?function/g, "$1function");
     const context = vm.createContext({window: {}, console});
     vm.runInContext(source, context);
     assert.equal(vm.runInContext('sinks.includes("kitsu")', context), true);

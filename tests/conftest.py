@@ -37,6 +37,16 @@ def _isolated_cw_mappings(request: pytest.FixtureRequest, tmp_path_factory: pyte
 
 
 @pytest.fixture(autouse=True)
+def _made_up_providers_have_no_connection_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.modules_registry import provider_names
+    from cw_platform.orchestrator import _pairs
+
+    known = {name.upper() for name in provider_names(upper=False)} | {"TMDB_SYNC"}
+    record = _pairs.record_health
+    monkeypatch.setattr(_pairs, "record_health", lambda name, *args, **kwargs: record(name, *args, **kwargs) if str(name).upper() in known else None)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_analyzer_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     from services import analyzer_rows_store
 

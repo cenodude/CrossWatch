@@ -1,6 +1,6 @@
 # /tests/test_share_token_redaction.py
 # Share link tokens never reach logs, request errors or playlist run results
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 import json
 from types import SimpleNamespace
 
@@ -53,6 +53,7 @@ def test_central_log_redaction_covers_share_tokens():
 @pytest.mark.parametrize("fmt", ["kv", "json"])
 def test_provider_log_lines_are_redacted(monkeypatch, capsys, fmt):
     monkeypatch.setenv("CW_LOG_FORMAT", fmt)
+    monkeypatch.setenv("CW_LOG_LEVEL", "info")
     seen = []
     monkeypatch.setattr(sync_log, "_append_ui_log", lambda provider, line: seen.append(line))
     sync_log.log("MDBLIST", "http", "warn", "http_retry", url=URL, list_id=f"share:{TOKEN}")

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from cw_platform.pair_scope import pair_feature_scope
 from services import activity, dashboard_widgets
 
 
@@ -598,7 +599,7 @@ _ALIAS_PAIR = {
     "mode": "one-way",
     "features": {"history": {"enable": True}},
 }
-_ALIAS_SCOPE = "one-way:SIMKL#SIMKL-P01-TRAKT#TRAKT-P01:p1|SIMKL>TRAKT"
+_ALIAS_SCOPE = f"{pair_feature_scope({'pairs': [_ALIAS_PAIR]}, _ALIAS_PAIR, 'history', 1)}|SIMKL>TRAKT"
 
 
 def test_history_alias_representatives_reads_scoped_file(monkeypatch, tmp_path) -> None:
@@ -1936,7 +1937,7 @@ def test_dashboard_widget_frontend_uses_cached_payload_version() -> None:
     assert 'refreshDashboardWidgets({ force: true, preserve: true, kinds: [kind] })' in js
     assert "if (ok === null) return;" in js
     assert "visibleCounts[kind] = current;" in js
-    assert 'showWidgetToast("Could not load more items.");' in js
+    assert 'showWidgetToast(T("dashboard.widgets.loadMoreFailed"));' in js
     assert "if (!wanted) lastLoadedAt = Date.now();" in js
     assert "window.console.warn(\"[CrossWatch] dashboard widgets refresh failed\"" in js
     assert 'const shouldShowWidgetError = (kind) => active[kind] && (!partialRefresh || requestedKinds.includes(kind));' in js
@@ -1952,9 +1953,8 @@ def test_dashboard_widget_frontend_uses_cached_payload_version() -> None:
     assert 'window.addEventListener("cw:scrobble-stopped", refreshForScrobbleStopped);' in js
     assert 'markWidgetsDirty(0, { kinds: ["scrobble", "history"] });' in js
     assert 'window.addEventListener("watchlist:refresh", () => markWidgetsDirty(250));' not in js
-    assert "const readAnyCache = (key) =>" in profile_js
     assert 'widgetParams.set("known_version", cached.widgets.version)' in profile_js
-    assert "if (widgetsNotModified)" in profile_js
+    assert "if (!value?.not_modified) update(\"widgets\", value);" in profile_js
 
 
 def test_dashboard_widgets_api_reads_scrobble_from_activity_db(monkeypatch, tmp_path) -> None:

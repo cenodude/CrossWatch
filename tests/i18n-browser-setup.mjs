@@ -1,9 +1,10 @@
 /* tests/i18n-browser-setup.mjs */
 /* CrossWatch - Gives browser test pages the real English translation catalogs and runtime */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import * as playwright from 'playwright';
 import {i18nInitScript} from './i18n-test-helper.mjs';
 
+process.env.PYTHONIOENCODING = 'utf-8';
 const script = i18nInitScript(process.env.CW_TEST_LANG || 'en');
 
 function decorate(browser) {

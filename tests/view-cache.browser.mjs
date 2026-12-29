@@ -1,6 +1,6 @@
 /* tests/view-cache.browser.mjs */
 /* CrossWatch - Cached tracker views and background refresh behavior */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ test("Refresh icons stay still during a quick check and spin while rebuilding", 
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.route("https://check.test/**", route => route.fulfill({contentType:"text/html", body:'<section id="host"><button data-trk-action="refresh"><span class="material-symbols-rounded">refresh</span></button></section>'}));
+  await page.route("https://check.test/**", route => route.fulfill({contentType:"text/html", body:'<section id="host"><button data-timeline-refresh><span class="material-symbols-rounded">refresh</span></button></section>'}));
   await page.goto("https://check.test/");
   await page.addScriptTag({path:"assets/helpers/view-cache.js"});
   await page.addStyleTag({path:"assets/css/pages.css"});
@@ -36,7 +36,7 @@ test("Refresh icons follow concurrent requests, failures and cancellation", asyn
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.route("https://refresh.test/**", route => route.fulfill({contentType:"text/html", body:'<section id="host"><button data-trk-action="refresh"><span class="material-symbols-rounded">refresh</span></button></section>'}));
+  await page.route("https://refresh.test/**", route => route.fulfill({contentType:"text/html", body:'<section id="host"><button data-timeline-refresh><span class="material-symbols-rounded">refresh</span></button></section>'}));
   await page.goto("https://refresh.test/");
   await page.addScriptTag({path:"assets/helpers/view-cache.js"});
   await page.addStyleTag({path:"assets/css/pages.css"});
@@ -66,7 +66,7 @@ test("Refresh icons follow concurrent requests, failures and cancellation", asyn
   assert.equal(await spinning(), "none");
   await page.evaluate(async () => {
     await CW.ViewCache.read("/api/tracker/items", async () => ({_view:{ready:true, refreshing:true, version:"1"}}));
-    document.querySelector("#host").innerHTML = '<button data-trk-action="refresh"><span class="material-symbols-rounded">refresh</span></button>';
+    document.querySelector("#host").innerHTML = '<button data-timeline-refresh><span class="material-symbols-rounded">refresh</span></button>';
   });
   assert.equal(await spinning(), "cwRefreshSpin");
   await page.emulateMedia({reducedMotion:"reduce"});
@@ -88,7 +88,7 @@ for (const direct of [false, true]) test(`${direct ? "Direct Collection" : "Hub 
     const doc = new DOMParser().parseFromString(source, "text/html");
     doc.querySelectorAll("script").forEach(node => node.remove());
     const boot = doc.createElement("script");
-    boot.textContent = 'window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},ItemActions:{openMenu:options=>options.onChanged()}};';
+    boot.textContent = 'window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},ItemActions:{canWrite:()=>true,openHistory:options=>options.onChanged()}};';
     doc.body.append(boot);
     for (const path of ["helpers/view-cache", "helpers/card-actions", "helpers/airing-card", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "js/profile-page"]) {
       const script = doc.createElement("script");
@@ -164,7 +164,7 @@ for (const direct of [false, true]) test(`${direct ? "Direct Collection" : "Hub 
   assert.ok(queries.some(query => query.retry_view === "1"));
   const collectionReload = page.waitForResponse(response => new URL(response.url()).pathname === "/api/profile/collection");
   await page.locator("[data-collection-actions]").first().click();
-  await page.getByRole("menuitem", {name:"Manage providers"}).click();
+  await page.getByRole("menuitem", {name:"Add to watchlist"}).click();
   await collectionReload;
   heroPhase = "edited";
   await page.locator("#profile-hero-media strong").getByText("Edited hero movie", {exact:true}).waitFor();

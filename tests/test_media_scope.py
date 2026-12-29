@@ -1,6 +1,6 @@
 # tests/test_media_scope.py
 # CrossWatch - Media view sync scope regression tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from copy import deepcopy
@@ -219,7 +219,7 @@ def test_progress_filter_precedes_summary_and_pagination(monkeypatch):
     cfg = config(anime_pair)
     monkeypatch.setattr(service, "load_config", lambda: cfg)
     monkeypatch.setattr(service, "_share_artwork_metadata", lambda _: None)
-    monkeypatch.setattr(service, "_overlay_live_streams", lambda _: None)
+    monkeypatch.setattr(service, "_overlay_live_streams", lambda *_a, **_k: None)
     progress = service.PlaybackProgressService()
     monkeypatch.setattr(progress, "provider_instances", lambda *_a, **_k: [{"provider": "simkl", "instance_id": "default"}])
     caps = SimpleNamespace(provider="simkl", instance_id="default", read=True, included=True,

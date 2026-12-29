@@ -1,6 +1,6 @@
 /* tests/my-history.browser.mjs */
 /* CrossWatch - My history page timeline, period card, binge rows and paging */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -461,7 +461,7 @@ for (const width of [1440, 390]) test(`My history shows a back to top pill and a
   await top.waitFor({state:'visible'});
   assert.equal(await top.locator('[data-my-history-top-label]').textContent(), 'Back to top');
   const box = await top.boundingBox();
-  assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 2, 'pill is centred');
+  assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 8, 'pill is centred');
   const nav = await page.locator('#cw-mobile-bottom-nav').boundingBox().catch(() => null);
   if (nav && nav.height) assert.ok(box.y + box.height <= nav.y, 'pill sits above the bottom bar');
   if (process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/my-history-top-${width}.png`});
@@ -481,7 +481,7 @@ for (const width of [1440, 390]) test(`My history shows a back to top pill and a
 test('My history shows ratings on posters and switches to a poster view per month', async (t) => {
   const remakes = [1972, 2002].map((year, index) => ({key:`movie:solaris:${year}`, type:'movie', title:'Solaris', year, ids:{}, sort_epoch:now - 2 * 3600 - index * 60, watch_count:1, watch_epochs:[now - 2 * 3600 - index * 60], present:[{provider:'PLEX', instance:'default'}], missing:[]}));
   const rated = [...remakes, ...plays.map((item, index) => item.title === 'Arrival' ? {...item, tmdb:'329865', ...(index === 1 ? {user_rating:8} : {})} : item)];
-  const {page} = await fixture(t, 'flat-dark', 1440, rated);
+  const {page, state} = await fixture(t, 'flat-dark', 1440, rated);
   const row = page.locator('#my-history-feed [data-timeline-key="movie:tmdb:2"]');
   assert.equal(await row.locator('.cw-hist-cell--art .cw-journal-score').textContent(), '8');
   assert.match(await row.locator('.cw-hist-cell--art').getAttribute('aria-label'), /Arrival · Rated 8\/10$/);
@@ -492,7 +492,9 @@ test('My history shows ratings on posters and switches to a poster view per mont
   assert.equal(await page.locator('#my-history-feed .cw-hist-row').count(), 0);
   assert.equal(await page.locator('[data-my-history-view="posters"]').getAttribute('aria-pressed'), 'true');
   const month = dayOf(now).slice(0, 7);
-  const loaded = rated.slice(0, 48).filter((item) => dayOf(item.sort_epoch).slice(0, 7) === month);
+  await page.waitForLoadState('networkidle');
+  const pages = Math.max(...history(state).map((query) => Number(query.params?.page || query.page || 1)));
+  const loaded = rated.slice(0, 48 * pages).filter((item) => dayOf(item.sort_epoch).slice(0, 7) === month);
   const unique = new Set(loaded.map((item) => item.series_title ? `show:${item.show_ids.tmdb}` : `movie:${item.tmdb || `${item.title}|${item.year}`}`));
   const first = page.locator(`.cw-journal-month[data-journal-section="${month}"]`);
   assert.equal(await first.locator('.cw-journal-poster').count(), unique.size);

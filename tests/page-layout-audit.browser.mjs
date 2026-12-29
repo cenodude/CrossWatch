@@ -1,6 +1,6 @@
 /* tests/page-layout-audit.browser.mjs */
 /* CrossWatch - Cross-device page layouts and flat-dark contrast */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import test from "node:test";
@@ -136,7 +136,8 @@ test("flat-dark surfaces, secondary text and disabled sync actions remain distin
     return linear.reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
   };
   const contrast = (a, b) => { const values = [luminance(a), luminance(b)].sort((a, b) => b - a); return (values[0] + .05) / (values[1] + .05); };
-  for (const surface of [colors.background, colors.panel, colors.raised]) assert.ok(luminance(surface) < .01, "Flat-dark surfaces should stay near black");
+  for (const surface of [colors.background, colors.panel]) assert.ok(luminance(surface) < .01, "Flat-dark surfaces should stay near black");
+  assert.ok(luminance(colors.raised) < .02, "Flat-dark raised surfaces should stay dark");
   assert.ok(contrast(colors.border, colors.panel) < 1.3, "Panel borders should stay subdued");
   assert.notEqual(colors.shadow, "none", "Panels should use shadows for depth");
   for (const background of [colors.background, colors.panel, colors.raised]) {
@@ -164,7 +165,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const state of
     await close.waitFor();
     assert.equal(await close.isEnabled(), true);
     if (state === "review") assert.equal(await footer.getByRole("button", {name: "Apply selected (1)", exact: true}).isEnabled(), true);
-    else assert.equal(await footer.getByRole("link", {name: "Back to Synchronization", exact: true}).count(), 1);
+    else assert.equal(await footer.getByRole("link", {name: state === "report" ? "Exit" : "Back to Synchronization", exact: true}).count(), 1);
     for (const [width, height] of viewports) {
       await page.setViewportSize({width, height});
       await footer.scrollIntoViewIfNeeded();

@@ -357,7 +357,7 @@ def test_provider_reasons_get_a_short_label_on_rows_and_hints(monkeypatch, pendi
     assert records[0]["reason_label"] == "Title not tracked in Movie Paradise"
     assert row["reason_label"] == "Title not tracked in Movie Paradise"
     assert hints[0]["label"] == "Title not tracked in Movie Paradise"
-    assert "only accepts ratings for titles in your library" in hints[0]["message"]
+    assert "only accepts ratings and show statuses for titles in your library" in hints[0]["message"]
 
 
 def test_unresolved_diagnostics_ignore_invalid_or_duplicate_hints():

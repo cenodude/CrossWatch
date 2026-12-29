@@ -1,6 +1,6 @@
 /* tests/editor-mapping.test.mjs */
 /* CrossWatch - Editor mapping staging and shared workspace routing */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -124,10 +124,12 @@ test("merged rows keep a working mapping action beside Send", () => {
   const element = tag => {
     const node = {tag, children:[], style:{}, dataset:{}, textContent:"", classList:{add() {}, toggle() {}},
       appendChild(child) { this.children.push(child); }, append(...children) { this.children.push(...children); },
+      prepend(...children) { this.children.unshift(...children); },
       hasAttribute(name) { return Object.hasOwn(this, name); },
       querySelectorAll(selector) { return this.children.flatMap(child => [
         ...(selector.split(',').includes(child.tag) ? [child] : []), ...child.querySelectorAll(selector),
       ]); },
+      addEventListener() {}, removeAttribute(name) { delete this[name]; },
       setAttribute(name, value) { this[name] = value; }};
     elements.push(node);
     return node;

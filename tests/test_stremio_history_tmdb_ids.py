@@ -147,6 +147,8 @@ class ScrobServer:
             page, size = kwargs["params"]["page"], kwargs["params"]["page_size"]
             pages = max(1, (len(self.rows) + size - 1) // size)
             return Response(200, {"results": self.rows[(page - 1) * size:page * size], "total_results": len(self.rows), "total_pages": pages})
+        if method == "GET":
+            return Response(404, {})
         assert (method, path) == ("POST", scrob_common.PATH_HISTORY)
         payload = kwargs["json"]
         self.posts.append(payload)

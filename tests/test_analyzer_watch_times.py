@@ -14,7 +14,8 @@ def watch_pair(config_base, monkeypatch):
     monkeypatch.setattr(A, "CWS_DIR", config_base / ".cw_state")
     for cache in ("_STATE_CACHE", "_ANALYSIS_CACHE"):
         monkeypatch.setattr(A, cache, {})
-    cfg = {"pairs": [{"id": "cw-simkl", "source": "CROSSWATCH", "target": "SIMKL", "enabled": True,
+    cfg = {"runtime": {"history_timestamp_tolerance_seconds": 60},
+           "pairs": [{"id": "cw-simkl", "source": "CROSSWATCH", "target": "SIMKL", "enabled": True,
                       "mode": "one-way", "features": {"history": {"enable": True, "rewatches": True}}}]}
     monkeypatch.setattr(A, "_cfg", lambda: cfg)
     source = dict(type="episode", series_title="Breaking Bad", season=2, episode=1,

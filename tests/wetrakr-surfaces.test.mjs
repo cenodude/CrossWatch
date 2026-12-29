@@ -1,6 +1,6 @@
 /* tests/wetrakr-surfaces.test.mjs */
 /* CrossWatch - WeTrakr cleanup selection and Editor identity regression tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
@@ -29,7 +29,7 @@ test('cleanup shows configured WeTrakr profiles, branding and only supported fea
   vm.createContext(context);
   vm.runInContext(read('assets/helpers/provider-meta.js'), context);
   const source = read('assets/js/modals/provider-cleanup/index.js');
-  vm.runInContext(source.slice(0, source.indexOf('function injectCss()')), context);
+  vm.runInContext(source.slice(0, source.indexOf('function injectCss()')).replace('export default {', 'const modal = {'), context);
   const provider = {id: 'WETRAKR', label: 'WeTrakr', configured: true,
     instances: [{id: 'P01', label: 'Test account', configured: true}],
     cleanup_features: {watchlist: true, history: true, ratings: true, progress: true, collection: false}};

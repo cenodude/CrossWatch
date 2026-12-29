@@ -1,6 +1,6 @@
 /* tests/editor-status.browser.mjs */
 /* CrossWatch - Optional Editor status column, layout and provider refresh. */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile, readdir, mkdir} from "node:fs/promises";
@@ -39,7 +39,7 @@ async function fixture(t, theme, editable = false, {width = 1500, count = 0} = {
       if(path==="/api/editor/send/options") json={providers:[]};
       return route.fulfill({json});
     }
-    return route.fulfill({contentType:"text/html",body:`<!doctype html><html data-cw-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${["themes/tokens","css/base","crosswatch","css/layout","css/components","css/pages","css/page-theme","fonts/material-symbols-rounded","ui-shell","themes/flat","themes/original-coverage"].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join("")}</head><body><div id="layout"><section id="page-editor" class="cw-themed-page"></section></div><script src="/assets/helpers/selection-bar.js"></script>${[...modules.map(name=>"editor/"+name),"editor.js"].map(file=>`<script src="/assets/js/${file}"></script>`).join("")}</body></html>`});
+    return route.fulfill({contentType:"text/html",body:`<!doctype html><html data-cw-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${["themes/tokens","css/base","crosswatch","css/layout","css/components","css/pages","css/page-theme","fonts/material-symbols-rounded","ui-shell","themes/flat","themes/original-coverage"].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join("")}</head><body><div id="layout"><section id="page-editor" class="cw-themed-page"></section></div><script src="/assets/helpers/selection-bar.js"></script><script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/dialog-focus.js"></script>${[...modules.map(name=>"editor/"+name),"editor.js"].map(file=>`<script src="/assets/js/${file}"></script>`).join("")}</body></html>`});
   });
   await page.goto("https://editor-status.test/");
   await page.locator("#cw-tbody tr").first().waitFor();
@@ -80,10 +80,12 @@ for(const theme of ["original","flat-dark","flat-light"]) test(`${theme}: status
   await page.locator("#cw-table-wrap").screenshot({path:`.pytest_tmp_editor_status_visual/${theme}-desktop.png`});
   await page.setViewportSize({width:390,height:900});
   await rows.first().locator(".cw-mobile-fields-toggle").click();
-  assert.equal(await status.first().isVisible(),true);
+  const sheet=page.locator(".cw-editor-sheet");
+  assert.equal(await sheet.locator(".cw-col-status").isVisible(),true);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await rows.first().screenshot({path:`.pytest_tmp_editor_status_visual/${theme}-mobile.png`});
+  await sheet.screenshot({path:`.pytest_tmp_editor_status_visual/${theme}-mobile.png`});
   await page.setViewportSize({width:1500,height:1000});
+  await sheet.waitFor({state:"detached"});
   data.fail=true;
   await page.locator("#cw-reload").click();
   await page.waitForFunction(()=>document.querySelector("#cw-tbody .cw-col-status")?.textContent==="Unavailable");
@@ -136,7 +138,10 @@ test("Editor keeps separate mobile page limits and desktop preferences", async t
   assert.equal(await page.locator('#cw-tbody tr').count(),20);
   await page.locator('#cw-next').click();
   assert.match(await page.locator('#cw-tbody tr').first().textContent(),/Movie 21/);
-  await page.locator('#cw-page-size').selectOption('10');
+  await page.locator('.cw-editor-tools-toggle').click();
+  await page.locator('.cw-editor-tools-panel select').selectOption('10');
+  await page.goBack();
+  await page.locator('.cw-editor-tools-panel').waitFor({state:'hidden'});
   assert.equal(await page.locator('#cw-tbody tr').count(),10);
   assert.match(await page.locator('#cw-tbody tr').first().textContent(),/Movie 01/);
   await page.reload();

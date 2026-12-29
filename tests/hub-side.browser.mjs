@@ -1,6 +1,6 @@
 /* tests/hub-side.browser.mjs */
 /* CrossWatch - Hub toolbar, side block and their request caching */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -620,7 +620,7 @@ test("every Hub tab has its own block and the overview tab has none", async t =>
   const tabs = {ratings:"Scores differ", watchlist:"Missing somewhere", playback:"Almost done", collection:"Accounts"};
   for (const [tab, text] of Object.entries(tabs)) {
     await page.locator(`[data-profile-tab="${tab}"]`).click();
-    await page.locator(`#profile-panel-${tab} :is(.cw-hist-card,.cw-collection-card)`).first().waitFor();
+    await page.locator(`#profile-panel-${tab} :is(.cw-hist-card,.cw-collection-card,.cw-tape)`).first().waitFor();
     await side.getByText(text, {exact:false}).first().waitFor();
     await page.locator(`#profile-panel-${tab} [data-profile-poster-key]`).nth(1).click();
     await side.getByRole("button", {name:"Back to accounts"}).waitFor();

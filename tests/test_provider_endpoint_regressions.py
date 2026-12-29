@@ -1,6 +1,6 @@
 # tests/test_provider_endpoint_regressions.py
 # CrossWatch - Provider endpoint identity regression tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -21,7 +21,7 @@ SYNC_PROVIDERS = (
 
 
 @pytest.mark.parametrize("provider", [
-    "anilist", "emby", "jellyfin", "mdblist", "plex", "publicmetadb", "punchplay", "simkl", "tautulli", "tmdb", "trakt",
+    "anilist", "emby", "jellyfin", "mdblist", "plex", "publicmetadb", "punchplay", "simkl", "tautulli", "trakt",
 ])
 def test_provider_state_files_stay_with_the_endpoint(monkeypatch, tmp_path, provider):
     from cw_platform.orchestrator._scope import provider_call

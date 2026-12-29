@@ -1,6 +1,6 @@
 /* tests/mobile-utilities.browser.mjs */
 /* CrossWatch - Mobile import previews and live log controls */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
@@ -132,7 +132,7 @@ for(const width of [320,390,1440]) test(`Sync details wrap messages and keep act
     const row=page.locator('.det-structured-line').first();
     const message=await row.locator('.wlog-msg').boundingBox(),tag=await row.locator('.wlog-tag').boundingBox();
     assert.ok(message.y>=tag.y+tag.height);
-    assert.ok(message.width>width-100);
+    assert.ok(message.width>=(await row.boundingBox()).width-20);
     await page.locator('#det-more').click();
     assert.equal(await page.getByRole('menuitem',{name:'Analyze with assistant',exact:true}).count(),0);
     await page.getByRole('menuitem',{name:'Clear output',exact:true}).click();

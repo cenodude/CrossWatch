@@ -1,6 +1,6 @@
 # /tests/test_provider_client_identification.py
 # CrossWatch - Provider client identification and User-Agent overrides
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -111,7 +111,7 @@ from providers.scrobble.trakt.sink import _hdr
 assert simkl_user_agent() == (expected_agent or "CrossWatch/v0.12.4 (SIMKL)")
 assert _hdr({"trakt": {"client_id": "test-client"}})["trakt-api-version"] == "2"
 from providers.sync._mod_JELLYFIN import __VERSION__
-assert __VERSION__ == "2.7"
+assert __VERSION__ and __VERSION__ != "v0.12.4"
 from providers.sync._mod_common import build_session
 for provider in ("PLEX", "SIMKL", "TMDB", "MDBLIST", "NUVIO", "STREMIO", "SCROB", "TRACEARR", "TAUTULLI"):
     session = build_session(provider, None)

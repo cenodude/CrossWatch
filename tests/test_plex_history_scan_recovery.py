@@ -165,7 +165,8 @@ def test_failed_apply_is_reported_as_errors(playback, monkeypatch):
     monkeypatch.setattr(history, "_get_history_catalog", fail)
     result = PLEXModule.add(ad, "history", [{"type": "movie", "ids": {"tmdb": "123"}}])
     assert result["ok"] is False
-    assert result["errors"] == 1
+    assert result["error"]
+    assert [row["reason"] for row in result["unresolved"]] == ["plex_write_exception"]
     assert result["count"] == 0
     assert result["confirmed_keys"] == []
 

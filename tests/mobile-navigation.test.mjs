@@ -21,6 +21,7 @@ function fixture() {
     getAttribute(key) { return this.attrs.get(key); }
     insertBefore(child) { this.children.push(child); child.parentElement = this; }
     appendChild(child) { this.insertBefore(child); }
+    querySelector() { return null; }
     querySelectorAll() { return this.children.filter(child => child.destination); }
     contains(node) { return node === this || this.children.some(child => child.contains(node)); }
     focus() { document.activeElement = this; }
@@ -37,7 +38,7 @@ function fixture() {
     activeElement: null,
   });
   const window = Object.assign(new EventTarget(), {matchMedia: () => media});
-  const context = vm.createContext(withI18n({document, window, $: id => nodes.find(node => node.id === id)}));
+  const context = vm.createContext(withI18n({document, window, Event, $: id => nodes.find(node => node.id === id)}));
   vm.runInContext(source + '\ninitMobileNavigation();', context);
   const toggle = nodes.find(node => node.id === 'cw-mobile-nav-toggle');
   const panel = nodes.find(node => node.id === 'cw-mobile-navigation');
@@ -74,7 +75,7 @@ test('menu keeps submenus open and closes when a destination is selected', () =>
 
 test('outside click, route changes and desktop resizing close the mobile menu', () => {
   const {toggle, document, window, media, fire, context, nodes} = fixture();
-  for (const [target, name, props] of [[document, 'click', {target: {}}], [window, 'hashchange', {}], [media, 'change', {}]]) {
+  for (const [target, name, props] of [[document, 'click', {target: {closest: () => null}}], [window, 'hashchange', {}], [media, 'change', {}]]) {
     fire(toggle, 'click');
     fire(target, name, props);
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');

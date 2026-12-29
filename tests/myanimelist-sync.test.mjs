@@ -1,6 +1,6 @@
 /* tests/myanimelist-sync.test.mjs */
 /* CrossWatch - MyAnimeList provider surfaces and pair options */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -40,6 +40,8 @@ test("source watch status is available in every anime tracker direction with hel
     assert.equal(sourceWatchStatusAllowed({src: "PLEX", dst: src}), false);
   }
   const {HELP_TEXT} = await import("../assets/js/modals/pair-config/help.js");
-  assert.match(HELP_TEXT["cx-hs-source-status"], /Status-only changes/);
-  assert.match(HELP_TEXT["cx-hs-source-status"], /SIMKL, AniList, MyAnimeList and Kitsu/);
+  assert.equal(HELP_TEXT["cx-hs-source-status"], "pairs.help.cxHsSourceStatus");
+  const settings = JSON.parse(readFileSync(new URL("../assets/locales/en/settings.json", import.meta.url), "utf8"));
+  assert.match(settings.pairs.help.cxHsSourceStatus, /^Status mapping\n/);
+  assert.match(settings.pairs.help.cxHsSourceStatus, /SIMKL, AniList, MyAnimeList and Kitsu/);
 });

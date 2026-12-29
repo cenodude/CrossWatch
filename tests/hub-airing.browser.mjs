@@ -1,6 +1,6 @@
 /* tests/hub-airing.browser.mjs */
 /* CrossWatch - Hub upcoming episode navigation and cached refresh */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -105,11 +105,11 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const width of
     await section.screenshot({path:`.tmp/hub-airing/${theme}-${width}.png`});
     assert.ok(await calendar.evaluate(node => node.getBoundingClientRect().right <= innerWidth + 1));
     phase = "empty";
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cw:view-updated", {detail:{url:"/api/profile/airing?day=2026-11-22"}})));
+    await page.evaluate(() => (CW.ViewCache.discard(), window.dispatchEvent(new CustomEvent("cw:view-updated", {detail:{url:"/api/profile/airing?day=2026-11-22"}}))));
     await section.getByText("No episodes scheduled in the next 30 days.").waitFor();
     await section.screenshot({path:`.tmp/hub-airing/${theme}-${width}-empty.png`});
     phase = "unconfigured";
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("cw:view-updated", {detail:{url:"/api/profile/airing?day=2026-11-22"}})));
+    await page.evaluate(() => (CW.ViewCache.discard(), window.dispatchEvent(new CustomEvent("cw:view-updated", {detail:{url:"/api/profile/airing?day=2026-11-22"}}))));
     await section.getByText("Add a TMDB API key in Settings to see upcoming episodes.").waitFor();
     assert.ok(reads >= 4);
     assert.deepEqual(errors, []);

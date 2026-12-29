@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -71,6 +73,10 @@ class FakeStats:
 class FakeStateStore:
     def __init__(self):
         self.last = None
+        self.base_path = Path(os.environ["CONFIG_BASE"])
+
+    def for_pair(self, *_a, **_kw):
+        return self
 
     def save_last(self, d):
         self.last = d
