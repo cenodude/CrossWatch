@@ -813,6 +813,7 @@ class Dispatcher:
         raw = ev.raw if isinstance(ev.raw, dict) else {}
         playing = raw.get("NowPlayingItem")
         item_id = playing.get("Id") if isinstance(playing, dict) else None
+        item_id = item_id or raw.get("_cw_item_id")
         if not identity:
             identity = [ev.title, ev.year, ev.ids]
         return json.dumps([id(sink), ev.server_uuid, ev.account, identity, item_id, ev.media_type, ev.season, ev.number], sort_keys=True)

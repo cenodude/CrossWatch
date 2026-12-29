@@ -716,6 +716,7 @@ class EmbyWatchService(MediaServerMarkPoller):
         return {
             "media_type": ev.media_type,
             "item_type": str((item.get("Type") if isinstance(item, Mapping) else None) or ""),
+            "item_id": item.get("Id") if isinstance(item, Mapping) else None,
             "ids": dict(ev.ids or {}),
             "title": ev.title,
             "year": ev.year,
@@ -890,6 +891,7 @@ class EmbyWatchService(MediaServerMarkPoller):
             "_cw_preserve_stop": preserve_stop,
             "_cw_stop_src": "poll-disappear",
             "_cw_item_type": meta.get("item_type") or "",
+            "_cw_item_id": meta.get("item_id"),
         }
         mt_raw = str(meta.get("media_type") or "").strip().lower()
         mt: MediaType = "episode" if mt_raw == "episode" else "movie"
