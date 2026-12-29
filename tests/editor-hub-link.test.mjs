@@ -1,6 +1,6 @@
 /* tests/editor-hub-link.test.mjs */
 /* CrossWatch - Editor rows link to the same title in the Hub */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -19,6 +19,7 @@ function linkFor(row, state, {policy = true, merged = false} = {}) {
       replaceChildren(...children) { this._text = ""; this.children = [...children]; },
       hasAttribute(name) { return Object.hasOwn(this, name); },
       querySelectorAll(selector) { return this.children.flatMap(child => [...(selector.split(",").includes(child.tag) ? [child] : []), ...(child.querySelectorAll?.(selector) || [])]); },
+      addEventListener() {}, removeAttribute(name) { delete this[name]; },
       setAttribute(name, value) { this[name] = value; }};
     elements.push(node);
     return node;

@@ -222,7 +222,7 @@ def test_retry_confirmation_uses_original_matched_event_keys(config_base, monkey
     target.index = {"tmdb:1318413@id:123456": movie(8), "tmdb:1318413@id:123457": movie(2000)}
     cleared = []
 
-    def clear(provider, keys):
+    def clear(provider, keys, instance=None):
         cleared.append((provider, set(keys)))
         return {}
 
@@ -252,7 +252,7 @@ def test_sync_clears_confirmed_retry_only_during_execution(config_base, monkeypa
     source.index, target.index = index(movie()), index(movie(8))
     cleared = []
 
-    def clear(provider, keys):
+    def clear(provider, keys, instance=None):
         cleared.append((provider, set(keys)))
         return {key: key for key in keys}
 

@@ -1,6 +1,6 @@
 # tests/test_wetrakr_sync.py
 # CrossWatch - WeTrakr sync contract, reads, verified writes and rate limits
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -1072,6 +1072,7 @@ def test_capture_page_activity_reaches_capture_progress(env, monkeypatch):
     from services import snapshots
 
     events = []
+    monkeypatch.setenv("CW_LOG_LEVEL", "info")
     monkeypatch.setattr(common, "log", _log.log)
     monkeypatch.setattr(snapshots, "record_capture_activity", lambda progress_id, **fields: events.append((progress_id, fields)))
     env.server.planning = [MOVIE, SHOW]

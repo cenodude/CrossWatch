@@ -37,7 +37,7 @@ test("Updated date reflects the local identity update, not the aniBridge publica
   const elements = new Map();
   const context = vm.createContext({window:{}, animeMappingBusy:false,
     document:{getElementById(id) {
-      if (!elements.has(id)) elements.set(id, {classList:{toggle() {}}, setAttribute() {}, removeAttribute() {}});
+      if (!elements.has(id)) elements.set(id, {classList:{toggle() {}}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {}});
       return elements.get(id);
     }},
   });
@@ -67,7 +67,7 @@ test("CW Anime DB shows its revision, how many apply and where they came from", 
   const elements = new Map();
   const context = vm.createContext({window:{}, animeMappingBusy:false,
     document:{getElementById(id) {
-      if (!elements.has(id)) elements.set(id, {classList:{toggle() {}}, setAttribute() {}, removeAttribute() {}});
+      if (!elements.has(id)) elements.set(id, {classList:{toggle() {}}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {}});
       return elements.get(id);
     }},
   });

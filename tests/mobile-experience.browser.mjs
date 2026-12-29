@@ -1,6 +1,6 @@
 /* tests/mobile-experience.browser.mjs */
 /* CrossWatch - Mobile sheet history, confirmation and keyboard behavior */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -169,14 +169,14 @@ test('Playlist edits remain open when discard is cancelled and close cleanly on 
   });
   await page.evaluate(() => { document.documentElement.dataset.tab = 'playlists'; document.body.insertAdjacentHTML('beforeend','<section id="page-playlists"></section>'); });
   await page.addScriptTag({url:'/assets/js/playlists.js'});
-  await page.locator('[data-action="toggle-advanced"]').click();
   await page.locator('[data-action="endpoint-new"]').click();
-  await page.locator('#pl-ep-name').fill('Weekend');
+  await page.locator('#pl-ep-list-create').click();
+  await page.locator('#pl-ep-create-name').fill('Weekend');
   await page.goBack();
   await page.locator('.cw-page-confirm[open]').waitFor();
   await page.locator('.cw-page-confirm').getByRole('button',{name:'Cancel',exact:true}).click();
   await page.locator('.cw-page-confirm').waitFor({state:'detached'});
-  assert.equal(await page.locator('#pl-ep-name').inputValue(),'Weekend');
+  assert.equal(await page.locator('#pl-ep-create-name').inputValue(),'Weekend');
   await page.goBack();
   await page.locator('.cw-page-confirm[open]').waitFor();
   await page.locator('.cw-page-confirm').getByRole('button',{name:'Continue',exact:true}).click();

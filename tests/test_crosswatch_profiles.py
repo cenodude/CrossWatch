@@ -1,6 +1,6 @@
 # tests/test_crosswatch_profiles.py
 # CrossWatch - Local tracker profile tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from pathlib import Path
@@ -2305,11 +2305,10 @@ def test_setup_wizard_uses_privacy_backdrop() -> None:
     assert "props?.backdropClassName || props?.backdropClass" in host
     assert "this.backdrop.className = 'cx-backdrop';" in host
     assert ".cx-backdrop.cw-welcome-setup-privacy-backdrop" in css
-    assert "blur(20px)" in css
-    assert "brightness(.24)" in css
+    assert ".cx-backdrop.cw-welcome-setup-privacy-backdrop{background:rgba(2,4,10,.99);}" in css
     assert ".cx-backdrop.cw-welcome-setup-privacy-backdrop:has(#setup-host)" in flat
     assert ".cx-backdrop.cw-welcome-setup-privacy-backdrop:has(#upg-host)" not in flat
-    assert "brightness(0.24)!important" in flat
+    assert "privacy-backdrop:has(#setup-host){background:rgba(2,4,10,0.99)!important;}" in flat
 
 
 def test_managed_pair_policy_filters_to_profile_instances() -> None:

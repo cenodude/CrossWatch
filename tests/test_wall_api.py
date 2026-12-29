@@ -96,7 +96,7 @@ def test_watchlist_preview_uses_cached_wall_version() -> None:
     assert 'params.set("known_version", cached.version)' in js
     assert "if (data?.not_modified && cached?.items?.length)" in js
     assert "preserveIfSame: true" in js
-    assert "function clearWatchlistPreview()" in js
+    assert "function clearWatchlistPreview(clearCache = true)" in js
     assert 'window.addEventListener("cw:sync-state-cleared", clearWatchlistPreview);' in js
     assert "key.startsWith(`${WALL_PREVIEW_CACHE_KEY}.`)" in js
 
@@ -111,7 +111,7 @@ def test_watchlist_preview_uses_shared_provider_branding() -> None:
     assert "PILL_CLASS_BY_PROVIDER" not in js
     assert 'cls: "p-provider"' in js
     assert "rgb: brand.tone?.rgb || \"\"" in js
-    assert "border:1px solid rgba(${rgb},.22)" in js
+    assert 'style="--pill-rgb:${esc(pill.rgb)}"' in js
     assert ".p-provider{color:rgb(var(--pill-rgb,208,217,255));" in css
 
 

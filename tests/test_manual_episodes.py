@@ -919,7 +919,7 @@ def test_punchplay_does_not_resend_when_it_cannot_tell(monkeypatch, error, singl
     assert len(keys) == expected
 
 
-@pytest.mark.parametrize("status,single,sent", [(503, True, 1), (500, True, 1), (429, True, 5), (503, False, 5), (500, False, 3)])
+@pytest.mark.parametrize("status,single,sent", [(503, True, 1), (500, True, 1), (429, True, 1), (503, False, 5), (500, False, 3)])
 def test_mdblist_does_not_resend_after_an_unclear_answer(monkeypatch, tmp_path, status, single, sent) -> None:
     calls: list[str] = []
 

@@ -1,6 +1,6 @@
 # tests/test_tracker_review.py
 # CrossWatch - Shared interactive import review and remembered sources
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 from unittest.mock import Mock
 
@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api import interactiveSyncAPI, syncAPI, trackerAPI
+from cw_platform.provider_instances import crosswatch_profile_root
 from cw_platform.tracker_store import TrackerStore
 from cw_platform.orchestrator._state_store import StateStore
 from providers.sync._mod_CROSSWATCH import OPS
@@ -210,11 +211,9 @@ def pending_import(config_base, monkeypatch):
 
 
 def test_new_tracker_is_only_created_after_selection_recheck_and_apply(pending_import):
-    from pathlib import Path
-
     cfg, session, pending, writes = pending_import
     before = deepcopy(cfg)
-    root = Path(pending["block"]["root_dir"])
+    root = crosswatch_profile_root(cfg["crosswatch"], pending["id"], pending["block"])
     interactive_sync.refresh(session, cfg, {})
     assert session.status == "review", session.message
     assert len(session.plan.rows) == 1
@@ -232,15 +231,13 @@ def test_new_tracker_is_only_created_after_selection_recheck_and_apply(pending_i
 
 @pytest.mark.parametrize("conflict", ["settings", "directory", "selection", "mapping"])
 def test_new_tracker_preapply_checks_do_not_create_an_empty_instance(pending_import, monkeypatch, conflict):
-    from pathlib import Path
-
     cfg, session, pending, writes = pending_import
     interactive_sync.refresh(session, cfg, {})
     selected = set(session.plan.rows)
     if conflict == "settings":
         cfg["runtime"]["debug"] = True
     elif conflict == "directory":
-        Path(pending["block"]["root_dir"]).mkdir(parents=True)
+        crosswatch_profile_root(cfg["crosswatch"], pending["id"], pending["block"]).mkdir(parents=True)
     elif conflict == "mapping":
         monkeypatch.setattr(interactive_sync, "mapping_version", lambda _: "changed")
     else:
@@ -254,8 +251,6 @@ def test_new_tracker_preapply_checks_do_not_create_an_empty_instance(pending_imp
 
 @pytest.mark.parametrize("fail_launch", [False, True])
 def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, fake_sources, monkeypatch, fail_launch):
-    from pathlib import Path
-
     monkeypatch.setattr(trackerAPI, "load_config", lambda: cfg)
     monkeypatch.setattr(interactiveSyncAPI, "load_config", lambda: cfg)
     monkeypatch.setattr(trackerAPI, "_sync_running", lambda: False)
@@ -276,7 +271,8 @@ def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, f
         assert response.status_code == 200, response.text
         sid = response.json()["session"]["id"]
         session = interactive_sync.SESSIONS[sid]
-        assert not Path(session.new_tracker["block"]["root_dir"]).exists()
+        tracker = session.new_tracker
+        assert not crosswatch_profile_root(cfg["crosswatch"], tracker["id"], tracker["block"]).exists()
         assert client.delete(f"/api/interactive-sync/{sid}").status_code == 200
     assert cfg == before
 

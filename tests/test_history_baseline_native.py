@@ -324,7 +324,7 @@ def test_promoted_failed_add_still_counts_as_run_unresolved(
     cleared: list[list[str]] = []
     monkeypatch.setattr(
         "cw_platform.orchestrator._pairs_oneway.clear_unresolved",
-        lambda _dst, _feature, keys: cleared.append(list(keys)) or {"ok": True},
+        lambda _dst, _feature, keys, instance=None: cleared.append(list(keys)) or {"ok": True},
     )
 
     summary = Orchestrator(_cfg("history")).run()

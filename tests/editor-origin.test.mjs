@@ -1,6 +1,6 @@
 /* tests/editor-origin.test.mjs */
 /* CrossWatch - Editor item origin row action and popover */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -21,6 +21,7 @@ function fakeDom() {
       querySelectorAll(selector) { return this.children.flatMap(child => [
         ...(selector.split(",").includes(child.tag) ? [child] : []), ...(child.querySelectorAll?.(selector) || []),
       ]); },
+      addEventListener() {}, removeAttribute(name) { delete this[name]; },
       setAttribute(name, value) { this[name] = value; }};
     elements.push(node);
     return node;

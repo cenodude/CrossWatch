@@ -40,7 +40,7 @@ test("Editor shows loading feedback while all helpers load concurrently",async()
   assert.match(root.innerHTML,/cw-side/);
   assert.doesNotMatch(root.innerHTML,/cw-editor-loading-head/);
   assert.equal(attributes.get("aria-busy"),"true");
-  assert.equal(pending.length,15);
+  assert.equal(pending.length,14);
   assert(!calls.includes("editor"));
   pending.slice(1).forEach(wait=>wait.resolve());
   await Promise.resolve();

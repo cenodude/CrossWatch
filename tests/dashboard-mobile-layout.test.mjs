@@ -1,6 +1,6 @@
 /* tests/dashboard-mobile-layout.test.mjs */
 /* CrossWatch dashboard layout storage isolation and recovery tests. */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -57,7 +57,7 @@ test('invalid stored mobile data falls back to usable defaults', () => {
   assert.equal(session(storage, true).readLayout().history.hidden, false);
 });
 
-test('profile mobile preferences remain separate from the main dashboard', () => {
+test('the Hub overview keeps its fixed layout and leaves the main dashboard alone', () => {
   const storage = new Map();
   const profile = session(storage, true, true);
   const layout = profile.readLayout();
@@ -65,5 +65,5 @@ test('profile mobile preferences remain separate from the main dashboard', () =>
   layout.history.hidden = true;
   profile.saveLayout(layout);
   assert.equal(session(storage, true).readLayout().history.hidden, false);
-  assert.equal(session(storage, true, true).readLayout().history.hidden, true);
+  assert.equal(session(storage, true, true).readLayout().history.hidden, false);
 });

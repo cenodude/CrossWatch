@@ -1,6 +1,6 @@
 # tests/test_assistant.py
 # CrossWatch - Built-in assistant settings, chat loop and wiki lookup tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -980,7 +980,7 @@ def test_assistant_ui_ships_for_admins_only() -> None:
     settings_js = english_source(Path("assets/js/assistant-settings.js").read_text("utf-8"))
     modals_js = english_source(Path("assets/js/modals.js").read_text("utf-8"))
 
-    for needle in ('id="assistant_settings"', "/assets/js/assistant-settings.js", "cwAboutMenuSelect('assistant')"):
+    for needle in ('id="assistant_settings"', "/assets/js/assistant-settings.js", 'id="cw-ask-button"'):
         assert needle in admin
         assert needle not in user
     for preset in ("openai", "gemini", "openrouter", "ollama", "lmstudio"):
@@ -1406,7 +1406,7 @@ def test_interactive_review_counts_proposed_removals_for_the_ai_button() -> None
     page_js = english_source(Path("assets/js/interactive-sync.js").read_text("utf-8"))
     analyzer_js = english_source(Path("assets/js/analyzer/index.js").read_text("utf-8"))
     assert "${aiButton()}" in page_js and 'report.outcome === "success"' in page_js and "c.removals || c.conflicts || c.attention" in page_js
-    assert 'sev === "error" || sev === "warn" ? aiAsk(' in analyzer_js and 'view !== "all" || mismatch ? aiAsk(' in analyzer_js
+    assert 'sev === "error" || sev === "warn" ? aiAsk(' in analyzer_js and 'view !== "all" || mismatch ? aiAskIcon(' in analyzer_js
     assert all("data-ai-analyze data-ai-question" in source for source in (page_js, analyzer_js))
 
 
