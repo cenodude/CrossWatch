@@ -10,7 +10,7 @@ import requests
 
 from providers.scrobble.emby import watch as emby_watch
 from providers.scrobble.jellyfin import watch as jellyfin_watch
-from providers.scrobble.scrobble import ScrobbleEvent
+from providers.scrobble.scrobble import Dispatcher, ScrobbleEvent
 
 RUNTIME = 60_000_000_000
 
@@ -108,3 +108,60 @@ def test_playback_continues_during_manual_mark_permission_backoff(monkeypatch, m
 
     assert [(ev.action, round(ev.progress)) for ev in dispatcher.events] == [("start", 10), ("start", 30), ("start", 50)]
     assert sum(path.startswith("/Users/u1/Items?") for path in paths) == 1
+
+
+class RecordingSink:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, int, str | None]] = []
+
+    def send(self, ev: ScrobbleEvent, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.sent.append((ev.action, round(ev.progress), ev.title))
+        return {"ok": True}
+
+
+def _item(pct: int, item_id: str, title: str, tmdb: str, show: str | None = None) -> dict[str, Any]:
+    sess = _session(pct)
+    sess["NowPlayingItem"] = {"Id": item_id, "Type": "Movie", "Name": title, "ProductionYear": 1995,
+                              "ProviderIds": {"Tmdb": tmdb}, "RunTimeTicks": RUNTIME}
+    if show:
+        sess["NowPlayingItem"].update({"Type": "Episode", "SeriesName": show, "ParentIndexNumber": 1, "IndexNumber": 1})
+    return sess
+
+
+HEAT = ("item-1", "Heat", "949")
+ALIEN = ("item-2", "Alien", "348")
+PILOT_A = ("item-3", "Pilot", "1001", "Show A")
+PILOT_B = ("item-4", "Pilot", "1002", "Show B")
+
+
+@pytest.mark.parametrize("module,cls,name", [(emby_watch, "EmbyWatchService", "emby"), (jellyfin_watch, "JellyfinWatchService", "jellyfin")])
+@pytest.mark.parametrize("plays,expected", [
+    ([(1, HEAT), None, None, (1, HEAT)], [("start", 1, "Heat"), ("stop", 1, "Heat"), ("start", 1, "Heat")]),
+    ([(98, HEAT), None, None, (98, ALIEN), None, None],
+     [("start", 98, "Heat"), ("stop", 98, "Heat"), ("start", 98, "Alien"), ("stop", 98, "Alien")]),
+    ([(98, HEAT), (98, ALIEN), None, None],
+     [("start", 98, "Heat"), ("stop", 98, "Heat"), ("start", 98, "Alien"), ("stop", 98, "Alien")]),
+    ([(98, PILOT_A), None, None, (98, PILOT_B), None, None],
+     [("start", 98, "Show A"), ("stop", 98, "Show A"), ("start", 98, "Show B"), ("stop", 98, "Show B")]),
+    ([(98, HEAT), None, None, (98, HEAT), None, None],
+     [("start", 98, "Heat"), ("stop", 98, "Heat"), ("start", 98, "Heat"), ("stop", 98, "Heat")]),
+], ids=["resume", "next-movie", "direct-switch", "same-episode-number", "rewatch"])
+def test_stops_for_missing_sessions_share_the_state_of_their_start(monkeypatch, module, cls, name, plays, expected) -> None:
+    monkeypatch.setattr(module, "_server_id", lambda *a, **k: "server")
+    monkeypatch.setattr(module, "_cw_update", lambda *a, **k: None)
+    monkeypatch.setattr(module, "_cw_update_payload", lambda *a, **k: None)
+    monkeypatch.setattr(module, "_enrich_episode_ids", lambda item, sess, ids, *a, **k: ids)
+    clock = {"now": 1_793_000_000.0}
+    monkeypatch.setattr(module.time, "time", lambda: clock["now"])
+    cfg = {name: {"server": "http://media.local", "access_token": "token"}, "scrobble": {"watch": {}, "trakt": {}}}
+    sink = RecordingSink()
+    service = getattr(module, cls)(dispatcher=Dispatcher([sink], cfg_provider=lambda: cfg), cfg_provider=lambda: cfg, quiet_startup=True)
+    service._log = lambda msg, level="INFO": None
+    monkeypatch.setattr(service, "_poll_manual_marks", lambda *a, **k: None)
+    sessions: list[dict[str, Any]] = []
+    monkeypatch.setattr(service, "_current_sessions", lambda _cfg: list(sessions))
+    for play in plays:
+        sessions[:] = [_item(play[0], *play[1])] if play else []
+        service._tick()
+        clock["now"] += 20
+    assert sink.sent == expected
