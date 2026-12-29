@@ -55,6 +55,7 @@ body:
         - label: AniList
         - label: BingeBase
         - label: CrossWatch
+        - label: CrossWatch Fetcher
         - label: Emby
         - label: FlickList
         - label: Floppy
@@ -130,6 +131,13 @@ body:
       label: Sync Output debug log
       description: For synchronization issues, clear Sync Output, reproduce the problem, click Debug, then attach or paste the redacted log.
       placeholder: "Attach the log or paste the relevant section."
+
+  - type: textarea
+    id: fetcher_report
+    attributes:
+      label: CrossWatch Fetcher report
+      description: For problems with a streaming service, choose Save report in the browser extension and attach the file. It holds no titles, names, addresses or tokens.
+      placeholder: "Attach the report."
 
   - type: textarea
     id: analyzer

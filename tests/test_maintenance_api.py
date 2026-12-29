@@ -29,6 +29,8 @@ def test_clear_provider_cache_preserves_user_runtime_files(tmp_path, monkeypatch
         "plex_recovery.sqlite3-journal",
         "plex_recovery.sqlite3-wal",
         "plex_recovery.sqlite3-shm",
+        "fetcher.sqlite3",
+        "fetcher.sqlite3-journal",
         "notifications.sqlite3",
         "notifications.sqlite3-journal",
         "notifications.sqlite3-wal",

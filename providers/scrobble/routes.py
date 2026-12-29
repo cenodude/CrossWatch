@@ -18,8 +18,8 @@ from cw_platform.identity_links import clean_identity_map, mapped_identities
 
 
 DEFAULT_INSTANCE_ID = "default"
-ROUTE_PROVIDERS = {"plex", "emby", "jellyfin", "kodi", "scrob", "stremio", "silo", "tofa"}
-ROUTE_SINGLE_ACCOUNT_PROVIDERS = {"stremio"}
+ROUTE_PROVIDERS = {"plex", "emby", "jellyfin", "kodi", "scrob", "stremio", "silo", "tofa", "fetcher"}
+ROUTE_SINGLE_ACCOUNT_PROVIDERS = {"stremio", "fetcher"}
 ROUTE_PROFILE_NAME_PROVIDERS = {"kodi"}
 ROUTE_SINKS = {"myanimelist", "kitsu", "plex", "jellyfin", "emby", "kodi", "trakt", "simkl", "mdblist", "crosswatch", "floppy", "punchplay", "bingebase", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo", "tofa", "nuvio", "stremio"}
 ROUTE_MEDIA_SINKS = {"plex", "jellyfin", "emby", "kodi"}

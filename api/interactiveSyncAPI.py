@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 from cw_platform.access_policy import request_user, user_can_access_pair, pair_profile_id, profile_allows_pair, profile_instances_map
 from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, normalize_overview_scope
 from cw_platform.config_base import load_config
-from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS
+from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS, REVIEW_FIELD
 from cw_platform.value_coercion import coerce_bool
 from services import interactive_sync as svc
 
@@ -49,6 +49,7 @@ class Selection(Revision):
     feature: str = Field(default="", max_length=32)
     result: str = Field(default="", max_length=32)
     q: str = Field(default="", max_length=256)
+    reason: str = Field(default="", max_length=80)
 
 
 class MappingChange(BaseModel):
@@ -236,7 +237,7 @@ def report_issues(sid: str, request: Request, offset: int = Query(default=0, ge=
 def rows(sid: str, request: Request, revision: int = Query(ge=0), offset: int = Query(default=0, ge=0),
          limit: int = Query(default=75, ge=1, le=200), feature: str = Query(default="", max_length=32),
          result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256),
-         selected_only: bool = False, editable_only: bool = False):
+         reason: str = Query(default="", max_length=80), selected_only: bool = False, editable_only: bool = False):
     with svc.LOCK:
         session = get_session(sid, request, load_config())
         if revision != session.revision:
@@ -244,7 +245,7 @@ def rows(sid: str, request: Request, revision: int = Query(ge=0), offset: int = 
         if session.store is None:
             raise HTTPException(409, "Wait for the plan to finish")
         return dict(ok=True, revision=session.revision, selection_version=session.selection_version,
-                    counts=dict(session.store.counts), **session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q,
+                    counts=dict(session.store.counts), **session.store.page(offset=offset, limit=limit, feature=feature, result=result, q=q, reason=reason,
                                                                           selected_only=selected_only, editable_only=editable_only))
 
 
@@ -252,7 +253,8 @@ def rows(sid: str, request: Request, revision: int = Query(ge=0), offset: int = 
 def export_review(sid: str, request: Request, revision: int = Query(ge=0),
                   selection_version: int = Query(ge=0), format: Literal["csv", "json"] = "csv",
                   scope: Literal["all", "filtered"] = "all", feature: str = Query(default="", max_length=32),
-                  result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256)):
+                  result: str = Query(default="", max_length=32), q: str = Query(default="", max_length=256),
+                  reason: str = Query(default="", max_length=80)):
     from services.interactive_sync_export import build_export, capture_export, export_chunks
 
     with svc.LOCK:
@@ -262,7 +264,7 @@ def export_review(sid: str, request: Request, revision: int = Query(ge=0),
         if session.status != "review" or session.store is None:
             raise HTTPException(409, "Build a complete plan before downloading")
         filename = f"crosswatch-review-{session.id}-r{session.revision}-{scope}.{format}"
-        snapshot = capture_export(session, scope=scope, feature=feature, result=result, q=q)
+        snapshot = capture_export(session, scope=scope, feature=feature, result=result, q=q, reason=reason)
     try:
         output = build_export(snapshot, format=format)
     finally:
@@ -281,7 +283,7 @@ def selection(sid: str, payload: Selection, request: Request):
         if session.status != "review" or session.store is None:
             raise HTTPException(409, "Build a complete plan before selecting changes")
         try:
-            session.store.select(payload.selected, ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q)
+            session.store.select(payload.selected, ids=payload.ids, feature=payload.feature, result=payload.result, q=payload.q, reason=payload.reason)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         session.selection_version += 1
@@ -320,7 +322,7 @@ def mapping_row(session, row_id):
 
 def prepare_mapping(row, corrected):
     item = deepcopy(row["item"])
-    for key in (*ID_KEYS, "_trakt_history_id", "history_id", "_simkl_history_id", "_plex_history_id", "_wetrakr_history_id", "watched_id", "play_id", "provider_item_id", "provider_event_id"):
+    for key in (*ID_KEYS, REVIEW_FIELD, "_trakt_history_id", "history_id", "_simkl_history_id", "_plex_history_id", "_wetrakr_history_id", "watched_id", "play_id", "provider_item_id", "provider_event_id"):
         item.pop(key, None)
     for key in ("type", "title", "year", "season", "episode", "series_title", "series_year", "show_ids", "part"):
         item.pop(key, None)

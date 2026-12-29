@@ -579,7 +579,8 @@ def api_config_save(request: Request, payload: dict[str, Any] = Body(...)) -> di
         pass
 
     cfg: dict[str, Any] = dict(merged or {})
-
+    if isinstance(current.get("fetcher"), dict):
+        cfg["fetcher"] = current["fetcher"]
 
     sc = cfg.setdefault("scrobble", {})
     sc_enabled = bool(sc.get("enabled", False))

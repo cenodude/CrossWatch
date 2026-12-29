@@ -262,7 +262,7 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
+from ..id_map import REVIEW_FIELD, migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ._anime_kinds import learn_anime_kinds, match_type as _match_type, split_merged_rows, with_anime_kinds
 from ..anime_mapping.service import (
@@ -2149,6 +2149,15 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     post_apply_add_res: dict[str, Any] | None = None
     cancelled = cancelled or bool(cancel_requested())
 
+    if review is not None and review.confirmed and not (cancelled or dry_run_flag):
+        confirm = getattr(src_ops, "confirm", None)
+        if callable(confirm):
+            try:
+                confirm(src_cfg, list(review.confirmed), feature=feature)
+            except Exception as exc:
+                emit("debug", msg="review.confirm_failed", provider=src, feature=feature, error=type(exc).__name__)
+        review.confirmed.clear()
+
     if matched_history_keys and not (cancelled or dry_run_flag or src_down or dst_down or src_suspect or dst_suspect):
         resolved = clear_matched_history_retries(dst, matched_history_keys, instance=dst_cfg.get("_cw_provider_instance"))
         if resolved:
@@ -2617,7 +2626,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if not isinstance(v, Mapping):
                         continue
 
-                    if v.get("_cw_persist") is False or v.get("_cw_transient") is True or v.get("_cw_skip_persist") is True:
+                    if v.get("_cw_persist") is False or v.get("_cw_transient") is True or v.get("_cw_skip_persist") is True or v.get(REVIEW_FIELD):
                         continue
 
                     pobj = v.get(pkey)

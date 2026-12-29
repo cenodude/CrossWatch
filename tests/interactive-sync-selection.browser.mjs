@@ -23,7 +23,8 @@ async function fixture(t, theme) {
     features:["history"],notices:[{feature:"history",provider:"SCROB",reason:"Status mapping",detail:"A provider entry needs attention."}]};
   const counts = () => ({changes:rows.length,selected:rows.filter(row => row.selected).length,attention:rows.filter(row => !row.selectable).length,conflicts:0});
   const matches = (row, filters) => (!filters.q || row.item.title.toLowerCase().includes(filters.q.toLowerCase()))
-    && (!filters.feature || filters.feature === row.feature) && (!filters.result || filters.result === row.result);
+    && (!filters.feature || filters.feature === row.feature) && (!filters.result || filters.result === row.result) && (!filters.reason || filters.reason === row.reason_label);
+  const reasons = found => [...found.reduce((all, row) => row.reason_label ? all.set(row.reason_label, (all.get(row.reason_label) || 0) + 1) : all, new Map())].map(([reason, count]) => ({reason, count}));
   await page.route("https://sync.test/**", async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.startsWith("/assets/")) {
@@ -44,6 +45,7 @@ async function fixture(t, theme) {
       const offset = Number(url.searchParams.get("offset") || 0), limit = Number(url.searchParams.get("limit") || 75);
       return route.fulfill({json:{items:filtered.slice(offset, offset + limit),total:filtered.length,
         selectable:filtered.filter(row => row.selectable).length,selected:filtered.filter(row => row.selected).length,
+        reasons:reasons(rows.filter(row => matches(row, {...Object.fromEntries(url.searchParams), reason:""}))),
         offset,limit,counts:counts(),selection_version:state.selection_version}});
     }
     if (url.pathname === "/api/interactive-sync/test") return route.fulfill({json:{...state,counts:counts()}});
@@ -120,3 +122,21 @@ for (const theme of ["original","flat-dark","flat-light"]) {
     assert.equal(await page.locator('[data-action="apply"]').isDisabled(), true);
   });
 }
+
+test("reason filter shows only when there are reasons and selects only that reason", async t => {
+  const {page,rows,selections} = await fixture(t, "flat-dark");
+  const filter = page.locator('[data-filter="reason"]');
+  assert.equal(await filter.count(), 0);
+  rows.forEach((row, i) => { if (i < 20) Object.assign(row, {result:"unresolved", reason_label:i < 15 ? "Not sure if you finished it" : "No media ID <b>"}); });
+  await page.locator('[data-filter="result"]').selectOption("unresolved");
+  await filter.waitFor();
+  assert.deepEqual(await filter.locator("option").allTextContents(), ["All reasons", "Not sure if you finished it (15)", "No media ID <b> (5)"]);
+  await filter.selectOption("Not sure if you finished it");
+  await page.waitForFunction(() => document.querySelectorAll("[data-select]").length === 15 && !document.querySelector('[data-action="select"]').disabled);
+  await page.locator('[data-action="select"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-action="apply"]')?.textContent.includes("(15)"));
+  assert.equal(selections.at(-1).reason, "Not sure if you finished it");
+  assert.equal(rows.filter(row => row.selected).length, 15);
+  await page.locator('[data-filter="result"]').selectOption("update");
+  await page.waitForFunction(() => !document.querySelector('[data-filter="reason"]') && document.querySelectorAll("[data-select]").length === 70);
+});

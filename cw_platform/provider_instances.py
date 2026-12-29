@@ -453,6 +453,8 @@ def get_provider_block(cfg: Mapping[str, Any], provider_name: str, instance_id: 
         inst_block = dict(insts.get(inst) or {})
         merged_base = dict(base_block or {})
         merged_base.pop(_INSTANCES_KEY, None)
+        if key == "fetcher":
+            merged_base = {}
         return _with_crosswatch_profile_defaults(
             provider_name,
             base_block,

@@ -72,7 +72,7 @@ export function undatedAsTodayAllowed(state) {
 }
 
 export function historyRemoveAllowed(state) {
-  return !["tautulli", "tracearr"].some(name => same(state?.src, name));
+  return !["tautulli", "tracearr", "fetcher"].some(name => same(state?.src, name));
 }
 
 export function featureAllowedForPair(state, feature) {

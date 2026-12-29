@@ -1140,6 +1140,23 @@
           "stepTitle": "选择文件夹和质量",
           "stepCopy": "设置新剧集的存储位置"
         }
+      },
+      "fetcher": {
+        "browsers": "浏览器",
+        "title": "CrossWatch Fetcher",
+        "intro": "在你自己的浏览器中读取流媒体观看记录，并发送到 CrossWatch。",
+        "connectYourBrowser": "连接你的浏览器",
+        "journey": "在浏览器中安装 CrossWatch Fetcher 并输入下方地址，随后 CrossWatch 会请你批准该浏览器。",
+        "step1": "安装",
+        "step1Hint": "将扩展添加到浏览器",
+        "step2": "批准",
+        "step2Hint": "在扩展中输入此地址并批准",
+        "step3": "选择服务",
+        "step3Hint": "在扩展中开启你的服务",
+        "services": "服务",
+        "servicesHint": "查看检查的内容和时间",
+        "servicesTitle": "流媒体服务",
+        "servicesCopy": "无法匹配的标题会显示在交互式同步中。"
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "添加追踪器",
       "anotherMetadata": "连接另一个元数据源。",
       "anotherService": "连接另一个服务。",
-      "requestServer": "添加请求服务器"
+      "requestServer": "添加请求服务器",
+      "browser": "连接浏览器"
     },
     "instances": {
       "max_one": "已达到最多 {{count}} 个实例。",
@@ -1185,7 +1203,8 @@
       "others": "其他",
       "metadata": "元数据",
       "profiles": "个人资料",
-      "requests": "请求与下载"
+      "requests": "请求与下载",
+      "streaming": "流媒体服务"
     },
     "metaItems": {
       "tmdb": "TMDb 元数据",
@@ -1207,7 +1226,8 @@
       "clients": "管理媒体用户端连接。",
       "metadata": "管理元数据服务和映射。",
       "others": "管理监控连接。",
-      "requests": "管理用于获取缺失影视的服务器。"
+      "requests": "管理用于获取缺失影视的服务器。",
+      "streaming": "从浏览器导入你的流媒体观看记录。"
     },
     "scrobbleOnly": "仅限播放记录上报（播放监控或事件回调）",
     "beta": "测试版",
@@ -1917,7 +1937,14 @@
         "andCode": "以及此代码。"
       },
       "loadLibraries": "加载媒体库",
-      "delete": "删除"
+      "delete": "删除",
+      "fetcher": {
+        "lastSeen": "上次在线 {{time}}",
+        "notSeen": "尚未在线",
+        "remove": "移除",
+        "address": "扩展使用的地址",
+        "get": "获取扩展"
+      }
     },
     "su": {
       "notFound": "此连接实例已不存在。",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "添加影视前请选择质量配置。",
         "quality_profile_missing": "所选质量配置在 {{name}} 上已不存在。",
         "tag_missing": "所选的某个标签在 {{name}} 上已不存在。保存设置即可移除。"
+      }
+    },
+    "fetcher": {
+      "chooseServices": "浏览器已连接。请在扩展中开启你的服务。",
+      "check": "立即检查",
+      "turnOff": "关闭",
+      "forget": "删除已存储的条目",
+      "forgetAsk": "删除已存储的 {{name}} 条目并关闭 {{name}}？已同步的观看会保留在原处。",
+      "state": {
+        "off": "关闭",
+        "waiting": "正在等待浏览器",
+        "readingOf": "正在读取 {{done}}/{{total}}",
+        "reading_one": "正在读取，目前 {{count}} 条",
+        "reading_other": "正在读取，目前 {{count}} 条",
+        "details": "正在读取详情，剩余 {{count}}",
+        "matching": "正在查找标题，剩余 {{count}}",
+        "asked": "浏览器打开时会在 1 分钟内检查",
+        "checked": "上次检查：{{time}}",
+        "live": "上次播放 {{time}}",
+        "noLive": "尚未播放",
+        "login": "请在浏览器中登录 {{name}}",
+        "changed": "CrossWatch Fetcher 需要更新才能支持 {{name}}",
+        "profile": "当前打开的是另一个 {{name}} 个人资料。打开 {{profile}} 以继续",
+        "waits": "{{name}} 没有响应。将于 {{time}} 重试",
+        "failed": "无法读取 {{name}}"
+      },
+      "connect": {
+        "title": "连接此浏览器？",
+        "wants": "{{name}} 想要向 CrossWatch 发送流媒体观看记录。",
+        "notYours": "此请求并非来自此浏览器。仅当你的扩展显示此代码时才连接。",
+        "connection": "连接",
+        "connect": "连接",
+        "done": "浏览器已连接",
+        "doneHint": "返回扩展以选择你的流媒体服务。你可以关闭此标签页。",
+        "cancelled": "未连接",
+        "cancelledHint": "此浏览器不会获得访问权限。你可以关闭此标签页。",
+        "notAllowed": "你的账号无法连接浏览器，请联系管理员。"
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "项目",
       "featureDestination": "功能／目的地",
       "reason": "原因",
+      "allReasons": "所有原因",
       "loadingItems": "正在加载项目详细信息…",
       "noMatching": "没有符合的项目。",
       "loading": "加载中...",
@@ -2798,7 +2863,8 @@
       "saving": "保存中...",
       "saveChanges": "保存变更",
       "different": "来源和目的地必须使用不同的服务或实例",
-      "confirmDelete": "确认删除"
+      "confirmDelete": "确认删除",
+      "fetcherNoFilter": "CrossWatch Fetcher 只发送你确认的个人资料，因此没有用户筛选。"
     },
     "page": {
       "peopleLinked_one": "已链接 {{count}} 个人",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "忽略已弃剧",
       "anime": "动画",
       "animeEpisodeMapping": "动画集数映射",
-      "removeUnavailable": "当 Tautulli 或 Tracearr 为来源时无法使用移除。它们只会导入观看记录。",
+      "removeUnavailable": "当 {{source}} 为来源时无法使用移除。它只会导入观看记录。",
       "enableAnimeHistory": "为集数观看记录启用全局动画 ID 映射。",
       "playsRewatch": "在服务之间同步播放记录。重看需要支持事件的服务；SIMKL 需要 Pro/VIP。不建议使用移除。",
       "playsNoRewatch": "在服务之间同步播放记录。只有在两侧都支持事件观看记录时才能使用重看；SIMKL 需要 Pro/VIP。",

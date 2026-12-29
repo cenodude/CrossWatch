@@ -79,6 +79,35 @@ def test_unknown_date_skips_remain_visible_across_review_pages(actionable):
         store.close()
 
 
+def test_reason_filter_selects_and_downloads_only_that_reason(api_client):
+    from cw_platform.id_map import REVIEW_FIELD
+
+    client, session, api = api_client
+    session.close()
+    session.store = ReviewStore()
+    session.plan = InteractivePlan(rows=session.store.rows, conflicts=session.store.conflicts, copy_rows=False)
+    unsure = [{**item(i), REVIEW_FIELD: "finish_unknown"} for i in range(100)]
+    untitled = [{"type": "movie", "title": f"Film {i}", "ids": {}} for i in range(5)]
+    session.plan.filter("history", "DST", "default", "add", [*unsure, *untitled, item(500), {**item(501), "_cw_episode_group": "A"}], source="SRC")
+    session.store.finish()
+    url, unknown = f"/api/interactive-sync/{session.id}", "Not sure if you finished it"
+    def page(**params):
+        return client.get(f"{url}/rows", params=dict(revision=1, **params)).json()
+
+    everything = page()
+    assert everything["total"] == 107 and [row["count"] for row in everything["reasons"]] == [100, 5]
+    missing = everything["reasons"][1]["reason"]
+    assert everything["reasons"][0]["reason"] == unknown and missing.startswith("No media ID")
+    found = page(reason=unknown)
+    assert (found["total"], found["selectable"], found["selected"], len(found["items"])) == (100, 100, 0, 75)
+    assert found["reasons"] == everything["reasons"] and page(reason=unknown, offset=75)["total"] == 100
+    assert page(result="add")["reasons"] == [] and page(q="Film 3")["reasons"] == [dict(reason=missing, count=1)]
+    chosen = client.post(f"{url}/selection", json=dict(revision=1, selection_version=0, selected=True, reason=unknown))
+    assert chosen.json()["counts"]["selected"] == 102 and page(reason=missing)["selected"] == 0
+    exported = client.get(f"{url}/export", params=dict(revision=1, selection_version=1, format="json", scope="filtered", reason=missing)).json()
+    assert exported["filters"]["reason"] == missing and exported["exported_rows"] == 5
+
+
 def test_mapping_rows_filter_selection_before_paging(api_client):
     client, session, api = api_client
     session.close()

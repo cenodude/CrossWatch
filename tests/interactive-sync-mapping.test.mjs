@@ -24,7 +24,7 @@ test("status conflicts show actual labels and default to leaving both sides unch
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
     session:{status:"review",pair:{source:"ANILIST",target:"SIMKL"},counts:{changes:1,selected:0,conflicts:1},features:["history"]},
     pageData:{total:2,items:[row,update]},page:0,PAGE_SIZE:100,pageLoading:false,downloadOpen:false,downloading:false,
-    query:"",feature:"",result:"",labels:{update:"Update"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
+    query:"",feature:"",result:"",reason:"",labels:{update:"Update"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
     esc:value=>String(value ?? ""),endpoint:p=>p,progressHTML:()=>"",number:value=>Number(value || 0),title:item=>item.title,
     reasonDetailsHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>""};
   vm.createContext(context);
@@ -381,7 +381,7 @@ test("report issues preserve and escape the additional provider hint", () => {
   const fn = source.slice(source.indexOf("  function matchDetailsHTML(row)"), source.indexOf("  function reportHTML()"));
   const row = {item:{title:"Movie"},reason:"write_failed",hint:"<provider_hint>",explanation:"Could not mark watched"};
   const context = {session:{report:{issue_count:1,features:[]}},pageData:{total:1,items:[row]},PAGE_SIZE:75,page:0,
-    pageLoading:false,query:"",feature:"",result:"",labels:{},endpoint:()=>"EMBY",title:item=>item.title,
+    pageLoading:false,query:"",feature:"",result:"",reason:"",labels:{},endpoint:()=>"EMBY",title:item=>item.title,
     number:value=>Number(value || 0),matchDetailsHTML:()=>"",
     esc:value=>String(value ?? "").replaceAll("<","&lt;").replaceAll(">","&gt;")};
   vm.createContext(context);
@@ -437,7 +437,7 @@ test("failed plans identify partial progress proposals and expose failure detail
       features:["progress"],notices:[{event:"feature:error",feature:"history",provider:"WETRAKR",side:"source",route:"WETRAKR to FLOPPY",reason:"feature:error",
         detail:"Provider <diagnostic>",error:"History <failure>"}]},
     pageData:{total:2,items:rows},page:0,PAGE_SIZE:100,pageLoading:false,downloadOpen:false,downloading:false,noticesExpanded:null,
-    query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
+    query:"",feature:"",result:"",reason:"",labels:{add:"Add"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
     esc:value=>String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;"),
     endpoint:(p,i)=>p,progressHTML:()=>"",number:value=>Number(value || 0),title:item=>item.title,
     value:()=>"25%",reasonDetailsHTML:()=>"",reportHTML:()=>"Completed report"};
@@ -590,7 +590,7 @@ test("Tracker import reviews use the shared selection controls without permanent
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
     session:{tracker_import:true,status:"review",pair:{source:"TRAKT",target:"CROSSWATCH"},counts:{changes:1,selected:1},features:["history"]},
     pageData:{total:1,items:[{id:"one",key:"tmdb:949",item:{type:"movie",title:"Heat"},feature:"history",operation:"add",result:"add",provider:"CROSSWATCH",selectable:true,selected:true}]},
-    page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,
+    page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",reason:"",labels:{add:"Add"},pending:()=>false,
     origin:()=>["tracker","Tracker"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",
     number:value=>Number(value||0),title:item=>item.title,value:()=>"",reasonDetailsHTML:()=>""};
   vm.createContext(context);
@@ -613,7 +613,7 @@ test("Review footer explains the one-time dry run confirmation", () => {
   const context = {host:{contains:()=>false,querySelector:()=>null,innerHTML:""},document:{activeElement:null},window:{},
     session:{dry_run:true,status:"review",pair:{source:"WETRAKR",target:"FLOPPY"},counts:{changes:1,selected:1},features:["history"]},
     pageData:{total:1,items:[{id:"one",key:"tmdb:949",item:{type:"movie",title:"Heat"},feature:"history",operation:"add",result:"add",provider:"FLOPPY",selectable:true,selected:true}]},
-    page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,
+    page:0,PAGE_SIZE:75,pageLoading:false,downloadOpen:false,query:"",feature:"",result:"",reason:"",labels:{add:"Add"},pending:()=>false,
     origin:()=>["sync","Synchronization"],aiButton:()=>"",esc:value=>String(value??""),endpoint:value=>value,progressHTML:()=>"",statusMappingHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",
     number:value=>Number(value||0),title:item=>item.title,value:()=>"",reasonDetailsHTML:()=>""};
   vm.createContext(context);
@@ -691,7 +691,7 @@ test("review rows name instances, keep episode lines short and point the route t
     window:{CW:{ProviderMeta:{label:p=>p,instanceLabel:(p,i)=>labelsByInstance[i] || i}}},
     session:{status:"review",pair:{source:"PLEX",source_instance:"P01",target:"MOVIEPARADISE",mode:"one-way"},counts:{changes:2,selected:0,conflicts:0},features:["progress","history"]},
     pageData:{total:2,items:rows},page:0,PAGE_SIZE:100,pageLoading:false,downloadOpen:false,downloading:false,
-    query:"",feature:"",result:"",labels:{add:"Add"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
+    query:"",feature:"",result:"",reason:"",labels:{add:"Add"},pending:()=>false,origin:()=>["main","Main"],aiButton:()=>"",
     esc:value=>String(value ?? ""),endpoint:p=>p,progressHTML:()=>"",number:value=>Number(value || 0),
     title:item=>item.series_title ? `${item.series_title} · S01E02` : item.title,
     reasonDetailsHTML:()=>"",noticesHTML:()=>"",guardsHTML:()=>"",syncUserName:(p,i)=>`user ${i}`};

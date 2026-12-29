@@ -1140,6 +1140,23 @@
           "stepTitle": "Chọn thư mục và chất lượng",
           "stepCopy": "Đặt nơi lưu phim bộ mới"
         }
+      },
+      "fetcher": {
+        "browsers": "Trình duyệt",
+        "title": "CrossWatch Fetcher",
+        "intro": "Đọc lịch sử phát trực tuyến trong chính trình duyệt của bạn và gửi đến CrossWatch.",
+        "connectYourBrowser": "Kết nối trình duyệt của bạn",
+        "journey": "Cài CrossWatch Fetcher vào trình duyệt và nhập địa chỉ bên dưới. Sau đó CrossWatch sẽ yêu cầu bạn phê duyệt trình duyệt.",
+        "step1": "Cài đặt",
+        "step1Hint": "Thêm tiện ích vào trình duyệt",
+        "step2": "Phê duyệt",
+        "step2Hint": "Nhập địa chỉ này vào tiện ích và phê duyệt",
+        "step3": "Chọn dịch vụ",
+        "step3Hint": "Bật các dịch vụ của bạn trong tiện ích",
+        "services": "Dịch vụ",
+        "servicesHint": "Xem nội dung và thời điểm đã kiểm tra",
+        "servicesTitle": "Dịch vụ phát trực tuyến",
+        "servicesCopy": "Các tựa không khớp sẽ hiển thị trong Đồng bộ tương tác."
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "Thêm trình theo dõi",
       "anotherMetadata": "Kết nối một nguồn siêu dữ liệu khác.",
       "anotherService": "Kết nối một dịch vụ khác.",
-      "requestServer": "Thêm máy chủ yêu cầu"
+      "requestServer": "Thêm máy chủ yêu cầu",
+      "browser": "Kết nối trình duyệt"
     },
     "instances": {
       "max_one": "Đã đạt tối đa {{count}} kết nối.",
@@ -1185,7 +1203,8 @@
       "others": "Khác",
       "metadata": "Siêu dữ liệu",
       "profiles": "Hồ sơ",
-      "requests": "Yêu cầu và tải xuống"
+      "requests": "Yêu cầu và tải xuống",
+      "streaming": "Dịch vụ phát trực tuyến"
     },
     "metaItems": {
       "tmdb": "TMDb Siêu dữ liệu",
@@ -1207,7 +1226,8 @@
       "clients": "Quản lý kết nối ứng dụng nội dung.",
       "metadata": "Quản lý dịch vụ siêu dữ liệu và ánh xạ.",
       "others": "Quản lý kết nối giám sát.",
-      "requests": "Quản lý các máy chủ lấy những tựa còn thiếu."
+      "requests": "Quản lý các máy chủ lấy những tựa còn thiếu.",
+      "streaming": "Đưa lịch sử phát trực tuyến vào từ trình duyệt của bạn."
     },
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
     "beta": "Thử nghiệm",
@@ -1917,7 +1937,14 @@
         "andCode": "và mã này."
       },
       "loadLibraries": "Tải thư viện",
-      "delete": "Xóa"
+      "delete": "Xóa",
+      "fetcher": {
+        "lastSeen": "Lần cuối thấy {{time}}",
+        "notSeen": "Chưa thấy",
+        "remove": "Gỡ bỏ",
+        "address": "Địa chỉ cho tiện ích",
+        "get": "Tải tiện ích"
+      }
     },
     "su": {
       "notFound": "Cấu hình kết nối này không còn tồn tại.",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "Chọn hồ sơ chất lượng trước khi thêm tựa.",
         "quality_profile_missing": "Hồ sơ chất lượng đã chọn không còn trên {{name}}.",
         "tag_missing": "Một thẻ đã chọn không còn trên {{name}}. Lưu cài đặt để gỡ bỏ."
+      }
+    },
+    "fetcher": {
+      "chooseServices": "Trình duyệt đã được kết nối. Hãy bật các dịch vụ trong tiện ích.",
+      "check": "Kiểm tra ngay",
+      "turnOff": "Tắt",
+      "forget": "Xóa các mục đã lưu",
+      "forgetAsk": "Xóa các mục {{name}} đã lưu và tắt {{name}}? Các lượt xem đã đồng bộ vẫn được giữ nguyên.",
+      "state": {
+        "off": "Tắt",
+        "waiting": "Đang chờ trình duyệt",
+        "readingOf": "Đang đọc {{done}} trên {{total}}",
+        "reading_one": "Đang đọc, đã có {{count}} mục",
+        "reading_other": "Đang đọc, đã có {{count}} mục",
+        "details": "Đang đọc chi tiết, còn {{count}}",
+        "matching": "Đang tìm tựa, còn {{count}}",
+        "asked": "Sẽ kiểm tra trong vòng 1 phút khi trình duyệt đang mở",
+        "checked": "Kiểm tra lần cuối {{time}}",
+        "live": "Phát lần cuối {{time}}",
+        "noLive": "Chưa phát gì",
+        "login": "Đăng nhập {{name}} trong trình duyệt",
+        "changed": "CrossWatch Fetcher cần cập nhật cho {{name}}",
+        "profile": "Một hồ sơ {{name}} khác đang mở. Mở {{profile}} để tiếp tục",
+        "waits": "{{name}} không phản hồi. Thử lại lúc {{time}}",
+        "failed": "Không thể đọc {{name}}"
+      },
+      "connect": {
+        "title": "Kết nối trình duyệt này?",
+        "wants": "{{name}} muốn gửi lịch sử phát trực tuyến đến CrossWatch.",
+        "notYours": "Yêu cầu này không đến từ trình duyệt này. Chỉ kết nối nếu tiện ích của bạn hiển thị mã này.",
+        "connection": "Kết nối",
+        "connect": "Kết nối",
+        "done": "Đã kết nối trình duyệt",
+        "doneHint": "Quay lại tiện ích để chọn dịch vụ phát trực tuyến. Bạn có thể đóng thẻ này.",
+        "cancelled": "Chưa kết nối",
+        "cancelledHint": "Trình duyệt này không được cấp quyền truy cập. Bạn có thể đóng thẻ này.",
+        "notAllowed": "Tài khoản của bạn không thể kết nối trình duyệt. Hãy hỏi quản trị viên."
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "Mục",
       "featureDestination": "Tính năng / đích",
       "reason": "Lý do",
+      "allReasons": "Mọi lý do",
       "loadingItems": "Đang tải chi tiết mục…",
       "noMatching": "Không có mục khớp.",
       "loading": "Đang tải...",
@@ -2798,7 +2863,8 @@
       "saving": "Đang lưu...",
       "saveChanges": "Lưu thay đổi",
       "different": "Nguồn và đích phải dùng dịch vụ hoặc kết nối khác nhau",
-      "confirmDelete": "Xác nhận xóa"
+      "confirmDelete": "Xác nhận xóa",
+      "fetcherNoFilter": "CrossWatch Fetcher chỉ gửi hồ sơ bạn đã xác nhận, nên không có bộ lọc người dùng."
     },
     "page": {
       "peopleLinked_one": "{{count}} người đã liên kết",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "Bỏ qua mục bỏ dở",
       "anime": "Anime",
       "animeEpisodeMapping": "Ánh xạ tập anime",
-      "removeUnavailable": "Không thể gỡ khi Tautulli hoặc Tracearr là nguồn. Chúng chỉ nhập lịch sử xem.",
+      "removeUnavailable": "Không thể gỡ khi {{source}} là nguồn. Nguồn này chỉ nhập lịch sử xem.",
       "enableAnimeHistory": "Bật Ánh xạ ID anime toàn cục cho lịch sử tập.",
       "playsRewatch": "Đồng bộ lượt phát giữa các dịch vụ. Xem lại cần dịch vụ hỗ trợ sự kiện; SIMKL cần Pro/VIP. Không khuyến nghị gỡ.",
       "playsNoRewatch": "Đồng bộ lượt phát giữa các dịch vụ. Xem lại chỉ khả dụng khi cả hai bên hỗ trợ lịch sử theo sự kiện; SIMKL cần Pro/VIP.",

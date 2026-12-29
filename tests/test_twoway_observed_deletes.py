@@ -10,7 +10,7 @@ import pytest
 
 from cw_platform.id_map import canonical_key
 from cw_platform.orchestrator import _pairs_twoway
-from providers.sync import _mod_ANILIST, _mod_PLEX, _mod_TAUTULLI, _mod_TRACEARR
+from providers.sync import _mod_ANILIST, _mod_FETCHER, _mod_PLEX, _mod_TAUTULLI, _mod_TRACEARR
 
 
 class Planned(BaseException):
@@ -148,7 +148,7 @@ def test_same_id_deletion_still_removes_peer(config_base, monkeypatch, feature, 
     assert plan["add_to_A"] == plan["add_to_B"] == 0
 
 
-@pytest.mark.parametrize("provider", [_mod_ANILIST, _mod_PLEX, _mod_TAUTULLI, _mod_TRACEARR])
+@pytest.mark.parametrize("provider", [_mod_ANILIST, _mod_FETCHER, _mod_PLEX, _mod_TAUTULLI, _mod_TRACEARR])
 @pytest.mark.parametrize("side", ["A", "B"])
 def test_native_provider_missing_row_does_not_remove_peer(config_base, monkeypatch, provider, side):
     caps = deepcopy(provider.OPS.capabilities())

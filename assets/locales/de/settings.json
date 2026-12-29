@@ -1140,6 +1140,23 @@
           "stepTitle": "Ordner und Qualität wählen",
           "stepCopy": "Lege fest, wo neue Serien gespeichert werden"
         }
+      },
+      "fetcher": {
+        "browsers": "Browser",
+        "title": "CrossWatch Fetcher",
+        "intro": "Liest deinen Streaming-Verlauf in deinem eigenen Browser und sendet ihn an CrossWatch.",
+        "connectYourBrowser": "Verbinde deinen Browser",
+        "journey": "Installiere CrossWatch Fetcher in deinem Browser und gib die Adresse unten ein. CrossWatch bittet dich dann, den Browser zu bestätigen.",
+        "step1": "Installieren",
+        "step1Hint": "Füge die Erweiterung deinem Browser hinzu",
+        "step2": "Bestätigen",
+        "step2Hint": "Gib diese Adresse in der Erweiterung ein und bestätige",
+        "step3": "Dienste wählen",
+        "step3Hint": "Schalte deine Dienste in der Erweiterung ein",
+        "services": "Dienste",
+        "servicesHint": "Sieh, was wann geprüft wurde",
+        "servicesTitle": "Streaming-Dienste",
+        "servicesCopy": "Titel ohne Zuordnung erscheinen unter Interaktiver Abgleich."
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "Tracker hinzufügen",
       "anotherMetadata": "Weitere Metadatenquelle verbinden.",
       "anotherService": "Weiteren Dienst verbinden.",
-      "requestServer": "Anfrageserver hinzufügen"
+      "requestServer": "Anfrageserver hinzufügen",
+      "browser": "Browser verbinden"
     },
     "instances": {
       "max_one": "Höchstens {{count}} Instanz erreicht.",
@@ -1185,7 +1203,8 @@
       "others": "Andere",
       "metadata": "Metadaten",
       "profiles": "Profile",
-      "requests": "Anfragen und Downloads"
+      "requests": "Anfragen und Downloads",
+      "streaming": "Streamingdienste"
     },
     "metaItems": {
       "tmdb": "TMDb-Metadaten",
@@ -1207,7 +1226,8 @@
       "clients": "Verbindungen zu Medien-Clients verwalten.",
       "metadata": "Metadaten-Anbieter und Zuordnungen verwalten.",
       "others": "Überwachungs-Verbindungen verwalten.",
-      "requests": "Verwalte die Server, die fehlende Titel beschaffen."
+      "requests": "Verwalte die Server, die fehlende Titel beschaffen.",
+      "streaming": "Hol deinen Streaming-Verlauf aus deinem Browser."
     },
     "scrobbleOnly": "Nur Scrobble (Watcher oder Webhook)",
     "beta": "Beta",
@@ -1917,7 +1937,14 @@
         "andCode": "und diesen Code."
       },
       "loadLibraries": "Mediatheken laden",
-      "delete": "Löschen"
+      "delete": "Löschen",
+      "fetcher": {
+        "lastSeen": "Zuletzt gesehen {{time}}",
+        "notSeen": "Noch nicht gesehen",
+        "remove": "Entfernen",
+        "address": "Adresse für die Erweiterung",
+        "get": "Erweiterung holen"
+      }
     },
     "su": {
       "notFound": "Diese Verbindungsinstanz gibt es nicht mehr.",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "Wähle ein Qualitätsprofil, bevor du Titel hinzufügst.",
         "quality_profile_missing": "Das gewählte Qualitätsprofil existiert auf {{name}} nicht mehr.",
         "tag_missing": "Ein gewählter Tag existiert auf {{name}} nicht mehr. Speichere die Einstellungen, um ihn zu entfernen."
+      }
+    },
+    "fetcher": {
+      "chooseServices": "Dein Browser ist verbunden. Schalte deine Dienste in der Erweiterung ein.",
+      "check": "Jetzt prüfen",
+      "turnOff": "Ausschalten",
+      "forget": "Gespeicherte Einträge löschen",
+      "forgetAsk": "Die gespeicherten {{name}}-Einträge löschen und {{name}} ausschalten? Bereits synchronisierte Wiedergaben bleiben, wo sie sind.",
+      "state": {
+        "off": "Aus",
+        "waiting": "Wartet auf deinen Browser",
+        "readingOf": "{{done}} von {{total}} gelesen",
+        "reading_one": "Wird gelesen, bisher {{count}} Eintrag",
+        "reading_other": "Wird gelesen, bisher {{count}} Einträge",
+        "details": "Details werden gelesen, noch {{count}}",
+        "matching": "Titel werden gesucht, noch {{count}}",
+        "asked": "Prüft innerhalb einer Minute, wenn dein Browser geöffnet ist",
+        "checked": "Zuletzt geprüft {{time}}",
+        "live": "Zuletzt abgespielt {{time}}",
+        "noLive": "Noch nichts abgespielt",
+        "login": "Melde dich in deinem Browser bei {{name}} an",
+        "changed": "CrossWatch Fetcher braucht ein Update für {{name}}",
+        "profile": "Ein anderes {{name}}-Profil ist geöffnet. Öffne {{profile}}, um fortzufahren",
+        "waits": "{{name}} antwortet nicht. Neuer Versuch: {{time}}",
+        "failed": "{{name}} konnte nicht gelesen werden"
+      },
+      "connect": {
+        "title": "Diesen Browser verbinden?",
+        "wants": "{{name}} möchte Streaming-Verlauf an CrossWatch senden.",
+        "notYours": "Diese Anfrage kam nicht aus diesem Browser. Verbinde nur, wenn deine Erweiterung diesen Code zeigt.",
+        "connection": "Verbindung",
+        "connect": "Verbinden",
+        "done": "Browser verbunden",
+        "doneHint": "Geh zurück zur Erweiterung, um deine Streamingdienste zu wählen. Du kannst diesen Tab schließen.",
+        "cancelled": "Nicht verbunden",
+        "cancelledHint": "Dieser Browser erhält keinen Zugriff. Du kannst diesen Tab schließen.",
+        "notAllowed": "Dein Konto kann keinen Browser verbinden. Frage deinen Administrator."
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "Element",
       "featureDestination": "Funktion / Ziel",
       "reason": "Grund",
+      "allReasons": "Alle Gründe",
       "loadingItems": "Lade Elementdetails…",
       "noMatching": "Keine passenden Elemente.",
       "loading": "Lädt...",
@@ -2798,7 +2863,8 @@
       "saving": "Speichert...",
       "saveChanges": "Änderungen speichern",
       "different": "Quelle und Ziel müssen verschiedene Anbieter oder Instanzen nutzen",
-      "confirmDelete": "Löschen bestätigen"
+      "confirmDelete": "Löschen bestätigen",
+      "fetcherNoFilter": "CrossWatch Fetcher sendet nur das von dir bestätigte Profil, daher gibt es keinen Benutzerfilter."
     },
     "page": {
       "peopleLinked_one": "{{count}} Person verknüpft",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "Abgebrochene ignorieren",
       "anime": "Anime",
       "animeEpisodeMapping": "Anime-Episodenzuordnung",
-      "removeUnavailable": "Entfernen ist nicht möglich, wenn Tautulli oder Tracearr die Quelle ist. Sie importieren nur den Wiedergabeverlauf.",
+      "removeUnavailable": "Entfernen ist nicht möglich, wenn {{source}} die Quelle ist. Von dort wird nur der Wiedergabeverlauf importiert.",
       "enableAnimeHistory": "Aktiviere die globale Anime-ID-Zuordnung für den Episodenverlauf.",
       "playsRewatch": "Wiedergaben zwischen Anbietern abgleichen. Wiederholte Sichtungen setzen ereignisfähige Anbieter voraus, SIMKL braucht Pro/VIP. Entfernen wird nicht empfohlen.",
       "playsNoRewatch": "Wiedergaben zwischen Anbietern abgleichen. Wiederholte Sichtungen gibt es nur, wenn beide Seiten einen Ereignisverlauf unterstützen, SIMKL setzt Pro/VIP voraus.",

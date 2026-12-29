@@ -54,6 +54,7 @@
     { id: "sec-auth-media", title: T("connections.groups.mediaServers"), keys: ["PLEX", "JELLYFIN", "EMBY", "SILO", "TOFA"] },
     { id: "sec-auth-trackers", title: T("connections.groups.trackers"), keys: ["CROSSWATCH", "TRAKT", "SIMKL", "TMDB", "MDBLIST", "PUBLICMETADB", "ANILIST", "MYANIMELIST", "KITSU", "WETRAKR", "PUNCHPLAY", "BINGEBASE", "FLICKLIST", "MOVIEPARADISE", "FLOPPY", "SCROB"] },
     { id: "sec-auth-clients", title: T("connections.groups.mediaClients"), keys: ["NUVIO", "KODI", "STREMIO"] },
+    { id: "sec-auth-streaming", title: T("connections.groups.streaming"), keys: ["FETCHER"] },
     { id: "sec-auth-requests", title: T("connections.groups.requests"), keys: ["RADARR", "SONARR"] },
     { id: "sec-auth-others", title: T("connections.groups.others"), keys: ["TAUTULLI", "TRACEARR"] },
   ]);
@@ -356,6 +357,7 @@
     if (p === "stremio") return hasConfiguredValue(b.auth_key) || hasConfiguredValue(b.authKey);
     if (requestServerKeys().includes(p.toUpperCase())) return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.api_key);
     if (p === "tracearr") return hasConfiguredValue(b.server_url || b.server) && hasConfiguredValue(b.api_key);
+    if (p === "fetcher") return Array.isArray(b.browsers) && b.browsers.length > 0;
     if (p === "tautulli") return hasConfiguredValue((b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server_url || (b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server);
     if (p === "tmdb") return hasConfiguredValue(b.account_id) || (hasConfiguredValue(b.api_key) && hasConfiguredValue(b.session_id || b.session));
     if (p === "crosswatch") return !!(cfg?.crosswatch || cfg?.CrossWatch) && b.connected === true && b.enabled !== false;
@@ -608,9 +610,6 @@
       if (node.className !== next.className) node.className = next.className;
       if (node.innerHTML !== next.innerHTML) node.innerHTML = next.innerHTML;
     };
-    syncAuthChildren(shell.querySelector(".cw-auth-summary-row"),
-      Array.from(template.content.querySelector(".cw-auth-summary-row").children),
-      (node) => node.dataset.cwAuthSummary, patchCard);
     syncAuthChildren(shell.querySelector(".cw-auth-service-list"),
       Array.from(template.content.querySelector(".cw-auth-service-list").children),
       (node) => node.dataset.cwAuthGroup, (section, next) => {
@@ -679,17 +678,10 @@
       "sec-auth-media": T("connections.groupHints.media"),
       "sec-auth-trackers": T("connections.groupHints.trackers"),
       "sec-auth-clients": T("connections.groupHints.clients"),
+      "sec-auth-streaming": T("connections.groupHints.streaming"),
       "sec-auth-requests": T("connections.groupHints.requests"),
       "sec-auth-metadata": T("connections.groupHints.metadata"),
       "sec-auth-others": T("connections.groupHints.others"),
-    };
-    const summaryIcon = {
-      "sec-auth-media": "dns",
-      "sec-auth-trackers": "radar",
-      "sec-auth-clients": "tv",
-      "sec-auth-requests": "download",
-      "sec-auth-metadata": "database",
-      "sec-user-profiles": "groups",
     };
     const scope = settingsScope();
     const groupData = AUTH_GROUPS.map((group) => {
@@ -700,8 +692,7 @@
         const status = authStatusFor(key, configured.has(key), cfg);
         return { type: "provider", key: info.key, provider: String(info.key || "").toLowerCase(), label: info.label, status, logo: authProviderLogo(info.key) };
       });
-      const okCount = cards.filter((card) => card.status.ok).length;
-      return { ...group, supported, cards, okCount, total: scope ? cards.length : supported.length, copy: sectionCopy[group.id] || "" };
+      return { ...group, supported, cards, total: scope ? cards.length : supported.length, copy: sectionCopy[group.id] || "" };
     }).filter((group) => (group.id !== "sec-auth-others" && !scope) || group.cards.length);
     const metadataVisible = META_GROUP.keys.filter((key) => metadataConfigured(key, cfg));
     const metadataCards = metadataVisible.map((key) => {
@@ -711,19 +702,9 @@
     });
     const sections = [
       ...groupData.filter((group) => group.id !== "sec-auth-others"),
-      { ...META_GROUP, cards: metadataCards, okCount: metadataCards.filter((card) => card.status.ok).length, total: META_GROUP.keys.length, copy: sectionCopy[META_GROUP.id] },
+      { ...META_GROUP, cards: metadataCards, total: META_GROUP.keys.length, copy: sectionCopy[META_GROUP.id] },
       ...groupData.filter((group) => group.id === "sec-auth-others"),
     ];
-    const userProfilesRaw = cfg?.user_profiles;
-    const userProfileCount = userProfilesRaw && typeof userProfilesRaw === "object" ? Object.keys(userProfilesRaw).length : 0;
-    const summarySections = [
-      ...sections.filter((section) => section.id !== "sec-auth-others"),
-      { id: "sec-user-profiles", title: T("connections.groups.profiles"), okCount: userProfileCount, total: userProfileCount || 0 },
-    ];
-    const summaryCards = summarySections.map((section) => `<div class="cw-auth-summary-card ${section.okCount ? "" : "is-empty"}" data-cw-auth-summary="${section.id}">
-      <span class="cw-auth-summary-icon material-symbols-rounded" aria-hidden="true">${summaryIcon[section.id] || "hub"}</span>
-      <span><strong>${section.title}</strong><small>${section.id === "sec-user-profiles" ? `${section.okCount} profile${section.okCount === 1 ? "" : "s"}` : `${section.okCount}/${section.total}`}</small></span>
-    </div>`).join("");
     const renderCard = (card) => {
       const attr = card.type === "metadata" ? `data-cw-meta-open="${card.key}"` : `data-cw-auth-open="${card.key}"`;
       const summary = authProfileSummary(card, cfg);
@@ -744,7 +725,7 @@
     };
     const renderAddCard = (section) => {
       const mode = section.id === META_GROUP.id ? "metadata" : "provider";
-      const label = TH(section.id === META_GROUP.id ? "settings.providers.addMetadata" : section.id === "sec-auth-media" ? "connections.add.mediaServer" : section.id === "sec-auth-clients" ? "connections.add.mediaClient" : section.id === "sec-auth-requests" ? "connections.add.requestServer" : section.id === "sec-auth-others" ? "settings.providers.addProvider" : "connections.add.tracker");
+      const label = TH(section.id === META_GROUP.id ? "settings.providers.addMetadata" : section.id === "sec-auth-media" ? "connections.add.mediaServer" : section.id === "sec-auth-clients" ? "connections.add.mediaClient" : section.id === "sec-auth-streaming" ? "connections.add.browser" : section.id === "sec-auth-requests" ? "connections.add.requestServer" : section.id === "sec-auth-others" ? "settings.providers.addProvider" : "connections.add.tracker");
       const copy = TH(section.id === META_GROUP.id ? "connections.add.anotherMetadata" : "connections.add.anotherService");
       return `<button type="button" class="cw-auth-service-card cw-auth-add-card" data-cw-auth-empty-add="${mode}" data-cw-auth-category="${section.id}">
         <span class="cw-auth-add-mark"><span class="material-symbols-rounded" aria-hidden="true">add</span></span>
@@ -778,9 +759,6 @@
     }).join("");
     const dashboardHtml = `
       <div class="cw-auth-dashboard">
-        <div class="cw-auth-summary-row">
-          ${summaryCards}
-        </div>
         <div class="cw-auth-service-list">${serviceSections}${userProfileSection}</div>
       </div>`;
     if (shell.__cwAuthCardsHtml !== dashboardHtml) {
@@ -1091,6 +1069,16 @@
       steps: [["1", T("connections.modal.shared.enterServer"), T("connections.modal.tracearr.addYourTracearrUrlAndApi")], ["2", T("connections.modal.shared.chooseUser"), T("connections.modal.tracearr.optionallyLimitToOneUser")], ["3", T("connections.modal.shared.validateServer"), T("connections.modal.tracearr.crosswatchConfirmsTracearrAccess")]],
       order: ["#tracearr_hint", ".grid2", "#tracearr_actions_row"],
       actions: [{ row: "#tracearr_actions_row", status: "#tracearr_msg", buttons: "#tracearr_save" }]
+    },
+    FETCHER: {
+      provider: "fetcher", logo: "FETCHER", help: window.CW.HelpLinks.url("fetcher"), deleteSelector: "#fetcher_disconnect",
+      tabs: { auth: ["extension", T("connections.modal.fetcher.browsers"), T("connections.modal.fetcher.connectYourBrowser")], services: ["smart_display", T("connections.modal.fetcher.services"), T("connections.modal.fetcher.servicesHint")] },
+      connectedTab: "services",
+      copy: { auth: [T("connections.modal.fetcher.title"), T("connections.modal.fetcher.intro")], services: [T("connections.modal.fetcher.servicesTitle"), T("connections.modal.fetcher.servicesCopy")] },
+      journey: [T("connections.modal.fetcher.connectYourBrowser"), T("connections.modal.fetcher.journey"), "45,226,255", "124,92,255", "FETCHER"],
+      steps: [["1", T("connections.modal.fetcher.step1"), T("connections.modal.fetcher.step1Hint")], ["2", T("connections.modal.fetcher.step2"), T("connections.modal.fetcher.step2Hint")], ["3", T("connections.modal.fetcher.step3"), T("connections.modal.fetcher.step3Hint")]],
+      order: ["#fetcher_connect", "#fetcher_browsers", "#fetcher_actions_row"],
+      actions: [{ row: "#fetcher_actions_row", status: "#fetcher_msg", buttons: "#fetcher_get" }]
     },
     CROSSWATCH: {
       provider: "crosswatch", logo: "CROSSWATCH", help: window.CW.HelpLinks.url("crosswatch"), deleteSelector: "#cw_crosswatch_disconnect",
@@ -2252,6 +2240,11 @@
     try { window.cwAuth?.[providerId]?.init?.(); } catch {}
     try { window.cwAuth?.[providerId]?.rehydrate?.(); } catch {}
     enhanceConnectionModal(section, overlay, info.key);
+    const modal = connectionInfoForKey(info.key);
+    const panel = connectionPanelFor(section, modal);
+    if (panel && modal.connectedTab) {
+      selectConnectionModalSub(panel, modal, connectionModalProfileConfigured(panel, modal) ? modal.connectedTab : "auth", overlay);
+    }
     wireCopyButtons();
   }
 
@@ -2535,6 +2528,7 @@
         window.initTofaAuthUI?.();
         window.initTautulliAuthUI?.();
         window.initTracearrAuthUI?.();
+        window.initFetcherAuthUI?.();
         window.initAniListAuthUI?.();
 
         await refreshAuthPresentation(slot, !!force);

@@ -3,8 +3,8 @@ import { createIdentityMap, identityMapSupported } from "../core/identity-map.js
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const label = (v) => ({ plex: "Plex", jellyfin: "Jellyfin", emby: "Emby", kodi: "Kodi", trakt: "Trakt", simkl: "SIMKL", mdblist: "MDBList", crosswatch: "CrossWatch", floppy: "Floppy", punchplay: "PunchPlay", bingebase: "BingeBase", flicklist: "FlickList", wetrakr: "WeTrakr", movieparadise: "Movie Paradise", anilist: "AniList", myanimelist: "MyAnimeList", kitsu: "Kitsu", scrob: "Scrob", stremio: "Stremio", silo: "Silo", tofa: "Tofa", nuvio: "Nuvio" }[String(v || "").toLowerCase()] || String(v || "").toUpperCase());
-const sources = ["plex", "jellyfin", "emby", "kodi", "scrob", "stremio", "silo", "tofa"];
+const label = (v) => ({ plex: "Plex", jellyfin: "Jellyfin", emby: "Emby", kodi: "Kodi", trakt: "Trakt", simkl: "SIMKL", mdblist: "MDBList", crosswatch: "CrossWatch", floppy: "Floppy", punchplay: "PunchPlay", bingebase: "BingeBase", flicklist: "FlickList", wetrakr: "WeTrakr", movieparadise: "Movie Paradise", anilist: "AniList", myanimelist: "MyAnimeList", kitsu: "Kitsu", scrob: "Scrob", stremio: "Stremio", fetcher: "CrossWatch Fetcher", silo: "Silo", tofa: "Tofa", nuvio: "Nuvio" }[String(v || "").toLowerCase()] || String(v || "").toUpperCase());
+const sources = ["plex", "jellyfin", "emby", "kodi", "scrob", "stremio", "silo", "tofa", "fetcher"];
 const sinks = ["myanimelist", "kitsu", "plex", "jellyfin", "emby", "kodi", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "bingebase", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo", "tofa", "nuvio", "stremio"];
 const ratingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "bingebase", "anilist", "scrob", "silo"];
 const mediaSinks = ["plex", "jellyfin", "emby", "kodi", "silo", "tofa"];
@@ -459,17 +459,17 @@ function mountIdentityMap(r) {
 
 function filtersPanel(r, f) {
   const isPlex = r.provider === "plex";
-  const isStremio = r.provider === "stremio";
-  const rows = isStremio ? [] : [filterRow({ title: T("scrobbler.routeModal.userWhitelist"), subtitle: T("scrobbler.routeModal.userWhitelistHint"), id: "scr-users", value: listText(f.username_whitelist), placeholder: T("scrobbler.routeModal.oneUsername"), addLabel: T("scrobbler.routeModal.what.username"), actionAttr: "data-pick-user", actionIcon: "person_search", actionTitle: T("scrobbler.routeModal.findUsers") })];
+  const oneAccount = r.provider === "stremio" || r.provider === "fetcher";
+  const rows = oneAccount ? [] : [filterRow({ title: T("scrobbler.routeModal.userWhitelist"), subtitle: T("scrobbler.routeModal.userWhitelistHint"), id: "scr-users", value: listText(f.username_whitelist), placeholder: T("scrobbler.routeModal.oneUsername"), addLabel: T("scrobbler.routeModal.what.username"), actionAttr: "data-pick-user", actionIcon: "person_search", actionTitle: T("scrobbler.routeModal.findUsers") })];
   if (isPlex) {
     rows.push(filterRow({ title: T("scrobbler.routeModal.uuidAllow"), subtitle: T("scrobbler.routeModal.uuidAllowHint"), id: "scr-allow", value: listText(f.server_uuid_whitelist || (f.server_uuid ? [f.server_uuid] : [])), placeholder: T("scrobbler.routeModal.oneUuid"), dot: "scrm-dot-allow", addLabel: T("scrobbler.routeModal.what.uuid"), actionAttr: `data-fetch-uuid="scr-allow"`, actionIcon: "search", actionTitle: T("scrobbler.routeModal.fetchUuid") }));
     rows.push(filterRow({ title: T("scrobbler.routeModal.uuidBlock"), subtitle: T("scrobbler.routeModal.uuidBlockHint"), id: "scr-block", value: listText(f.server_uuid_blacklist), placeholder: T("scrobbler.routeModal.oneUuid"), dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.uuid"), actionAttr: `data-fetch-uuid="scr-block"`, actionIcon: "search", actionTitle: T("scrobbler.routeModal.fetchUuid") }));
   }
-  if (!isStremio) rows.push(filterRow({ title: T("scrobbler.routeModal.ignorePaths"), subtitle: T("scrobbler.routeModal.ignorePathsHint"), id: "scr-ignore-paths", value: listText(f.ignored_path_prefixes), placeholder: T("scrobbler.routeModal.onePath"), dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.path") }));
-  if (!isStremio) rows.push(filterRow({ title: T("scrobbler.routeModal.ignorePatterns"), subtitle: T("scrobbler.routeModal.ignorePatternsHint"), id: "scr-ignore-patterns", value: listText(f.ignored_filename_patterns), placeholder: "{edition-Trailer}", dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.pattern") }));
-  if (!isStremio) rows.push(filterRow({ title: T("scrobbler.routeModal.ignoreEditions"), subtitle: T("scrobbler.routeModal.ignoreEditionsHint"), id: "scr-ignore-editions", value: listText(f.ignored_editions), placeholder: "Trailer", dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.edition") }));
+  if (!oneAccount) rows.push(filterRow({ title: T("scrobbler.routeModal.ignorePaths"), subtitle: T("scrobbler.routeModal.ignorePathsHint"), id: "scr-ignore-paths", value: listText(f.ignored_path_prefixes), placeholder: T("scrobbler.routeModal.onePath"), dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.path") }));
+  if (!oneAccount) rows.push(filterRow({ title: T("scrobbler.routeModal.ignorePatterns"), subtitle: T("scrobbler.routeModal.ignorePatternsHint"), id: "scr-ignore-patterns", value: listText(f.ignored_filename_patterns), placeholder: "{edition-Trailer}", dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.pattern") }));
+  if (!oneAccount) rows.push(filterRow({ title: T("scrobbler.routeModal.ignoreEditions"), subtitle: T("scrobbler.routeModal.ignoreEditionsHint"), id: "scr-ignore-editions", value: listText(f.ignored_editions), placeholder: "Trailer", dot: "scrm-dot-block", addLabel: T("scrobbler.routeModal.what.edition") }));
   const toggles = [
-    isStremio ? "" : `<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">movie_filter</span><span><strong>${TH("scrobbler.routeModal.agregarr")}</strong><small>${TH("scrobbler.routeModal.agregarrHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-ignore-agregarr" ${f.ignore_agregarr_trailers ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>`,
+    oneAccount ? "" : `<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">movie_filter</span><span><strong>${TH("scrobbler.routeModal.agregarr")}</strong><small>${TH("scrobbler.routeModal.agregarrHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-ignore-agregarr" ${f.ignore_agregarr_trailers ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>`,
     `<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">star</span><span><strong>${TH("scrobbler.routeModal.specials")}</strong><small>${TH("scrobbler.routeModal.specialsHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-ignore-specials" ${f.ignore_specials ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>`,
   ];
   if (isPlex) toggles.push(`<label class="scrm-toggle-row"><span class="scrm-toggle-copy"><span class="material-symbols-rounded">live_tv</span><span><strong>${TH("scrobbler.routeModal.plexLive")}</strong><small>${TH("scrobbler.routeModal.plexLiveHint")}</small></span></span><span class="scrm-switch"><input type="checkbox" id="scr-live" ${f.ignore_live_tv_dvr !== false ? "checked" : ""}><span class="scrm-switch-track"></span></span></label>`);
@@ -478,7 +478,7 @@ function filtersPanel(r, f) {
     <section class="scrm-panel ${activeTab === "filters" ? "active" : ""}" data-panel="filters">
       <div class="scrm-journey scrm-journey-compact">
         <span class="material-symbols-rounded scrm-journey-icon">filter_alt</span>
-        <div><strong>${TH("scrobbler.routeModal.onlyWanted")}</strong><p>${isStremio ? T("scrobbler.routeModal.stremioNoFilter") : T("scrobbler.routeModal.emptyFilters")}</p></div>
+        <div><strong>${TH("scrobbler.routeModal.onlyWanted")}</strong><p>${oneAccount ? T(r.provider === "fetcher" ? "scrobbler.routeModal.fetcherNoFilter" : "scrobbler.routeModal.stremioNoFilter") : T("scrobbler.routeModal.emptyFilters")}</p></div>
         ${journeyHelp("scrobbler-filters")}
       </div>
       <div class="scrm-filter-rows">${rows.join("")}</div>

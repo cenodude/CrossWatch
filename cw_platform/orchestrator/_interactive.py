@@ -12,7 +12,7 @@ from typing import Any
 from collections.abc import Callable, MutableMapping
 
 from ..config_base import without_rotating_auth
-from ..id_map import canonical_key
+from ..id_map import REVIEW_FIELD, canonical_key
 from ..library_presence import REASON as NOT_IN_LIBRARY
 from ..reason_catalog import rewatch_window_text
 from ..reason_labels import friendly_reason, reason_hint, reason_message
@@ -58,6 +58,7 @@ class InteractivePlan:
     history_adds: dict[tuple[str, str], list[Any]] = field(default_factory=dict)
     chosen: dict[str, set[str]] = field(default_factory=dict)
     history_scopes: set[str] = field(default_factory=set)
+    confirmed: list[dict[str, Any]] = field(default_factory=list)
 
     def discover_notice(self, feature, provider, instance, cfg):
         if feature != "history" or provider != "PLEX" or ((cfg.get("plex") or {}).get("history") or {}).get("discover_fallback") is not True:
@@ -115,12 +116,16 @@ class InteractivePlan:
             previous_hint = hint
             if "|title:" in key and not hint:
                 hint = "No media ID; provider title resolution is required"
+            doubt = "" if hint else str(item.get(REVIEW_FIELD) or "")
+            hint = hint or doubt
             result = "blocked" if reason else ("unresolved" if hint else operation)
             if self.record_rows:
                 row: dict[str, Any] = dict(deepcopy(payload) if self.copy_rows else payload,
                            id=rid, key=key, result=result,
                            reason=reason or reason_message(hint, provider=provider, feature=feature) or hint or (f"History episode group: {item['_cw_episode_group']}" if item.get("_cw_episode_group") else ""),
                            selectable=not reason)
+                if doubt and not reason:
+                    row["reason_label"] = friendly_reason(doubt)
                 if previous_hint and not reason and isinstance(known, dict):
                     row["reason_origin"] = "previous_attempt"
                     row["previous_attempt"] = {"reason": previous_hint}
@@ -144,6 +149,9 @@ class InteractivePlan:
             if feature == "history" and operation == "add" and not reason and (self.preview or (rid in self.selected and valid)):
                 self.history_adds.setdefault((str(provider).upper(), str(instance or "default")), []).append(item)
             if not self.preview and rid in self.selected and not reason and valid:
+                if REVIEW_FIELD in item:
+                    item = {name: value for name, value in item.items() if name != REVIEW_FIELD}
+                    self.confirmed.append(item)
                 kept.append(item)
             elif not self.preview and operation == "remove":
                 self.deferred_removes.append(payload)

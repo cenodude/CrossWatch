@@ -289,6 +289,7 @@ function _watchLogKnownTags() {
     "KODI-WATCH",
     "SCROB-WATCH",
     "STREMIO-WATCH",
+    "FETCHER-WATCH",
     "SILO-WATCH",
     "TOFA-WATCH",
     "ANIME-WATCH",

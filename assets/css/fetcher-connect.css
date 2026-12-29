@@ -1,0 +1,29 @@
+/* assets/css/fetcher-connect.css */
+/* CrossWatch - Approve a browser for CrossWatch Fetcher */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+
+@font-face{font-family:"Geist Variable";font-style:normal;font-display:swap;font-weight:100 900;src:url("../fonts/geist-latin-wght-normal.woff2") format("woff2-variations")}
+*{box-sizing:border-box}
+body{display:grid;place-items:center;min-height:100vh;min-height:100dvh;margin:0;padding:20px;background:var(--cw-theme-bg);color:var(--cw-theme-text);font:15px/1.55 "Geist Variable",system-ui,sans-serif}
+[hidden]{display:none!important}
+main{width:min(100%,440px);padding:32px;border:1px solid var(--cw-theme-border-strong);border-radius:18px;background:var(--cw-theme-surface)}
+main:empty{visibility:hidden}
+.fc-marks{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:24px}
+.fc-marks img{width:64px;height:64px;padding:10px;border:1px solid var(--cw-theme-border-strong);border-radius:18px;background:var(--cw-theme-surface-strong)}
+.fc-marks span{flex:0 0 104px;height:2px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--cw-theme-border-strong) 0 5px,transparent 5px 10px)}
+h1{margin:0 0 8px;font-size:24px;line-height:1.25;letter-spacing:-.025em;text-align:center}
+p{margin:0;color:var(--cw-theme-muted);text-align:center}
+.fc-code{display:grid;gap:14px;justify-items:center;margin:20px 0 0;padding:16px;border:1px solid var(--cw-theme-border-strong);border-radius:12px;text-align:center}
+.fc-code strong{display:flex;gap:7px;font-size:25px;font-weight:650;font-variant-numeric:tabular-nums}
+.fc-code strong span{display:grid;place-items:center;width:46px;height:56px;border:1px solid var(--cw-theme-border-strong);border-radius:12px;background:var(--cw-theme-surface-strong)}
+form{display:grid;gap:14px;margin-top:20px}
+form:not(:has(label:not([hidden]))){display:none}
+label{display:grid;gap:6px;color:var(--cw-theme-muted);font-size:13px}
+select,button{min-height:44px;padding:0 14px;border:1px solid var(--cw-theme-border-strong);border-radius:10px;background:var(--cw-theme-input);color:var(--cw-theme-text);font:inherit}
+button{cursor:pointer;font-weight:600}
+button:disabled{opacity:.6;cursor:default}
+:is(select,button):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:2px}
+.fc-primary{border-color:var(--cw-theme-accent);background:var(--cw-theme-accent);color:#fff}
+.fc-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:24px}
+.fc-error{margin-top:14px;color:var(--cw-theme-danger)}
+@media(max-width:420px){main{padding:22px 18px}.fc-code strong{gap:5px}.fc-code strong span{width:40px;height:50px}}

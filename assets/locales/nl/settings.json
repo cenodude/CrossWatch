@@ -1140,6 +1140,23 @@
           "stepTitle": "Kies map en kwaliteit",
           "stepCopy": "Stel in waar nieuwe series worden bewaard"
         }
+      },
+      "fetcher": {
+        "browsers": "Browsers",
+        "title": "CrossWatch Fetcher",
+        "intro": "Leest je streaminggeschiedenis in je eigen browser en stuurt die naar CrossWatch.",
+        "connectYourBrowser": "Koppel je browser",
+        "journey": "Installeer CrossWatch Fetcher in je browser en vul het adres hieronder in. CrossWatch vraagt je daarna om de browser goed te keuren.",
+        "step1": "Installeren",
+        "step1Hint": "Voeg de extensie toe aan je browser",
+        "step2": "Goedkeuren",
+        "step2Hint": "Vul dit adres in de extensie in en keur goed",
+        "step3": "Diensten kiezen",
+        "step3Hint": "Zet je diensten aan in de extensie",
+        "services": "Diensten",
+        "servicesHint": "Zie wat er is gecontroleerd en wanneer",
+        "servicesTitle": "Streamingdiensten",
+        "servicesCopy": "Titels die niet te matchen zijn, zie je in Interactieve sync."
       }
     },
     "status": {
@@ -1163,7 +1180,8 @@
       "tracker": "Tracker toevoegen",
       "anotherMetadata": "Koppel nog een metadatabron.",
       "anotherService": "Koppel nog een dienst.",
-      "requestServer": "Verzoekserver toevoegen"
+      "requestServer": "Verzoekserver toevoegen",
+      "browser": "Browser koppelen"
     },
     "instances": {
       "max_one": "Maximum van {{count}} instantie bereikt.",
@@ -1185,7 +1203,8 @@
       "others": "Overige",
       "metadata": "Metadata",
       "profiles": "Profielen",
-      "requests": "Verzoeken en downloads"
+      "requests": "Verzoeken en downloads",
+      "streaming": "Streamingdiensten"
     },
     "metaItems": {
       "tmdb": "TMDb-metadata",
@@ -1207,7 +1226,8 @@
       "clients": "Beheer de verbindingen met mediaclients.",
       "metadata": "Beheer metadataproviders en koppelingen.",
       "others": "Beheer de verbindingen voor monitoring.",
-      "requests": "Beheer de servers die ontbrekende titels ophalen."
+      "requests": "Beheer de servers die ontbrekende titels ophalen.",
+      "streaming": "Haal je streaminggeschiedenis binnen via je browser."
     },
     "scrobbleOnly": "Alleen scrobbelen (Watcher of webhook)",
     "beta": "Bèta",
@@ -1917,7 +1937,14 @@
         "andCode": "en deze code in."
       },
       "loadLibraries": "Bibliotheken laden",
-      "delete": "Verwijderen"
+      "delete": "Verwijderen",
+      "fetcher": {
+        "lastSeen": "Laatst gezien {{time}}",
+        "notSeen": "Nog niet gezien",
+        "remove": "Verwijderen",
+        "address": "Adres voor de extensie",
+        "get": "Extensie ophalen"
+      }
     },
     "su": {
       "notFound": "Deze verbindingsinstantie bestaat niet meer.",
@@ -2036,6 +2063,43 @@
         "quality_profile_required": "Kies een kwaliteitsprofiel voordat je titels toevoegt.",
         "quality_profile_missing": "Het gekozen kwaliteitsprofiel bestaat niet meer op {{name}}.",
         "tag_missing": "Een gekozen tag bestaat niet meer op {{name}}. Sla de instellingen op om hem te verwijderen."
+      }
+    },
+    "fetcher": {
+      "chooseServices": "Je browser is gekoppeld. Zet je diensten aan in de extensie.",
+      "check": "Nu controleren",
+      "turnOff": "Uitzetten",
+      "forget": "Opgeslagen kijkbeurten verwijderen",
+      "forgetAsk": "De opgeslagen kijkbeurten van {{name}} verwijderen en {{name}} uitzetten? Kijkbeurten die al zijn gesynchroniseerd, blijven staan.",
+      "state": {
+        "off": "Uit",
+        "waiting": "Wacht op je browser",
+        "readingOf": "{{done}} van {{total}} gelezen",
+        "reading_one": "Bezig met lezen, {{count}} kijkbeurt tot nu toe",
+        "reading_other": "Bezig met lezen, {{count}} kijkbeurten tot nu toe",
+        "details": "Details lezen, nog {{count}}",
+        "matching": "Titels zoeken, nog {{count}}",
+        "asked": "Controleert binnen een minuut als je browser open is",
+        "checked": "Laatst gecontroleerd {{time}}",
+        "live": "Laatst afgespeeld {{time}}",
+        "noLive": "Nog niets afgespeeld",
+        "login": "Log in bij {{name}} in je browser",
+        "changed": "CrossWatch Fetcher heeft een update nodig voor {{name}}",
+        "profile": "Er staat een ander {{name}}-profiel open. Open {{profile}} om verder te gaan",
+        "waits": "{{name}} antwoordt niet. Probeert het opnieuw op {{time}}",
+        "failed": "{{name}} kon niet worden gelezen"
+      },
+      "connect": {
+        "title": "Deze browser koppelen?",
+        "wants": "{{name}} wil streaminggeschiedenis naar CrossWatch sturen.",
+        "notYours": "Deze aanvraag kwam niet uit deze browser. Koppel alleen als je extensie deze code toont.",
+        "connection": "Koppeling",
+        "connect": "Koppelen",
+        "done": "Browser gekoppeld",
+        "doneHint": "Ga terug naar de extensie om je streamingdiensten te kiezen. Je kunt dit tabblad sluiten.",
+        "cancelled": "Niet gekoppeld",
+        "cancelledHint": "Deze browser krijgt geen toegang. Je kunt dit tabblad sluiten.",
+        "notAllowed": "Je account kan geen browser koppelen. Vraag je beheerder."
       }
     }
   },
@@ -2256,6 +2320,7 @@
       "item": "Item",
       "featureDestination": "Functie / bestemming",
       "reason": "Reden",
+      "allReasons": "Alle redenen",
       "loadingItems": "Itemdetails laden…",
       "noMatching": "Geen passende items.",
       "loading": "Laden...",
@@ -2798,7 +2863,8 @@
       "saving": "Opslaan...",
       "saveChanges": "Wijzigingen opslaan",
       "different": "Bron en bestemming moeten verschillende providers of instanties gebruiken",
-      "confirmDelete": "Verwijderen bevestigen"
+      "confirmDelete": "Verwijderen bevestigen",
+      "fetcherNoFilter": "CrossWatch Fetcher stuurt alleen het profiel dat je hebt bevestigd, dus er is geen gebruikersfilter."
     },
     "page": {
       "peopleLinked_one": "{{count}} persoon gekoppeld",
@@ -5233,7 +5299,7 @@
       "ignoreDropped": "Gestopte negeren",
       "anime": "Anime",
       "animeEpisodeMapping": "Afleveringskoppeling voor anime",
-      "removeUnavailable": "Verwijderen is niet beschikbaar als Tautulli of Tracearr de bron is. Die importeren alleen kijkgeschiedenis.",
+      "removeUnavailable": "Verwijderen is niet beschikbaar als {{source}} de bron is. Die importeert alleen kijkgeschiedenis.",
       "enableAnimeHistory": "Schakel de globale Anime ID Mapping in voor afleveringsgeschiedenis.",
       "playsRewatch": "Synchroniseer weergaven tussen providers. Herbekijken vereist providers met gebeurtenissen; SIMKL vereist Pro/VIP. Verwijderen wordt afgeraden.",
       "playsNoRewatch": "Synchroniseer weergaven tussen providers. Herbekijken is alleen beschikbaar als beide kanten gebeurtenisgeschiedenis ondersteunen; SIMKL vereist Pro/VIP.",

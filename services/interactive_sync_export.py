@@ -20,11 +20,11 @@ class ExportSnapshot:
     store: ReviewStore
 
 
-def capture_export(session, *, scope="all", feature="", result="", q=""):
+def capture_export(session, *, scope="all", feature="", result="", q="", reason=""):
     metadata = deepcopy(dict(schema_version=1, session_id=session.id, pair_id=session.pair_id, pair=session.pair,
                              planned_at=session.planned_at, exported_at=int(time.time()), revision=session.revision,
                              selection_version=session.selection_version, scope=scope,
-                             filters=dict(feature=feature, result=result, q=q) if scope == "filtered" else {},
+                             filters=dict(feature=feature, result=result, q=q, reason=reason) if scope == "filtered" else {},
                              counts=session.store.counts, notices=session.plan.notices, choices=session.plan.choices))
     return ExportSnapshot(metadata=metadata, store=session.store.snapshot())
 
