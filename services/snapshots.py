@@ -1,6 +1,6 @@
 # services/snapshots.py
 # CrossWatch - Provider captures (watchlist/ratings/history/progress/collection)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -19,6 +19,7 @@ import uuid
 
 from cw_platform import capture_mode
 from cw_platform.config_base import CONFIG, load_config
+from cw_platform.history_dates import feature_flag
 from cw_platform.modules_registry import load_sync_ops, state_read_features, sync_provider_names
 from cw_platform.provider_instances import (
     build_provider_config_view,
@@ -1505,6 +1506,8 @@ def _restore_single_snapshot(
 
     if add_items:
         add_total = len(add_items)
+        if feat == "watchlist" and feature_flag(ops, "watchlist", "excludes_watched"):
+            chunk_size = max(chunk_size, 500)
         for batch in _chunk(add_items, chunk_size):
             try:
                 with guard_feature_restore(pid, inst):

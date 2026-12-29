@@ -4932,6 +4932,7 @@
       "dropped": "Dropped shows",
       "rewatchReset": "Before a rewatch reset",
       "providerSkipped": "Skipped by the provider",
+      "alreadyWatched": "Already watched",
       "rewatchWindow_one": "Same watch within {{count}} hour",
       "rewatchWindow_other": "Same watch within {{count}} hours",
       "excluded_one": "{{count}} excluded",

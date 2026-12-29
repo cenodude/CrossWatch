@@ -913,6 +913,15 @@ def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> d
         return _custom_items_write(adapter, custom, list(items or []), remove=False)
     status = _status(playlist_id)
     body, accepted, unresolved = _accepted_items(list(items or []), status)
+    if status == "plantowatch" and accepted:
+        accepted, watched, unchecked = feat_watchlist.split_live_watched(adapter, accepted, item_of=lambda row: row["item"])
+        unresolved.extend({"item": row["item"], "hint": "already_watched"} for row in watched)
+        unresolved.extend(unchecked)
+        if watched:
+            _info("write_skipped", op="add", status=status, reason="already_watched", skipped=len(watched))
+        body = {}
+        for row in accepted:
+            body.setdefault(_write_group(row), []).append({"ids": row["ids"], "to": status})
     if not accepted:
         return {"ok": True, "count": 0, "unresolved": unresolved, "confirmed_keys": []}
     headers = adapter_headers(adapter)

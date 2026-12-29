@@ -1,6 +1,6 @@
 # /providers/sync/_mod_SIMKL.py
 # CrossWatch - SIMKL module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 
 from __future__ import annotations
 from cw_platform.interactive_reads import retaining
@@ -979,6 +979,9 @@ class _SIMKLOPS:
         dry_run: bool = False,
     ) -> dict[str, Any]:
         return self._adapter(cfg).add(feature, items, dry_run=dry_run)
+
+    def watched_watchlist_adds(self, cfg: Mapping[str, Any], items: list[Any]) -> tuple[list[Any], list[Any]]:
+        return feat_watchlist.split_history_covered(items) if feat_watchlist else (items, [])
 
     def finalize_add(self, cfg: Mapping[str, Any], results: list[dict[str, Any]], *, feature: str) -> None:
         if feature == "history" and feat_history is not None and any(result.get("_simkl_history_verification") for result in results):

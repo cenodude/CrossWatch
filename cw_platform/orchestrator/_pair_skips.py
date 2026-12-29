@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_pair_skips.py
 # Items a pair leaves out on purpose: dropped shows in Ignore mode, watches before a rewatch reset and provider skips.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
@@ -18,7 +18,7 @@ Skip = tuple[str, str]
 LIBRARY_FIELD = "not_in_library"
 _PROGRESS_TIMES = ("progress_at", "progressAt", "last_played", "lastViewedAt", "updated_at")
 _FIXED_REASONS = frozenset({"movieparadise_cleared", "movieparadise_before_connect"})
-_NAMED_REASONS = frozenset({"already_completed", "rewatch_window"})
+_NAMED_REASONS = frozenset({"already_completed", "already_watched", "rewatch_window"})
 
 
 def endpoint_token(provider: Any, instance: Any = None) -> str:

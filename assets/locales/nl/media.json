@@ -23,6 +23,7 @@
         "notUpdated": "{{name}} kon niet worden bijgewerkt",
         "noMatch": "{{name}} kon deze titel niet matchen",
         "unsupportedType": "{{name}} ondersteunt dit type niet",
+        "watchedTitle": "Al bekeken op {{name}}, dus niet op de watchlist gezet",
         "returned": "{{name}} gaf een fout",
         "notConfirmed": "{{name}} heeft de wijziging niet bevestigd",
         "removalFailed": "Verwijderen mislukt op {{name}}",

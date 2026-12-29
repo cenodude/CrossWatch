@@ -1,6 +1,6 @@
 # tests/test_copy_review.py
 # CrossWatch - Hub copy review cleans wrong episode IDs and flags possible duplicate watches
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, cast
@@ -171,3 +171,44 @@ def test_a_refused_score_still_names_the_ratings_left_out_for_their_type(monkeyp
     row = result["results"][0]
     assert row["error"] == "unsupported_rating"
     assert [(issue["title"], issue["reason"]) for issue in row["issues"]] == [("The Institute", "unsupported_type")]
+
+
+class _WatchlistOps:
+    def capabilities(self) -> dict[str, Any]:
+        return {"watchlist": {"excludes_watched": True}}
+
+
+def _watchlist_send(monkeypatch: pytest.MonkeyPatch, history: dict[str, Any], apply: Any) -> dict[str, Any]:
+    _simkl_target(monkeypatch)
+    monkeypatch.setattr(editorAPI, "load_sync_ops", lambda _: _WatchlistOps())
+    monkeypatch.setattr(editorAPI, "build_provider_config_view", lambda *_: {})
+    monkeypatch.setattr(editorAPI, "remember_sent_items", lambda *_, **__: None)
+    monkeypatch.setattr(editorAPI, "_load_state_items", lambda kind, *_: history if kind == "history" else {})
+    monkeypatch.setattr("services.editor_removal.forget_live_reads", lambda *_: None)
+    monkeypatch.setattr(editorAPI, "apply_add", apply)
+    return editorAPI.api_editor_send({"kind": "watchlist", "items": MOVIES, "providers": [{"provider": "SIMKL"}]}, request=cast(Any, None))
+
+
+def test_a_title_watched_on_the_account_is_never_sent_to_its_watchlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, Any]] = []
+    history = {"a": {"type": "movie", "ids": {"tmdb": "329865"}}, "b": {"type": "episode", "ids": {"tmdb": "949"}, "show_ids": {"tmdb": "438631"}}}
+
+    def apply(**kwargs: Any) -> dict[str, Any]:
+        sent.extend(kwargs["items"])
+        return {"ok": True, "confirmed": len(kwargs["items"])}
+
+    result = _watchlist_send(monkeypatch, history, apply)
+    assert [item["title"] for item in sent] == ["Dune", "Heat"]
+    assert [(issue["title"], issue["status"], issue["reason"]) for issue in result["results"][0]["issues"]] == [("Arrival", "excluded", "already_watched")]
+    assert result["skipped"] == 1 and result["confirmed"] == 2
+
+
+def test_a_title_the_account_reports_as_watched_is_named_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    def apply(**_: Any) -> dict[str, Any]:
+        return {"ok": True, "confirmed": 2, "skipped": 1, "confirmed_keys": ["tmdb:438631", "tmdb:949"], "skipped_keys": ["tmdb:329865"],
+                "skipped_reasons": {"tmdb:329865": "already_watched"}}
+
+    row = _watchlist_send(monkeypatch, {}, apply)["results"][0]
+    assert [(issue["title"], issue["status"], issue["reason"]) for issue in row["issues"]] == [("Arrival", "excluded", "already_watched")]
+    assert row["result"]["skipped"] == 1 and row["result"]["skipped_keys"] == []
+    assert [entry["reason"] for entry in row["excluded"]] == ["already_watched"]

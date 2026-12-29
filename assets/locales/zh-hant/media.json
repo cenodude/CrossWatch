@@ -23,6 +23,7 @@
         "notUpdated": "無法更新 {{name}}",
         "noMatch": "{{name}} 無法比對此作品",
         "unsupportedType": "{{name}} 不支援此類型",
+        "watchedTitle": "已在 {{name}} 上看過，因此不會加入待看清單",
         "returned": "{{name}} 回傳錯誤",
         "notConfirmed": "{{name}} 未確認此變更",
         "removalFailed": "在 {{name}} 上移除失敗",

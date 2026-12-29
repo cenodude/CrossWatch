@@ -1,6 +1,6 @@
 # services/request_servers/library.py
 # CrossWatch - What Radarr and Sonarr hold, for watchlist labels, filters and the Library tab
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import contextvars
@@ -132,14 +132,14 @@ def _read(server: service.Server, view: bool = False) -> None:
     try:
         client = server.client()
         total = request_titles.replace(config_base.CONFIG, place, address_of(server), client.catalog(), int(time.time()), _options(client) if view else "")
-        log(f"Read {total} titles for the watchlist ({server.instance})", level="DEBUG", module=server.kind.upper())
+        log(f"Read {total} titles from {server.kind.capitalize()} ({server.instance})", level="DEBUG", module=server.kind.upper())
     except RequestServerError as exc:
         error = exc.code
     except Exception as exc:
         _LOG.warning("saving titles from %s failed: %s", server.kind, exc)
         error = "not_saved"
     if error:
-        log(f"Titles for the watchlist not read: {error} ({server.instance})", level="WARN", module=server.kind.upper())
+        log(f"Titles from {server.kind.capitalize()} not read: {error} ({server.instance})", level="WARN", module=server.kind.upper())
     with _LOCK:
         _RUNNING.discard(place)
         if error:

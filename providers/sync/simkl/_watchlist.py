@@ -1,12 +1,12 @@
 # /providers/sync/simkl/_watchlist.py
 # SIMKL Module for watchlist sync
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import re
 import os
 import time
-from typing import Any, Callable, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import migrate_media_index, minimal as id_minimal
@@ -27,6 +27,7 @@ from ._common import (
     save_watermark,
     state_file,
     _is_capture_mode,
+    _pair_scope,
 )
 
 BASE = "https://api.simkl.com"
@@ -553,23 +554,6 @@ def _identity_tokens(item: Mapping[str, Any]) -> set[str]:
     return tokens
 
 
-def _history_cache_items() -> dict[str, dict[str, Any]]:
-    data = load_json_state(state_file("simkl.history.cache.json"))
-    if not isinstance(data, Mapping) or int(data.get("schema") or 0) != 4:
-        return {}
-    items = data.get("items")
-    if not isinstance(items, Mapping):
-        return {}
-    return {str(k): dict(v) for k, v in items.items() if isinstance(v, Mapping)}
-
-
-def _history_covered_rows() -> Iterator[tuple[str, Mapping[str, Any]]]:
-    for key, row in _history_cache_items().items():
-        if row.get("watched") or row.get("watched_at"):
-            yield key, row
-    yield from _history_cover_load().items()
-
-
 _ANIME_ID_KEYS = ("mal", "anilist", "kitsu", "anidb")
 
 
@@ -607,29 +591,21 @@ def _remember_status_history_rows(rows: Mapping[str, Mapping[str, Any]], *, repl
         raise SIMKLFetchError("watchlist history cover could not be saved")
 
 
-def _split_history_covered(
+def split_history_covered(
     items: Iterable[Mapping[str, Any]],
-) -> tuple[list[Mapping[str, Any]], list[str]]:
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
     rows = list(items or [])
     wanted: dict[str, set[int]] = {}
     for index, item in enumerate(rows):
         for token in _identity_tokens(item):
             wanted.setdefault(token, set()).add(index)
     covered: set[int] = set()
-    for row_key, row in _history_covered_rows():
+    for row_key, row in _history_cover_load().items():
         tokens = _identity_tokens(row) | {_base_key_token(row_key)}
         hits = {index for token in tokens for index in wanted.get(token, ())} - covered
         covered |= {index for index in hits if not _is_other_title(rows[index], row)}
-    pending: list[Mapping[str, Any]] = []
-    skipped: list[str] = []
-    for index, item in enumerate(rows):
-        if index in covered:
-            key = simkl_key_of(id_minimal(item)) or simkl_key_of(item)
-            if key:
-                skipped.append(str(key))
-            continue
-        pending.append(item)
-    return pending, skipped
+    return ([item for index, item in enumerate(rows) if index not in covered],
+            [item for index, item in enumerate(rows) if index in covered])
 
 
 def _mk_shadow_item(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -1308,6 +1284,18 @@ def split_by_live_status(
     return present, absent, unresolved
 
 
+def split_live_watched(
+    adapter: Any,
+    rows: Iterable[Any],
+    item_of: Callable[[Any], Mapping[str, Any]] = lambda row: row,
+) -> tuple[list[Any], list[Any], list[dict[str, Any]]]:
+    watched, pending, unresolved = split_by_live_status(adapter, rows, "completed", item_of)
+    movies = [row for row in pending if _live_kind(item_of(row)) == "movie"]
+    shows = [row for row in pending if _live_kind(item_of(row)) != "movie"]
+    started, shows, unchecked = split_by_live_status(adapter, shows, "watching", item_of)
+    return [*movies, *shows], [*watched, *started], [*unresolved, *unchecked]
+
+
 def _chunk_items(seq: list[Mapping[str, Any]], n: int) -> Iterable[list[Mapping[str, Any]]]:
     size = max(1, int(n or 1))
     for i in range(0, len(seq), size):
@@ -1331,22 +1319,27 @@ def add(
             "skipped_keys": [],
             "presence_confirmed_keys": [],
         }
-    items_list, skipped_keys = _split_history_covered(items_list)
+    items_list, watched = split_history_covered(items_list)
+    unresolved: list[dict[str, Any]] = []
+    if items_list and not _pair_scope():
+        items_list, live_watched, unresolved = split_live_watched(adapter, items_list)
+        watched.extend(live_watched)
+    skipped_keys = [str(key) for item in watched if (key := simkl_key_of(id_minimal(item)) or simkl_key_of(item))]
     if skipped_keys:
         _unfreeze_if_present(skipped_keys)
         _info("write_skipped", op="add", reason="history_covers_watchlist", skipped=len(skipped_keys))
     if not items_list:
         return {
-            "ok": True,
+            "ok": not unresolved,
             "count": 0,
-            "unresolved": [],
+            "unresolved": unresolved,
             "confirmed_keys": [],
             "skipped_keys": skipped_keys,
+            "skipped_reasons": dict.fromkeys(skipped_keys, "already_watched"),
             "presence_confirmed_keys": [],
         }
     batch = 500
     ok = 0
-    unresolved: list[dict[str, Any]] = []
     confirmed_keys: list[str] = []
     for part in _chunk_items(items_list, batch):
         raw_payload, part_unresolved = _split_buckets(part)
@@ -1465,6 +1458,7 @@ def add(
         "unresolved": unresolved,
         "confirmed_keys": confirmed_keys,
         "skipped_keys": skipped_keys,
+        "skipped_reasons": dict.fromkeys(skipped_keys, "already_watched"),
         "presence_confirmed_keys": confirmed_keys,
     }
 

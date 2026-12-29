@@ -1,6 +1,6 @@
 # tests/test_shared_movie_show_ids.py
 # CrossWatch - Movies and shows that share a TMDB, TVDB or Trakt ID
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -146,9 +146,8 @@ def test_simkl_ratings_not_found_in_another_group_still_fails_the_item():
 
 
 def covered(monkeypatch, row, item):
-    monkeypatch.setattr(_watchlist, "_history_cache_items", lambda: {f"{canonical_key(row)}@1": {"simkl_bucket": "movies" if row["type"] == "movie" else "shows", **row, "watched_at": WHEN}})
-    monkeypatch.setattr(_watchlist, "_history_cover_load", lambda: {})
-    pending, skipped = _watchlist._split_history_covered([item])
+    monkeypatch.setattr(_watchlist, "_history_cover_load", lambda: {f"{canonical_key(row)}@1": {"simkl_bucket": "movies" if row["type"] == "movie" else "shows", **row, "watched_at": WHEN}})
+    pending, skipped = _watchlist.split_history_covered([item])
     assert len(pending) + len(skipped) == 1
     return bool(skipped)
 
@@ -508,9 +507,8 @@ def test_simkl_saved_cover_keeps_anime_protected(monkeypatch, bucket, skipped):
     movie, show = pair("tmdb")
     row = {key: value for key, value in {**show, "simkl_bucket": bucket}.items() if value}
     saved = json.loads(json.dumps(_watchlist._cover_row(row)))
-    monkeypatch.setattr(_watchlist, "_history_cache_items", lambda: {})
     monkeypatch.setattr(_watchlist, "_history_cover_load", lambda: {canonical_key(show): saved})
-    assert bool(_watchlist._split_history_covered([movie])[1]) is skipped
+    assert bool(_watchlist.split_history_covered([movie])[1]) is skipped
 
 
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])
