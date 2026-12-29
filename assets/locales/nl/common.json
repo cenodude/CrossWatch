@@ -219,6 +219,35 @@
       "gotIt": "Begrepen",
       "best": "Voeg het toe aan je beginscherm voor de beste ervaring.",
       "tapShare": "Tik op Delen (⬆︎) → “Zet op beginscherm”."
+    },
+    "ignored": {
+      "action": "Negeren",
+      "bulk": "{{count}} negeren",
+      "title": "{{title}} negeren",
+      "titleMany_one": "{{count}} item negeren",
+      "titleMany_other": "{{count}} items negeren",
+      "what": "Wat",
+      "watch": "Alleen deze kijkbeurt",
+      "watches": "Alleen deze kijkbeurten",
+      "here": "Alleen hier",
+      "episode": "Deze aflevering",
+      "movie": "Deze film",
+      "item": "Deze titel",
+      "items": "Deze films en afleveringen",
+      "show": "Hele serie",
+      "shows": "Hele series",
+      "where": "Waar",
+      "pair": "Dit paar",
+      "account": "Alle paren met {{account}}",
+      "everywhere": "Overal",
+      "ignored": "Genegeerd",
+      "count": "{{count}} genegeerd",
+      "done_one": "{{count}} item genegeerd",
+      "done_other": "{{count}} items genegeerd",
+      "undo": "Niet meer negeren",
+      "undone_one": "{{count}} item kan weer synchroniseren",
+      "undone_other": "{{count}} items kunnen weer synchroniseren",
+      "failed": "De genegeerde items konden niet worden bijgewerkt."
     }
   }
 }

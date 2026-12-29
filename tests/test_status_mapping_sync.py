@@ -1,6 +1,6 @@
 # tests/test_status_mapping_sync.py
 # CrossWatch - Native status execution, persistence and interactive selection tests.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -137,6 +137,31 @@ def test_titles_the_destination_lacks_and_cannot_create_are_counted_without_a_no
     read = next(value for event, value in case.events if event == "status_mapping:read")
     assert read["unmatched"] == 1
     assert not case.ctx.interactive.notices
+
+
+@pytest.mark.parametrize("kind", ["item", "show"])
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_an_ignored_title_keeps_its_status_until_the_undo(sync_case, config_base, kind, mode):
+    from services.ignored_items import ignore, undo
+
+    case = sync_case
+    case.pair["mode"] = mode
+    if mode == "two-way":
+        case.pair["status_mapping"].update(conflict="prefer_a")
+        case.pair["status_mapping"]["directions"]["b_to_a"] = {"shows": deepcopy(case.rules)}
+    case.rows["a"]["2"], case.rows["b"]["2"] = row(Status.DROPPED, "2"), row(Status.WATCHING, "2")
+    case.ctx.state_store = SimpleNamespace(base_path=config_base)
+    found = ignore(config_base, [(case.rows["a"]["1"].item, {"kind": kind, "provider": "B", "pair_id": "test"})])
+    case.ctx.interactive = InteractivePlan()
+    run(case)
+    results = {shown["item"]["title"]: shown["result"] for shown in case.ctx.interactive.rows.values()}
+    assert results["Title 1"] == "ignored" and results["Title 2"] != "ignored"
+    case.ctx.interactive = None
+    run(case)
+    assert case.writes == [("b", "2", Status.DROPPED)]
+    undo(config_base, {"pairs": [case.pair]}, batch=found["batch"])
+    run(case)
+    assert case.writes == [("b", "2", Status.DROPPED), ("b", "1", Status.DROPPED)]
 
 
 def test_ambiguous_titles_are_named_in_the_notice(sync_case):

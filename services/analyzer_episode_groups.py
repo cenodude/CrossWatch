@@ -1,6 +1,6 @@
 # services/analyzer_episode_groups.py
 # CrossWatch - Read-only episode group comparisons for the Analyzer
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import importlib
@@ -102,7 +102,7 @@ class AnalyzerEpisodeGroups:
                     pair_scope=pair_feature_scope(analysis.cfg, pair, "history"), mapping_pair_id=pair_id),
                     emit=lambda _event, **row: reasons.update({row["episode_group"]: row["reason"]}))
                 groups = HistoryGroups(ctx, "history", ends, indexes, reverse=reverse, fcfg=fcfg, blocks=blocks, blocked=reason,
-                                       translate=translate and not reason)
+                                       translate=translate and not reason, ignored=analysis.ignored and analysis.ignored.matcher_for(src, "history", dst))
             except Exception as exc:
                 self.problems.append(dict(type="history_episode_group_invalid", severity="error", pair_id=pair_id,
                     feature="history", source=src, target=dst,

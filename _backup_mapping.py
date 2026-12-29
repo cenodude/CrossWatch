@@ -1,6 +1,6 @@
 # /_backup_mapping.py
 # CrossWatch - Selective mapping recovery without replacing other application state
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -10,6 +10,13 @@ from pathlib import Path
 
 _TABLES = ("manual_policy_features", "manual_policy_blocks", "manual_policy_add_items", "manual_policy_pairs")
 _META_KEYS = ("manual_policy_version", "manual_policy_media_identity")
+
+
+_IGNORED = "ignored_items"
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
 def has_mappings(path: Path) -> bool:
@@ -28,16 +35,17 @@ def merge_mappings(source: Path, live: Path, output: Path) -> None:
         if live.exists():
             with closing(sqlite3.connect(f"{live.as_uri()}?mode=ro", uri=True)) as current:
                 current.backup(restored)
+        tables = (*_TABLES, _IGNORED) if _has_table(saved, _IGNORED) else _TABLES
         for conn in (saved, restored):
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").fetchone():
+            if _has_table(conn, "schema_migrations"):
                 version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
                 if version is not None and version > SCHEMA_VERSION:
                     raise ValueError("These mappings need a newer CrossWatch version.")
             apply_schema(conn)
         with restored:
-            for table in reversed(_TABLES):
+            for table in reversed(tables):
                 restored.execute(f"DELETE FROM {table}")
-            for table in _TABLES:
+            for table in tables:
                 columns = [row[1] for row in restored.execute(f"PRAGMA table_info({table})")]
                 names = ",".join('"' + name.replace('"', '""') + '"' for name in columns)
                 placeholders = ",".join("?" for _ in columns)

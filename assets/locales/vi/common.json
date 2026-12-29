@@ -219,6 +219,35 @@
       "gotIt": "Đã hiểu",
       "best": "Thêm vào Màn hình chính để có trải nghiệm tốt nhất.",
       "tapShare": "Nhấn Chia sẻ (⬆︎) → “Thêm vào MH chính”."
+    },
+    "ignored": {
+      "action": "Bỏ qua",
+      "bulk": "Bỏ qua {{count}}",
+      "title": "Bỏ qua {{title}}",
+      "titleMany_one": "Bỏ qua {{count}} mục",
+      "titleMany_other": "Bỏ qua {{count}} mục",
+      "what": "Nội dung",
+      "watch": "Chỉ lượt xem này",
+      "watches": "Chỉ các lượt xem này",
+      "here": "Chỉ ở đây",
+      "episode": "Tập này",
+      "movie": "Phim này",
+      "item": "Tựa đề này",
+      "items": "Các phim và tập này",
+      "show": "Toàn bộ chương trình",
+      "shows": "Toàn bộ các chương trình",
+      "where": "Ở đâu",
+      "pair": "Cặp này",
+      "account": "Tất cả cặp có {{account}}",
+      "everywhere": "Ở mọi nơi",
+      "ignored": "Đã bỏ qua",
+      "count": "{{count}} mục đã bỏ qua",
+      "done_one": "Đã bỏ qua {{count}} mục",
+      "done_other": "Đã bỏ qua {{count}} mục",
+      "undo": "Hoàn tác bỏ qua",
+      "undone_one": "{{count}} mục có thể đồng bộ lại",
+      "undone_other": "{{count}} mục có thể đồng bộ lại",
+      "failed": "Không thể cập nhật các mục đã bỏ qua."
     }
   }
 }

@@ -1,6 +1,6 @@
 # tests/test_interactive_sync_features.py
 # CrossWatch - Interactive Sync Feature Parity Tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -147,10 +147,10 @@ def test_mapping_recalculation_preserves_feature_values(config_base, monkeypatch
     editorAPI._save_policy_manual(feature, "SRC", {canonical_key(corrected): corrected}, [canonical_key(original)], merge=True)
     refreshed = InteractivePlan()
     run(cfg, refreshed)
-    assert len(refreshed.rows) == 1
-    row = next(iter(refreshed.rows.values()))
-    assert row["key"] == canonical_key(corrected)
-    assert not set(first.rows) & set(refreshed.rows)
+    assert [row["key"] for row in refreshed.rows.values() if row["result"] == "ignored"] == [canonical_key(original)]
+    row = next(row for row in refreshed.rows.values() if row["result"] != "ignored")
+    assert row["key"] == canonical_key(corrected) and len(refreshed.rows) == 2
+    assert row["id"] not in first.rows
     first_payload = next(iter(first.rows.values()))["item"]
     for key in ("watched_at", "rating", "progress_ms", "collected_at"):
         if key in first_payload:

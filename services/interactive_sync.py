@@ -1,6 +1,6 @@
 # services/interactive_sync.py
 # CrossWatch - Interactive Sync Sessions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -13,10 +13,11 @@ from typing import Any
 import uuid
 
 from _logging import _redact_log_text
+from cw_platform.local_db import ignored_items
 from cw_platform.orchestrator import Orchestrator
 from cw_platform.orchestrator._interactive import InteractivePlan, config_fingerprint, fingerprint
 from cw_platform.orchestrator._guards import GUARD_EVENT, guard_record, upsert_guard
-from cw_platform.playlist_exclusions import entry_key, list_entries
+from cw_platform.playlist_exclusions import entry_key, unmoved_entries
 from cw_platform.value_coercion import coerce_bool
 from cw_platform.interactive_reads import ReviewReads
 from .interactive_sync_store import ReviewStore
@@ -60,7 +61,7 @@ class Session:
     def public(self):
         return dict(ok=True, id=self.id, pair_id=self.pair_id, pair=self.pair, status=self.status, tracker_import=self.import_pair is not None,
                     revision=self.revision, message=self.message, progress=self.progress.public(),
-                    counts=dict(self.store.counts) if self.store else dict(changes=0, conflicts=0, attention=0, selected=0),
+                    counts=dict(self.store.counts) if self.store else dict(changes=0, conflicts=0, attention=0, selected=0, ignored=0),
                     features=list(self.store.features) if self.store else [], selection_version=self.selection_version,
                     completed_features=sorted(self.plan.completed_features), failed_features=sorted(self.plan.failed_features),
                     notices=self.plan.notices[:100], guards=self.plan.guards[:50], status_mappings=self.plan.status_mappings,
@@ -98,8 +99,8 @@ def mapping_version(cfg=None):
 
     dataset = paths(((cfg or {}).get("anime_mapping") or {}).get("release_tag", "v3"))["db"]
     stamp = dataset.stat().st_mtime_ns if dataset.exists() else 0
-    excluded = sorted(entry_key(e) for e in list_entries(cfg or {}))
-    return fingerprint([load_policy(CONFIG_BASE()), load_overrides(), stamp, excluded])
+    excluded = sorted(entry_key(e) for e in unmoved_entries(cfg or {}))
+    return fingerprint([load_policy(CONFIG_BASE()), load_overrides(), stamp, excluded, ignored_items.fingerprint(CONFIG_BASE())])
 
 
 def review_hash(cfg: dict[str, Any]) -> str:

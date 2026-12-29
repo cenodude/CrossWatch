@@ -1,6 +1,6 @@
 # tests/test_interactive_sync_reads.py
 # CrossWatch - Interactive sync provider read budgets
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 from unittest.mock import Mock
 
@@ -34,9 +34,10 @@ def test_remapping_and_apply_read_each_provider_once(config_base, monkeypatch, f
         editorAPI._save_policy_manual(feature, "SRC", {"imdb:tt0000002": corrected}, ["imdb:tt0000001"], merge=True)
         svc.refresh_mappings(session, cfg, {}, ())
         svc.recalculate(session, cfg, {})
-        assert {row["key"] for row in session.plan.rows.values()} == {"imdb:tt0000002", "imdb:tt0000003"}
+        proposed = {rid: row["key"] for rid, row in session.plan.rows.items() if row["result"] != "ignored"}
+        assert set(proposed.values()) == {"imdb:tt0000002", "imdb:tt0000003"}
         assert not dst.add_calls
-        svc.apply(session, cfg, set(session.plan.rows))
+        svc.apply(session, cfg, set(proposed))
         assert session.status == "complete", session.message
         assert len(dst.add_calls) == 2
         assert not inputs_path.exists()

@@ -8,6 +8,7 @@ from typing import Any
 
 from ..history_events import history_sync_key
 from ..id_map import canonical_key
+from ..ignored_items import REASON as IGNORED
 from ..local_db import pair_skips as store
 from ..provider_instances import normalize_instance_id
 from ._dropped import matches_dropped_show
@@ -147,10 +148,12 @@ def _rule(state: Mapping[str, Any] | None) -> Rule | None:
         except (TypeError, ValueError):
             continue
     raw = state.get("skipped")
-    skipped = {str(token): {str(key) for key in keys if key} for token, keys in raw.items()
+    marks = state.get("skipped_marks")
+    own = {str(token): {key for key, value in found.items() if isinstance(value, list) and value[1:] == [IGNORED]}
+           for token, found in marks.items() if isinstance(found, Mapping)} if isinstance(marks, Mapping) else {}
+    skipped = {str(token): {str(key) for key in keys if key} - own.get(str(token), set()) for token, keys in raw.items()
                if isinstance(keys, list)} if isinstance(raw, Mapping) else {}
     skipped = {token: keys for token, keys in skipped.items() if keys}
-    marks = state.get("skipped_marks")
     named = {str(token): {str(key): str(value[1]) for key, value in found.items()
                           if isinstance(value, list) and len(value) == 2 and value[1] in _NAMED_REASONS}
              for token, found in marks.items() if isinstance(found, Mapping)} if isinstance(marks, Mapping) else {}

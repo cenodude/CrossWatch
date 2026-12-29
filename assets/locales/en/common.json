@@ -219,6 +219,35 @@
       "gotIt": "Got it",
       "best": "Add it to your Home Screen for the best experience.",
       "tapShare": "Tap Share (⬆︎) → “Add to Home Screen”."
+    },
+    "ignored": {
+      "action": "Ignore",
+      "bulk": "Ignore {{count}}",
+      "title": "Ignore {{title}}",
+      "titleMany_one": "Ignore {{count}} item",
+      "titleMany_other": "Ignore {{count}} items",
+      "what": "What",
+      "watch": "Only this watch",
+      "watches": "Only these watches",
+      "here": "Only here",
+      "episode": "This episode",
+      "movie": "This movie",
+      "item": "This title",
+      "items": "These movies and episodes",
+      "show": "Whole show",
+      "shows": "Whole shows",
+      "where": "Where",
+      "pair": "This pair",
+      "account": "All pairs with {{account}}",
+      "everywhere": "Everywhere",
+      "ignored": "Ignored",
+      "count": "{{count}} ignored",
+      "done_one": "{{count}} item ignored",
+      "done_other": "{{count}} items ignored",
+      "undo": "Undo ignore",
+      "undone_one": "{{count}} item can sync again",
+      "undone_other": "{{count}} items can sync again",
+      "failed": "Could not update the ignored items."
     }
   }
 }

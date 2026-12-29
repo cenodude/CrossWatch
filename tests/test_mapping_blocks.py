@@ -93,15 +93,15 @@ def test_blocked_correction_is_excluded_in_real_sync(config_base, monkeypatch, e
     cfg["pairs"].append({**deepcopy(cfg["pairs"][0]), "id":"p2"})
     save(api, item(1), item(2), "p1")
 
-    def planned(pair):
+    def planned(pair, result="add"):
         plan = InteractivePlan()
-        result = Orchestrator(cfg, interactive=plan).run(dry_run=True, pair_scope_ids=[pair], write_state_json=False)
-        assert result["ok"]
-        return [row["item"]["ids"] for row in plan.rows.values()]
+        assert Orchestrator(cfg, interactive=plan).run(dry_run=True, pair_scope_ids=[pair], write_state_json=False)["ok"]
+        return [row["item"]["ids"] for row in plan.rows.values() if row["result"] == result]
 
     assert planned("p1") == [item(2)["ids"]]
     assert client.post("/api/editor/mapping-block", json=rule(canonical_key(item(2)))).status_code == 200
     assert planned("p1") == []
+    assert planned("p1", "ignored") == [item(2)["ids"]]
     assert planned("p2") == [item(1)["ids"]]
     assert client.post("/api/editor/mapping-block", json={**rule(canonical_key(item(2))), "blocked":False}).status_code == 200
     assert planned("p1") == [item(2)["ids"]]
@@ -120,7 +120,7 @@ def test_block_survives_a_correction_that_keeps_the_same_key(config_base, monkey
     assert key in node["blocks"] and key in node["mappings"]
     plan = InteractivePlan()
     assert Orchestrator(cfg, interactive=plan).run(dry_run=True, pair_scope_ids=["p1"], write_state_json=False)["ok"]
-    assert not plan.rows
+    assert [row["result"] for row in plan.rows.values()] == ["ignored"]
     assert client.post("/api/editor/mapping-block", json={**rule(key), "blocked": False}).status_code == 200
     assert key not in effective_policy(api._load_policy(), "p1")["providers"]["SRC"]["watchlist"]["blocks"]
 
@@ -248,9 +248,9 @@ def test_saved_history_correction_is_respected_for_any_watch_date(config_base, m
     api._save_policy_manual_batch([("history", "SRC", {right: fixed}, [wrong], "default")], pair_id="p1",
                                   mappings={("history", "SRC", "default"): {right: dict(original_key=wrong, origin="alignment")}})
 
-    assert list(rewatch_sync(config_base, monkeypatch, cfg, mode, {wrong: row}, {right: fixed})) == []
+    assert [entry for entry in rewatch_sync(config_base, monkeypatch, cfg, mode, {wrong: row}, {right: fixed}) if entry["result"] != "ignored"] == []
     planned = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {wrong: row}, {}))
-    assert [entry["item"]["episode"] for entry in planned] == [1]
+    assert [entry["item"]["episode"] for entry in planned if entry["result"] != "ignored"] == [1]
 
 
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])
@@ -261,7 +261,7 @@ def test_block_on_a_watch_before_1970_keeps_the_other_viewing(config_base, monke
     api._save_policy_manual_batch([("history", "SRC", {}, [old], "default")], pair_id="p1")
 
     planned = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {old: first, new: again}, {}))
-    assert [entry["item"]["watched_at"] for entry in planned] == ["2016-10-18T12:00:00Z"]
+    assert {entry["item"]["watched_at"]: entry["result"] for entry in planned} == {"1966-10-18T12:00:00Z": "ignored", "2016-10-18T12:00:00Z": "add"}
 
 
 def test_block_view_lists_configured_accounts_before_the_first_block(editor_client, monkeypatch):

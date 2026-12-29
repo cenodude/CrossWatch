@@ -24,7 +24,7 @@ from .run_scope import pair_id_from_scope, record_pair_last_runs, record_run_pai
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 DETAIL_TITLE_BUDGET = 3800
-ARCHIVE_ITEM_EVENTS = frozenset({"history:skipped", "watchlist:skipped", "archive:item_resolutions"})
+ARCHIVE_ITEM_EVENTS = frozenset({"history:skipped", "watchlist:skipped", "ignored:skipped", "archive:item_resolutions"})
 LOG_ITEM_TITLES = 3
 
 
@@ -491,7 +491,7 @@ class RunRecorder:
                 self._guards[str(f["id"])] = {**f, "_sync_user": self._sync_user}
             return
 
-        if event in ("history:skipped", "watchlist:skipped"):
+        if event in ("history:skipped", "watchlist:skipped", "ignored:skipped"):
             src, si, dst, di = self._destination_route(f.get("provider"), f.get("destination_instance"))
             reason = str(f.get("reason") or "")
             hours = f.get("rewatch_window_hours")

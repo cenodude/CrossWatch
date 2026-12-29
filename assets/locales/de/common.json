@@ -219,6 +219,35 @@
       "gotIt": "Verstanden",
       "best": "Füge es für die beste Bedienung zu deinem Startbildschirm hinzu.",
       "tapShare": "Tippe auf «Teilen» (⬆︎) → «Zum Home-Bildschirm»."
+    },
+    "ignored": {
+      "action": "Ignorieren",
+      "bulk": "{{count}} ignorieren",
+      "title": "{{title}} ignorieren",
+      "titleMany_one": "{{count}} Eintrag ignorieren",
+      "titleMany_other": "{{count}} Einträge ignorieren",
+      "what": "Was",
+      "watch": "Nur diese Wiedergabe",
+      "watches": "Nur diese Wiedergaben",
+      "here": "Nur hier",
+      "episode": "Diese Folge",
+      "movie": "Dieser Film",
+      "item": "Dieser Titel",
+      "items": "Diese Filme und Folgen",
+      "show": "Ganze Serie",
+      "shows": "Ganze Serien",
+      "where": "Wo",
+      "pair": "Dieses Paar",
+      "account": "Alle Paare mit {{account}}",
+      "everywhere": "Überall",
+      "ignored": "Ignoriert",
+      "count": "{{count}} ignoriert",
+      "done_one": "{{count}} Eintrag ignoriert",
+      "done_other": "{{count}} Einträge ignoriert",
+      "undo": "Nicht mehr ignorieren",
+      "undone_one": "{{count}} Eintrag kann wieder synchronisiert werden",
+      "undone_other": "{{count}} Einträge können wieder synchronisiert werden",
+      "failed": "Die ignorierten Einträge konnten nicht aktualisiert werden."
     }
   }
 }

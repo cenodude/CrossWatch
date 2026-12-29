@@ -1,6 +1,6 @@
 # tests/test_interactive_sync.py
 # CrossWatch - Interactive Sync Tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -144,8 +144,7 @@ def test_editor_mapping_recalculates_plan(config_base, monkeypatch):
     editorAPI._save_policy_manual("watchlist", "SRC", {"imdb:tt0000002": corrected}, [old_key], merge=True)
     refreshed = InteractivePlan()
     run(cfg, refreshed)
-    assert {row["key"] for row in refreshed.rows.values()} == {"imdb:tt0000002"}
-    assert not set(original.rows) & set(refreshed.rows)
+    assert {row["key"]: row["result"] for row in refreshed.rows.values()} == {"imdb:tt0000001": "ignored", "imdb:tt0000002": "add"}
 
 
 def test_fingerprint_includes_destination_state():

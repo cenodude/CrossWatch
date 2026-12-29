@@ -1,6 +1,6 @@
 # services/interactive_sync_report.py
 # CrossWatch - Interactive Sync Completion Reports
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -165,6 +165,7 @@ class SyncReport:
         totals = {key: count(result.get(key)) for key in COUNTERS}
         manual_excluded = min(totals["blocked"], count(result.get("manual_excluded")))
         totals["blocked"] -= manual_excluded
+        ignored = count(result.get("ignored"))
         destinations = []
         if mode == "two-way" and feature != "playlists":
             for side, provider, instance in (("A", src, src_instance), ("B", dst, dst_instance)):
@@ -186,11 +187,12 @@ class SyncReport:
             destinations.append(dict(provider=dst, instance=dst_instance, **totals))
         existing = next((row for row in self.features if row["feature"] == feature), None)
         if existing is None:
-            self.features.append(dict(feature=feature, **totals, manual_excluded=manual_excluded, destinations=destinations))
+            self.features.append(dict(feature=feature, **totals, manual_excluded=manual_excluded, ignored=ignored, destinations=destinations))
             return
         for key in COUNTERS:
             existing[key] += totals[key]
         existing["manual_excluded"] += manual_excluded
+        existing["ignored"] += ignored
         for row in destinations:
             same = next((known for known in existing["destinations"]
                          if (known["provider"], known["instance"]) == (row["provider"], row["instance"])), None)
@@ -220,7 +222,7 @@ class SyncReport:
                     accepted_unverified=sum(self.accepted_unverified.values()),
                     cloud_results=list(self.cloud_results.values()),
                     status_mappings=list(self.status_mappings.values()),
-                    manual_excluded=manual_excluded, engine_blocked=engine_blocked,
+                    manual_excluded=manual_excluded, ignored=sum(row["ignored"] for row in self.features), engine_blocked=engine_blocked,
                     proposed=count(counts.get("changes")),
                     not_selected=max(0, count(counts.get("changes")) - requested),
                     reached_execution=requested - not_reached, not_reached=not_reached,

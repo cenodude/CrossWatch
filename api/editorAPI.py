@@ -45,6 +45,7 @@ from cw_platform.provider_instances import (
 from services import playlists as playlist_svc
 from services.editor_mapping import MappingRequest as EditorMappingRequest, BlockRequest
 from services.editor_origin import OriginRequest
+from services.ignored_access import IgnoreRequest, UndoRequest
 from services.mapping_transfer import RuleBatch, RuleIdentity
 from services.episode_groups import GroupRequest
 from services.episode_alignment import AlignmentRequest, ApplyRequest
@@ -105,6 +106,24 @@ def api_editor_mapping_block(payload: BlockRequest, request: Request):
     return update_block(payload, request)
 
 
+@router.get("/ignored")
+def api_editor_ignored(provider: str, request: Request, kind: str = "watchlist", provider_instance: str = "default", pair_id: str = "") -> dict[str, Any]:
+    data = api_editor_get_state(kind=kind, provider=provider, provider_instance=provider_instance, pair_id=pair_id, request=request)
+    return {"ok": True, "ignored": data.get("ignored") or {}}
+
+
+@router.post("/ignored")
+def api_editor_ignore(payload: IgnoreRequest, request: Request):
+    from services.ignored_access import ignore_titles
+    return ignore_titles(payload, request)
+
+
+@router.post("/ignored/undo")
+def api_editor_undo_ignore(payload: UndoRequest, request: Request):
+    from services.ignored_access import undo_titles
+    return undo_titles(payload, request)
+
+
 @router.get("/mappings")
 def api_saved_mappings(request: Request, q: str = Query(default="", max_length=256),
                        provider: str = "", instance: str = "", feature: str = "",
@@ -127,6 +146,14 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
     def visible(name: str, account: str) -> bool:
         return user_can_access_instance(cfg, user, name, account) and (not profile or profile_allows_instance(scope, name, account))
 
+    query = q.strip().casefold()
+    ignored_total, ignored, ignored_accounts = 0, [], []
+    if entry_type == "block":
+        from services.ignored_access import saved_ignores
+        ignored_total, ignored, ignored_accounts = saved_ignores(
+            cfg, user, visible, pairs=pairs, profile=profile, provider=provider, instance=instance, pair_id=pair_id, feature=feature,
+            text=query, offset=0 if rules_only else offset, limit=-1 if rules_only else limit)
+
     entries = saved_blocks if entry_type == "block" else saved_corrections
     rows = [row for row in entries(_load_policy())
             if visible(row["provider"], row["instance"]) and (not row["pair_id"] or row["pair_id"] in pairs)]
@@ -134,17 +161,17 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
         pair = pairs.get(row["pair_id"]) or {}
         row["scope_label"] = str(pair.get("name") or pair.get("label") or
                                  f"{pair.get('source')} → {pair.get('target')}") if row["pair_id"] else "All pairs"
-    sources = sorted({(row["provider"], row["instance"]) for row in rows})
-    query = q.strip().casefold()
+    sources = sorted({(row["provider"], row["instance"]) for row in rows} | set(ignored_accounts))
     rows = [row for row in rows if (not provider or str(row.get("provider") or "").casefold() == provider.casefold())
             and (not pair_id or row["pair_id"] == ("" if pair_id == "shared" else pair_id))
             and (not instance or row["instance"] == instance) and (not feature or row["feature"] == feature)
             and (not query or query in json.dumps(row, ensure_ascii=False).casefold())]
     rows.sort(key=lambda row: (-(row["saved_at"] or 0), row["provider"], row["instance"], row["feature"], row["key"]))
     if rules_only:
-        return dict(ok=True, total=len(rows), rules=[dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
+        return dict(ok=True, total=ignored_total + len(rows), rules=[dict(ignored_id=row["ignored_id"]) for row in ignored] + [dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
                                                           feature=row["feature"], key=row["key"], entry_type=entry_type) for row in rows])
-    page = rows[offset:offset + limit]
+    start = max(0, offset - ignored_total)
+    page = [*ignored, *rows[start:start + limit - len(ignored)]]
     scopes: list[dict[str, str]] = []
     destination_only = False
     if entry_type == "block":
@@ -156,7 +183,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             scopes = block_scopes(cfg, request, provider, instance, feature)
             destination_only = block_has_no_effect(cfg, provider, instance, feature)
         details: dict[tuple[Kind, str, str], dict[str, Any]] = {}
-        for row in page:
+        for row in page[len(ignored):]:
             if row["feature"] not in ("watchlist", "history", "ratings", "progress", "collection"):
                 continue
             identity = (cast(Kind, row["feature"]), row["provider"], row["instance"])
@@ -165,7 +192,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             item = details[identity].get(row["key"])
             if not row["corrected"] and item:
                 row["corrected"] = mapping_details(item)
-    return dict(ok=True, items=page, total=len(rows), offset=offset, limit=limit,
+    return dict(ok=True, items=page, total=ignored_total + len(rows), offset=offset, limit=limit,
                 sources=[dict(provider=p, instance=i) for p, i in sources], block_scopes=scopes, destination_only=destination_only)
 
 
@@ -202,7 +229,7 @@ async def api_import_mappings(request: Request, file: UploadFile = File(...)):
     try:
         bundle = RuleBundle.model_validate_json(content)
     except ValidationError:
-        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1, 2 or 3).") from None
+        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1 to 4).") from None
     return import_rules(request, bundle)
 
 
@@ -1164,11 +1191,13 @@ def api_editor_get_state(
                 ts = _policy_mtime()
         except Exception:
             ts = None
+        from services.ignored_access import ignored_keys
         return {
             "kind": k,
             "source": "state",
             "snapshot": None,
             "provider": chosen,
+            "ignored": ignored_keys(cfg, {**items, **manual_adds}, k, chosen, inst, pair_id),
             "rating_scale": rating_scale(chosen, build_provider_config_view(cfg, chosen, inst)) if k == "ratings" else None,
             "provider_instance": inst,
             "ts": ts,
@@ -2154,6 +2183,11 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
             row["cleaned"] = {str(indexed[at][0]): keys for at, keys in cleaned.items() if not flags[at]}
             row["duplicates"] = {str(indexed[at][0]): found for at, found in duplicates.items()}
             row["invalid"] = invalid
+            if len(raw_items) > 1:
+                from services.ignored_items import ignored_flags
+
+                held = ignored_flags(_STATE_BASE, cfg, items, feature=feature, place=(provider, instance))
+                row["ignored"] = [index for (index, _), found, hit in zip(indexed, flags, held) if hit and not found]
             if feature == "ratings":
                 wrong = {id(item) for item in _unsupported_type_items(feature, load_sync_ops(provider), items)}
                 row["unsupported"] = [index for index, item in indexed if id(item) in wrong]
@@ -2359,7 +2393,7 @@ def api_editor_send_copy(payload: dict[str, Any] = Body(...), request: Request =
     def copy_one(identity: tuple[str, str]) -> dict[str, Any]:
         raw = plan[identity]
         target = {"provider": identity[0], "instance": identity[1]}
-        counts = {name: _whole(raw.get(name)) for name in ("left_out", "duplicates_left", "not_sent")}
+        counts = {name: _whole(raw.get(name)) for name in ("left_out", "duplicates_left", "ignored_left", "not_sent")}
         reviewed = _whole(raw.get("reviewed"))
         if raw.get("error"):
             return {**target, "ok": False, "error": str(raw.get("error"))[:80]}

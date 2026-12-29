@@ -7,6 +7,9 @@
 .cw-page-confirm>.cw-confirm-check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 .cw-page-confirm>p+.cw-confirm-check{margin-top:16px}
 .cw-confirm-check>input{flex:none;width:20px;height:20px;margin:0}
+.cw-page-confirm>.cw-confirm-choice{display:grid;gap:8px;margin-top:16px}
+.cw-confirm-choice>select{box-sizing:border-box;width:100%;min-height:44px}
+.cw-page-confirm>p:empty{display:none}
 .cw-page-confirm>input{box-sizing:border-box;width:100%;margin-top:16px;min-height:44px}
 .cw-page-panel-sheet{box-sizing:border-box;padding:20px}
 .cw-page-panel-sheet h2{margin:0 0 20px}

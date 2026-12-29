@@ -1282,5 +1282,7 @@
     return result;
   }
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
+  const sayUndo = (text, undo) => toast.show(Symbol("undo"), { tone: "ok", text, actions: { undo } });
+
+  (window.CW ||= {}).ItemActions = { sayUndo, canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
 })();

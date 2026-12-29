@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_interactive.py
 # CrossWatch - Interactive Sync Plan Review
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -13,6 +13,7 @@ from collections.abc import Callable, MutableMapping
 
 from ..config_base import without_rotating_auth
 from ..id_map import REVIEW_FIELD, canonical_key
+from ..ignored_items import REASON as USER_IGNORED, RESULT as IGNORED
 from ..library_presence import REASON as NOT_IN_LIBRARY
 from ..reason_catalog import rewatch_window_text
 from ..reason_labels import friendly_reason, reason_hint, reason_message
@@ -59,6 +60,7 @@ class InteractivePlan:
     chosen: dict[str, set[str]] = field(default_factory=dict)
     history_scopes: set[str] = field(default_factory=set)
     confirmed: list[dict[str, Any]] = field(default_factory=list)
+    ignored: dict[str, Any] = field(default_factory=dict)
 
     def discover_notice(self, feature, provider, instance, cfg):
         if feature != "history" or provider != "PLEX" or ((cfg.get("plex") or {}).get("history") or {}).get("discover_fallback") is not True:
@@ -69,6 +71,9 @@ class InteractivePlan:
             self.notices.append(notice)
 
     def conflict(self, feature, key, a, b, left, right, default):
+        ignored = self.ignored.get(feature)
+        if ignored and any(ignored.rule_for(item) is not None for item in (left, right)):
+            return default
         cid = fingerprint([feature, key, a, b, left, right])
         winner = self.choices.get(cid, default)
         if winner not in (a, b):
@@ -162,7 +167,7 @@ class InteractivePlan:
             report()
         return kept
 
-    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False):
+    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False, defer=True, extra=None):
         if not entries or not self.record_rows and (self.preview or operation != "remove"):
             return
         same_watch_text: tuple[str, str] | None = None
@@ -171,7 +176,7 @@ class InteractivePlan:
             payload = dict(feature=feature, provider=provider, instance=instance, operation=operation,
                            item=item, before=(before or {}).get(key), scope=scope,
                            source=source, source_instance=source_instance, destination_label=destination_label)
-            if not self.preview and operation == "remove":
+            if defer and not self.preview and operation == "remove":
                 self.deferred_removes.append(dict(payload, held=True))
             if not self.record_rows:
                 continue
@@ -187,7 +192,13 @@ class InteractivePlan:
                         same_watch_text = rewatch_window_text(window_hours(provider))
                     label, row["reason"] = same_watch_text
                 row.update(explanation=row["reason"], reason=reason, reason_label=label)
+            row.update(extra or {})
             self.rows[rid] = row
+
+    def ignored_items(self, feature, provider, instance, entries, **args):
+        for operation, item, rule in entries:
+            self.excluded(feature, provider, instance, operation, [(item, USER_IGNORED)], result=IGNORED, labelled=True, defer=False,
+                          extra=rule if isinstance(rule, dict) else {"ignored_id": rule}, **args)
 
     def retain_deferred(self, feature, provider, instance, current, previous, key_fn=canonical_key):
         retained = False

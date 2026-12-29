@@ -6,7 +6,7 @@ from __future__ import annotations
 from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
 
 from ._pairs_utils import pair_endpoint_config, pair_feature_libraries
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import os
@@ -76,6 +76,7 @@ from ..provider_instances import normalize_instance_id
 from ._planner import diff_ratings, diff_progress, _pick_rating, _pick_rating_quantized, _quantize_rating
 from ._interactive import choose_conflict
 from ._episode_groups import HistoryGroups, note_identity_conflicts
+from ._ignored_titles import IgnoredRun
 from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ._specials import filter_specials_index, specials_excluded
 from ._scope import provider_call
@@ -170,6 +171,7 @@ from ._pairs_utils import (
     manual_policy as _manual_policy,
     merge_manual_adds as _merge_manual_adds,
     manual_corrections as _manual_corrections,
+    own_manual_blocks as _own_manual_blocks,
     filter_manual_block as _filter_manual_block,
     filter_viewing_blocks as _filter_viewing_blocks,
     viewing_blocks as _viewing_blocks,
@@ -844,7 +846,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             loaded["items"] = {}
     loaded_baselines.clear()
 
-    groups = HistoryGroups(ctx, feature, [(a, src_inst), (b, dst_inst)], [A_eff, B_eff], reverse=True,
+    end_A, end_B = (a, src_inst), (b, dst_inst)
+    ignored = IgnoredRun(ctx, feature, (end_A, end_B))
+    sides_ready = not (a_down or b_down or A_suspect or B_suspect)
+    groups = HistoryGroups(ctx, feature, [(a, src_inst), (b, dst_inst)], [A_eff, B_eff], reverse=True, ignored=ignored.rules,
                            fcfg=fcfg, blocks=[manual_blocks_A, manual_blocks_B],
                            blocked="Grouped rewatches are not supported. Disable History rewatches for this pair." if history_event_mode else
                            "A provider is unavailable or its snapshot is incomplete." if a_down or b_down or A_suspect or B_suspect else "")
@@ -861,6 +866,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     tomb_ttl_secs = max(1, tomb_ttl_days) * 24 * 3600
     pair_key = str(getattr(ctx.state_store, "pair_scope", None) or "-".join(sorted([a, b]))).upper()
     tomb_map = keys_for_feature(ctx.state_store, feature, pair=pair_key, ttl_seconds=tomb_ttl_secs, now=now) or {}
+    if ignored.released and sides_ready:
+        prevA, prevB = ignored.start_fresh(prevA, A_cur, A_eff), ignored.start_fresh(prevB, B_cur, B_eff)
+        tomb_map = {token: at for token, at in tomb_map.items() if token not in ignored.tokens}
     tomb = set(tomb_map)
 
     if feature in ("history", "ratings", "progress") and not history_event_mode:
@@ -872,7 +880,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     obsA: set[str] = set()
     obsB: set[str] = set()
     observed_tombstones: dict[str, int] = {}
-    released_tombstones: set[str] = set()
+    released_tombstones: set[str] = set(ignored.tokens)
     completed_candidates: list[Any] = [
         *A_eff.values(), *B_eff.values(), *(manual_adds_A or {}).values(), *(manual_adds_B or {}).values(),
     ] if feature == "progress" else []
@@ -899,19 +907,22 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             obsB -= _renamed_keys(prevB, B_cur, obsB)
         if feature == "progress":
             completed_candidates.extend([*(prevA[k] for k in obsA), *(prevB[k] for k in obsB)])
-            replayed, released_tombstones = new_plays_after_finish(
+            replayed, replayed_tombstones = new_plays_after_finish(
                 ((obsA, prevA, A_eff, prevB, B_eff), (obsB, prevB, B_eff, prevA, A_eff)), tomb_map, load_finished)
             obsA -= replayed[0]
             obsB -= replayed[1]
-            if released_tombstones & tomb:
-                tomb -= released_tombstones
+            released_tombstones |= replayed_tombstones
+            if replayed_tombstones & tomb:
+                tomb -= replayed_tombstones
                 tomb_map = {tok: at for tok, at in tomb_map.items() if tok in tomb}
                 if review is None and not dry_run_flag:
                     stored = ctx.state_store.load_tomb() or {}
-                    marks = {f"{feature}:{pair_key}|{tok}" for tok in released_tombstones}
+                    marks = {f"{feature}:{pair_key}|{tok}" for tok in replayed_tombstones}
                     stored["keys"] = {mark: at for mark, at in (stored.get("keys") or {}).items() if mark not in marks}
                     ctx.state_store.save_tomb(stored)
         newly = (obsA | obsB) - tomb
+        if ignored.rules:
+            newly = {key for key in newly if ignored.rules.rule_for(prevA.get(key) or prevB.get(key)) is None}
 
         if newly:
             def _tokens_for_ck(ck: str) -> set[str]:
@@ -2097,6 +2108,14 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     add_to_A, upd_to_A, rem_from_A = _pair_redates(add_to_A, upd_to_A, rem_from_A, "A")
     add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
 
+    def _operation_on(index: Mapping[str, Any], alias: Mapping[str, str]) -> Callable[[Any], str]:
+        return lambda it: "update" if feature == "ratings" and _present(index, alias, it) else "add"
+
+    add_to_A = ignored.take(end_A, _operation_on(A_eff, A_alias), add_to_A)
+    add_to_B = ignored.take(end_B, _operation_on(B_eff, B_alias), add_to_B)
+    upd_to_A, upd_to_B = ignored.take(end_A, "update", upd_to_A), ignored.take(end_B, "update", upd_to_B)
+    rem_from_A, rem_from_B = ignored.take(end_A, "remove", rem_from_A), ignored.take(end_B, "remove", rem_from_B)
+
     blocked_total = 0
     review_blocked_A: dict[str, Any] = {}
     review_blocked_B: dict[str, Any] = {}
@@ -2155,13 +2174,24 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     manual_blocked = 0
     manual_blocks = manual_blocks_A | manual_blocks_B
+    own_blocks: set[str] = set()
+    if manual_blocks and getattr(ctx, "interactive", None) is not None:
+        own_blocks = _own_manual_blocks(prev_state, a, feature, src_inst) | _own_manual_blocks(prev_state, b, feature, dst_inst)
+    own_viewings = _viewing_blocks(own_blocks, manual_adds_A, manual_adds_B) if viewings else set()
+
+    def _not_own_blocks(items: list[Any]) -> list[Any]:
+        return _filter_viewing_blocks(_filter_manual_block(items, own_blocks), own_viewings)
+
     if manual_blocks:
         pre_add, pre_rem = len(add_to_A), len(rem_from_A)
         manual_input_A = list(add_to_A) + list(rem_from_A)
+        before_A = (add_to_A, rem_from_A)
         add_to_A = groups.unblocked(add_to_A, manual_blocks)
         rem_from_A = _filter_manual_block(rem_from_A, manual_blocks)
         add_to_A = _filter_viewing_blocks(add_to_A, viewings)
         rem_from_A = _filter_viewing_blocks(rem_from_A, viewings)
+        ignored.show_blocked(end_A, "add", before_A[0], add_to_A, _not_own_blocks)
+        ignored.show_blocked(end_A, "remove", before_A[1], rem_from_A, _not_own_blocks)
         noted = _note_blocked(review_blocked_A, manual_input_A, list(add_to_A) + list(rem_from_A))
         blk = (pre_add - len(add_to_A)) + (pre_rem - len(rem_from_A))
         shown = max(0, blk - len(_reviewed_keys(feature, a, a_cfg.get("_cw_provider_instance"), noted))) if blk else 0
@@ -2173,10 +2203,13 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if manual_blocks:
         pre_add, pre_rem = len(add_to_B), len(rem_from_B)
         manual_input_B = list(add_to_B) + list(rem_from_B)
+        before_B = (add_to_B, rem_from_B)
         add_to_B = groups.unblocked(add_to_B, manual_blocks)
         rem_from_B = _filter_manual_block(rem_from_B, manual_blocks)
         add_to_B = _filter_viewing_blocks(add_to_B, viewings)
         rem_from_B = _filter_viewing_blocks(rem_from_B, viewings)
+        ignored.show_blocked(end_B, "add", before_B[0], add_to_B, _not_own_blocks)
+        ignored.show_blocked(end_B, "remove", before_B[1], rem_from_B, _not_own_blocks)
         noted = _note_blocked(review_blocked_B, manual_input_B, list(add_to_B) + list(rem_from_B))
         blk = (pre_add - len(add_to_B)) + (pre_rem - len(rem_from_B))
         shown = max(0, blk - len(_reviewed_keys(feature, b, b_cfg.get("_cw_provider_instance"), noted))) if blk else 0
@@ -2285,6 +2318,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                                         redate_target_keys(planned_redates["A"], _sync_key))
     rem_from_B = _retry_pending_removes(b, B_retry, B_retry_alias, A_retry, A_retry_alias, rem_from_B, b_cfg.get("_cw_provider_instance"),
                                         redate_target_keys(planned_redates["B"], _sync_key))
+    rem_from_A, rem_from_B = ignored.take(end_A, "remove", rem_from_A), ignored.take(end_B, "remove", rem_from_B)
+    if sides_ready:
+        rem_from_A, rem_from_B = ignored.unreleased(rem_from_A), ignored.unreleased(rem_from_B)
     retry_remove_keys = {k for k in (_sync_key(it) for it in (rem_from_A or []) + (rem_from_B or [])) if k}
     add_to_A = [it for it in add_to_A if _sync_key(it) not in retry_remove_keys]
     add_to_B = [it for it in add_to_B if _sync_key(it) not in retry_remove_keys]
@@ -2426,6 +2462,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                                 result="skipped", labelled=True, **args)
         review.excluded(feature, a, src_inst, "add", library_skipped_A, **args_A)
         review.excluded(feature, b, dst_inst, "add", library_skipped_B, **args_B)
+        ignored.review(end_A, **args_A)
+        ignored.review(end_B, **args_B)
         for provider, instance, args, groups_skipped in (
             (a, src_inst, args_A, (("add", unknown_add_to_A), ("update", unknown_upd_to_A), ("remove", unknown_rem_from_A))),
             (b, dst_inst, args_B, (("add", unknown_add_to_B), ("update", unknown_upd_to_B), ("remove", unknown_rem_from_B))),
@@ -2460,30 +2498,33 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     preview_dropped_tags(
                         review=review, src=a, src_inst=src_inst, dst=b, dst_inst=dst_inst, src_cfg=a_cfg, dst_ops=bops,
                         feature=feature, source=view_A, source_tokens=tag_tokens_A, target=_with_planned(view_B, planned_B),
-                        target_tokens=lambda: tag_tokens_B or dropped_B or _load_provider_dropped_tokens(bops, b_cfg), down=b_down,
+                        target_tokens=lambda: tag_tokens_B or dropped_B or _load_provider_dropped_tokens(bops, b_cfg), down=b_down, ignored=ignored.rules,
                     )
                 if b_tags_dropped:
                     preview_dropped_tags(
                         review=review, src=b, src_inst=dst_inst, dst=a, dst_inst=src_inst, src_cfg=b_cfg, dst_ops=aops,
                         feature=feature, source=view_B, source_tokens=tag_tokens_B, target=_with_planned(view_A, planned_A),
-                        target_tokens=lambda: tag_tokens_A or dropped_A or _load_provider_dropped_tokens(aops, a_cfg), down=a_down,
+                        target_tokens=lambda: tag_tokens_A or dropped_A or _load_provider_dropped_tokens(aops, a_cfg), down=a_down, ignored=ignored.rules,
                     )
             if reset_plan and not (a_down or b_down or A_suspect or B_suspect):
                 reset_plan.unwatch = reset_plan.settle(planned_B if reset_plan.server_side == 1 else planned_A,
                                                        alias=_alias_index, find=_find_in_idx,
-                                                       unblocked=lambda items: _filter_manual_block(items, manual_blocks))
+                                                       unblocked=lambda items: ignored.without(_filter_manual_block(items, manual_blocks)))
                 preview_reset_unwatches(reset_plan, review=review, feature=feature, dst_inst=reset_dst_inst,
                                         src_inst=reset_src_inst, down=reset_down)
             if continue_watching_requested(feature, fcfg) and not (a_down or b_down or A_suspect or B_suspect):
                 sync_continue_watching_removals(ctx.state_store, src=(a, src_inst, aops, a_cfg),
                                                 dst=(b, dst_inst, bops, b_cfg), two_way=True,
-                                                dry_run=True, emit=emit, fcfg=fcfg, blocked=manual_blocks, review=review)
+                                                dry_run=True, emit=emit, fcfg=fcfg, blocked=manual_blocks, ignored=ignored.rules, review=review)
             return {"cancelled": cancelled, "unknown_date_skipped": unknown_skipped, "library_skipped": len(library_skipped_A) + len(library_skipped_B)}
 
     B_eff = {path_native_keys_B.get(key, key): item for key, item in B_eff.items()}
     A_eff, B_eff = groups.restore(0, A_eff), groups.restore(1, B_eff)
     tag_source_A = dict(A_eff) if a_tags_dropped else {}
     tag_source_B = dict(B_eff) if b_tags_dropped else {}
+
+    if not dry_run_flag:
+        ignored.written(clear_unresolved, {end_A: a_cfg.get("_cw_provider_instance"), end_B: b_cfg.get("_cw_provider_instance")}, cancelled=bool(cancelled))
 
     resA_rem: dict[str, Any] = {"ok": True, "count": 0}
     resB_rem: dict[str, Any] = {"ok": True, "count": 0}
@@ -3090,7 +3131,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             source=tag_source_A, source_tokens=tag_tokens_A,
             target=with_written(B_eff, add_to_B, post_apply_B_res, lambda it: _sync_key(_sync_minimal(it))),
             target_tokens=lambda: tag_tokens_B or dropped_B or _load_provider_dropped_tokens(bops, b_cfg),
-            dry_run=dry_run_flag, emit=emit, review=review, src_inst=src_inst, dst_inst=dst_inst,
+            dry_run=dry_run_flag, emit=emit, review=review, src_inst=src_inst, dst_inst=dst_inst, ignored=ignored.rules,
         )
     if b_tags_dropped and not (cancelled or a_down or b_down):
         apply_dropped_tags(
@@ -3098,26 +3139,26 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             source=tag_source_B, source_tokens=tag_tokens_B,
             target=with_written(A_eff, add_to_A, post_apply_A_res, lambda it: _sync_key(_sync_minimal(it))),
             target_tokens=lambda: tag_tokens_A or dropped_A or _load_provider_dropped_tokens(aops, a_cfg),
-            dry_run=dry_run_flag, emit=emit, review=review, src_inst=dst_inst, dst_inst=src_inst,
+            dry_run=dry_run_flag, emit=emit, review=review, src_inst=dst_inst, dst_inst=src_inst, ignored=ignored.rules,
         )
 
     if continue_watching_requested(feature, fcfg) and not (cancelled or a_down or b_down or A_suspect or B_suspect):
         sync_continue_watching_removals(ctx.state_store, src=(a, src_inst, aops, a_cfg),
                                         dst=(b, dst_inst, bops, b_cfg), two_way=True,
-                                        dry_run=dry_run_flag, emit=emit, fcfg=fcfg, blocked=manual_blocks, review=review)
+                                        dry_run=dry_run_flag, emit=emit, fcfg=fcfg, blocked=manual_blocks, ignored=ignored.rules, review=review)
 
     if reset_plan and not (cancelled or a_down or b_down or A_suspect or B_suspect):
         reset_plan.unwatch = reset_plan.settle(add_to_B if reset_plan.server_side == 1 else add_to_A,
                                                alias=_alias_index, find=_find_in_idx,
-                                               unblocked=lambda items: _filter_manual_block(items, manual_blocks))
+                                               unblocked=lambda items: ignored.without(_filter_manual_block(items, manual_blocks)))
         apply_reset_unwatches(reset_plan, dst_ops=reset_ops, dst_cfg=reset_cfg, feature=feature, dry_run=dry_run_flag,
                               emit=emit, review=review, src_inst=reset_src_inst, dst_inst=reset_dst_inst)
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((a, src_inst), (b, dst_inst)),
                           dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan,
-                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else
-                          {endpoint: {**same_watch_marks(plays), **watched_title_marks(titles)} for endpoint, plays, titles in
-                           (((a, src_inst), same_watch_A, watched_A), ((b, dst_inst), same_watch_B, watched_B))},
+                          skipped={end_A: {**skipped_absent_A, **ignored.marks(end_A)}, end_B: {**skipped_absent_B, **ignored.marks(end_B)}} if feature == "progress" else
+                          {endpoint: {**same_watch_marks(plays), **watched_title_marks(titles), **ignored.marks(endpoint)} for endpoint, plays, titles in
+                           ((end_A, same_watch_A, watched_A), (end_B, same_watch_B, watched_B))},
                           absent=library_absent, emit=emit)
 
     try:
@@ -3274,6 +3315,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         ctx.state_store.save_feature_blocks(blocks, last_sync_epoch=last_sync_epoch)
         if not dry_run_flag:
             groups.commit([A_eff, B_eff])
+            if sides_ready:
+                ignored.settle(pair_key)
     except Exception:
         if getattr(ctx.state_store, "pair_scope", None):
             raise
@@ -3316,7 +3359,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         "unresolved": unresolved_total,
         "skipped": skipped_total + unknown_skipped,
         "blocked": int(blocked_total),
-        "manual_excluded": int(manual_blocked),
+        "manual_excluded": int(manual_blocked), "ignored": ignored.count,
         "unknown_date_skipped": unknown_skipped,
         "unknown_date_skipped_to_A": len(unknown_add_to_A) + len(unknown_upd_to_A) + len(unknown_rem_from_A),
         "unknown_date_skipped_to_B": len(unknown_add_to_B) + len(unknown_upd_to_B) + len(unknown_rem_from_B),

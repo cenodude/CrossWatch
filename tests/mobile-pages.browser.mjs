@@ -1,6 +1,6 @@
 /* tests/mobile-pages.browser.mjs */
 /* CrossWatch - Phone workflows for Editor, Events and Analyzer */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import test from "node:test";
@@ -357,7 +357,7 @@ for(const theme of ["original","flat-dark","flat-light"]) {
           assert.ok(Math.abs(await page.evaluate(()=>scrollY)-scroll)<3);
           assert.equal(await page.evaluate(()=>document.activeElement?.dataset.row),'1');
           await page.locator('#an-mobile-view').selectOption('blocked');
-          assert.equal(await page.locator('#an-view-title').textContent(),'Blocked items');
+          assert.equal(await page.locator('#an-view-title').textContent(),'Ignored and blocked');
           await page.locator('#an-mobile-view').selectOption('all');
           await page.locator('.an-item-button').first().waitFor();
           state.empty=true;

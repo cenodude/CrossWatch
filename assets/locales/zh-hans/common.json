@@ -219,6 +219,35 @@
       "gotIt": "知道了",
       "best": "加入主画面以获得最佳体验。",
       "tapShare": "点击分享（⬆︎）→「加入主画面」。"
+    },
+    "ignored": {
+      "action": "忽略",
+      "bulk": "忽略 {{count}} 项",
+      "title": "忽略 {{title}}",
+      "titleMany_one": "忽略 {{count}} 个项目",
+      "titleMany_other": "忽略 {{count}} 个项目",
+      "what": "范围",
+      "watch": "仅此次观看",
+      "watches": "仅这些观看记录",
+      "here": "仅此处",
+      "episode": "此集",
+      "movie": "此电影",
+      "item": "此标题",
+      "items": "这些电影和剧集",
+      "show": "整部剧集",
+      "shows": "整部剧集",
+      "where": "位置",
+      "pair": "此配对",
+      "account": "所有包含 {{account}} 的配对",
+      "everywhere": "所有位置",
+      "ignored": "已忽略",
+      "count": "已忽略 {{count}} 项",
+      "done_one": "已忽略 {{count}} 个项目",
+      "done_other": "已忽略 {{count}} 个项目",
+      "undo": "取消忽略",
+      "undone_one": "{{count}} 个项目可以重新同步",
+      "undone_other": "{{count}} 个项目可以重新同步",
+      "failed": "无法更新已忽略的项目。"
     }
   }
 }

@@ -1,6 +1,6 @@
 # /crosswatch.py
 # CrossWatch main application entry point
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from collections import deque
@@ -1069,6 +1069,14 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
             LOG(f"Cleared {cleared} now-playing entries left by watchers before the restart", level="INFO", module="SCROBBLE")
     except Exception as e:
         LOG(f"Clearing watcher now-playing entries failed: {e}", level="WARN", module="SCROBBLE")
+
+    try:
+        from services.playlists import move_exclusions
+        moved = move_exclusions()
+        if moved:
+            LOG(f"Moved {moved} excluded list titles to the ignored items", level="INFO", module="PLAYLISTS")
+    except Exception as e:
+        LOG(f"Moving excluded list titles failed: {e}", level="WARN", module="PLAYLISTS")
 
     started = False
     try:

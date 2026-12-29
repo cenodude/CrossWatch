@@ -1,6 +1,6 @@
 # tests/test_interactive_sync_export.py
 # CrossWatch - Interactive Sync Review Export Tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import csv
@@ -48,7 +48,7 @@ def test_filtered_export_matches_review_including_hidden_results(api_client):
     for filters in ({}, dict(result="not_in_library"), dict(feature="history"), dict(q="Movie 1")):
         expected = client.get(f"/api/interactive-sync/{session.id}/rows", params=dict(revision=1, **filters)).json()
         data = download(client, session, format="json", scope="filtered", **filters).json()
-        assert data["rows"] == expected["items"]
+        assert data["rows"] == [{key: value for key, value in row.items() if key != "can_ignore"} for row in expected["items"]]
         assert data["exported_rows"] == expected["total"]
 
 

@@ -1,6 +1,6 @@
 # services/assistant_diagnostics.py
 # CrossWatch - Read-only capture, scheduler and review diagnostics
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -72,7 +72,7 @@ def run(name: str, request: Request, args: dict[str, Any]):
             try:
                 details = get(str(row["id"]), request)
                 result.append({**_fields(row, ("id", "pair_id", "status", "planned_at")),
-                               "counts": _fields(details.get("counts") or {}, ("changes", "conflicts", "attention", "selected", "removals", "not_in_library")),
+                               "counts": _fields(details.get("counts") or {}, ("changes", "conflicts", "attention", "selected", "removals", "not_in_library", "ignored")),
                                "revision": details.get("revision")})
             except HTTPException:
                 continue

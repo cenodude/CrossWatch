@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_continue_watching.py
 # Continue Watching removals between media servers: infer hides from row snapshots and hide them on the other side.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -251,6 +251,7 @@ def sync_removals(
     emit: Callable[..., Any],
     fcfg: Mapping[str, Any] | None = None,
     blocked: set[str] | None = None,
+    ignored: Any = None,
     review: Any = None,
 ) -> int:
     scope = getattr(state_store, "pair_scope", None)
@@ -278,6 +279,8 @@ def sync_removals(
             pairs = [(s, t) for s, t in pairs if not is_special(s) and not is_special(t)]
         if blocked:
             pairs = [(s, t) for s, t in pairs if filter_manual_block([s], blocked) and filter_manual_block([t], blocked)]
+        if ignored:
+            pairs = [(s, t) for s, t in pairs if ignored.rule_for(s) is None and ignored.rule_for(t) is None]
         emit("debug", msg="continue_watching.detected", provider=sides[from_idx][0], removed=len(removed), planned=len(pairs))
         chosen = _reviewed(review, sides[from_idx], sides[to_idx], pairs) if review is not None and pairs else pairs
         planned.append((from_idx, to_idx, pairs, chosen))

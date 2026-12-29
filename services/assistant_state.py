@@ -1,6 +1,6 @@
 # services/assistant_state.py
 # CrossWatch - Scoped read-only state evidence for the assistant
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -78,7 +78,7 @@ def _block(state, provider, instance, feature):
     return node.get(feature) or {}
 
 
-def _evidence(cfg, request, pair, feature, query="", key="", offset=0, limit=10):
+def _evidence(cfg, request, pair, feature, query="", key="", offset=0, limit=10, found=None):
     for provider, instance in pair_refs(pair):
         if not user_can_access_instance(cfg, request_user(request), provider, instance):
             raise HTTPException(403, "Account unavailable")
@@ -97,6 +97,8 @@ def _evidence(cfg, request, pair, feature, query="", key="", offset=0, limit=10)
             for item_key, value in items.items():
                 if key and item_key != key:
                     continue
+                if found is not None and isinstance(value, dict):
+                    found.append(value)
                 row = _item(item_key, value)
                 if not query or query.casefold() in json.dumps(row, ensure_ascii=False).casefold():
                     rows.append(row)
@@ -106,6 +108,18 @@ def _evidence(cfg, request, pair, feature, query="", key="", offset=0, limit=10)
                              "stored_at_ns": freshness.get((provider, instance, feature)) if label == "account_inventory" else None})
         sides.append({"side": side, "provider": provider, "instance": instance, "evidence": evidence})
     return {"pair": _pair_row(pair), "feature": feature, "caution": CAUTION, "sides": sides}
+
+
+def _ignored_by(pair, feature, found):
+    from cw_platform.ignored_items import IgnoredItems
+    from cw_platform.local_db import ignored_items as storage
+    from cw_platform.orchestrator._anime_kinds import match_type
+
+    rules = {rule["id"]: rule for rule in storage.rows(CONFIG, pair_id=str(pair["id"]), accounts=pair_refs(pair), feature=feature)}
+    ignored = IgnoredItems(rules.values(), kind_of=match_type)
+    rule = next((rules[hit] for item in found if (hit := ignored.rule_for(item)) is not None), None)
+    return rule and {"covers": rule["kind"], "scope": "pair" if rule["pair_id"] else "all pairs with this account", "provider": rule["provider"],
+                     "instance": rule["instance"], "feature": rule["feature"] or "all features", "saved_at": rule["created_at"]}
 
 
 def run(name: str, request: Request, args: dict[str, Any]) -> dict[str, Any]:
@@ -128,7 +142,8 @@ def run(name: str, request: Request, args: dict[str, Any]) -> dict[str, Any]:
     key = str(args.get("item_key") or "").strip()
     if not key or len(key) > 1024:
         raise HTTPException(400, "Use an exact item_key from search_sync_items")
-    result = _evidence(cfg, request, pair, feature, key=key)
+    found: list[dict[str, Any]] = []
+    result = _evidence(cfg, request, pair, feature, key=key, found=found)
     from api import editorAPI, eventsAPI
     from cw_platform.mapping_policy import effective_policy
     from services.saved_mappings import saved_blocks, saved_corrections
@@ -141,6 +156,7 @@ def run(name: str, request: Request, args: dict[str, Any]) -> dict[str, Any]:
                         "original_key": r.get("original_key"), "blocked": r.get("excluded", r.get("entry_type") == "block"),
                         "corrected": _item(r["key"], r.get("corrected"))} for r in rules[:25]]
     result["rules_total"] = len(rules)
+    result["ignored_by"] = _ignored_by(pair, feature, found)
     pair_key = "-".join(sorted(provider for provider, _ in pair_refs(pair)))
     response = eventsAPI.events_search(item_key=key, pair_key=pair_key, feature=feature, visibility="all", order="newest", view="groups", domain="sync", limit=100, offset=0, request=request)
     if response.status_code != 200:

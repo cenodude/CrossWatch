@@ -1306,6 +1306,7 @@ export default {
           ...(Number(result.already_present || 0) ? [{ ok: true, text: T("editor.sendModal.alreadyThere", {n: Number(result.already_present)}) }] : []),
           ...(Number(row?.left_out || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.leftOut", {count: Number(row.left_out)}) }] : []),
           ...(Number(row?.duplicates_left || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.duplicatesLeftOut", {count: Number(row.duplicates_left)}) }] : []),
+          ...(Number(row?.ignored_left || 0) ? [{ ok: true, icon: "block", text: T("common.ignored.count", {count: Number(row.ignored_left)}) }] : []),
           ...(Number(row?.not_sent || 0) ? [{ ok: false, text: T("library.quickAdd.review.notSent", {count: Number(row.not_sent)}) }] : []),
           ...(Number(row?.unconfirmed || 0) ? [{ ok: false, text: rxCopy() && rxKind() === "history" ? T("library.quickAdd.review.unconfirmed", {count: Number(row.unconfirmed)}) : T("editor.sendModal.copyUnconfirmed", {n: Number(row.unconfirmed)}) }] : []),
           ...(Number(row?.unsent || 0) ? [{ ok: false, text: T("editor.sendModal.copyStopped", {n: Number(row.unsent)}) }] : []),
@@ -1368,6 +1369,7 @@ export default {
       return [
         !acc.missing.has(index) ? T("library.quickAdd.review.there") : "",
         acc.blocked.has(index) ? T(acc.blocked.get(index)) : "",
+        acc.ignored.has(index) ? T("common.ignored.ignored") : "",
         dup ? T("library.quickAdd.review.duplicate", {title: `${dup.title} ${epCode(dup.season, dup.episode)}`}) : "",
         acc.cleaned[index] ? T("library.quickAdd.review.cleaned", {ids: acc.cleaned[index].map((key) => RV_ID_LABELS[key] || key).join(", ")}) : "",
       ].filter(Boolean);
@@ -1433,7 +1435,8 @@ export default {
       const chip = (name, label) => `<button type="button" class="${filter === name ? "on" : ""}" data-rv-filter="${name}" role="tab" aria-selected="${filter === name}">${esc(T(label, {count: counts[name]}))}</button>`;
       const filters = `<div class="cw-mw-seg cw-mw-rv-tabs" role="tablist">${chip("needs", "library.quickAdd.review.filterNeeds")}${chip("add", "library.quickAdd.review.filterAdd")}${chip("there", "library.quickAdd.review.filterThere")}</div>`;
       const unsupported = [...acc.missing].filter((index) => rvUnsupported(acc, index)).length;
-      const summary = `<p class="cw-mw-muted">${esc([T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}), unsupported ? T("library.quickAdd.review.unsupportedCount", {count: unsupported}) : ""].filter(Boolean).join(" · "))}</p>`;
+      const ignored = [...acc.missing].filter((index) => acc.ignored.has(index)).length;
+      const summary = `<p class="cw-mw-muted">${esc([T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}), unsupported ? T("library.quickAdd.review.unsupportedCount", {count: unsupported}) : "", ignored ? T("common.ignored.count", {count: ignored}) : ""].filter(Boolean).join(" · "))}</p>`;
       const tickable = filter !== "there";
       const groups = rvGroups(acc, filter);
       const pages = Math.max(1, Math.ceil(groups.length / RV_PAGE));
@@ -1448,7 +1451,7 @@ export default {
     };
     const rvRowKey = (index) => String(rxRows()[index]?.key || `#${index}`);
     const rvChoices = () => new Map([...state.rx.review.accounts].map(([key, acc]) => [key, new Map(acc.ok
-      ? [...acc.missing].filter((index) => rvTickable(acc, index) && acc.picked.has(index) === !!acc.duplicates[index]).map((index) => [rvRowKey(index), acc.picked.has(index)])
+      ? [...acc.missing].filter((index) => rvTickable(acc, index) && acc.picked.has(index) === !!(acc.duplicates[index] || acc.ignored.has(index))).map((index) => [rvRowKey(index), acc.picked.has(index)])
       : [])]));
     const rxReview = async (choices = rvChoices()) => {
       const rx = state.rx;
@@ -1473,10 +1476,11 @@ export default {
         const missing = res?.ok ? [...new Set([...(Array.isArray(res.missing) ? res.missing : []), ...(Array.isArray(res.invalid) ? res.invalid : [])].map(Number))] : [];
         const duplicates = res?.ok && res.duplicates && typeof res.duplicates === "object" ? res.duplicates : {};
         const chose = choices.get(providerKey(row)) || new Map();
+        const ignored = new Set(res?.ok && Array.isArray(res.ignored) ? res.ignored.map(Number) : []);
         rv.accounts.set(providerKey(row), {
           row, items, ok: !!res?.ok, error: res?.ok ? "" : res?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed",
-          missing: new Set(missing), cleaned: res?.ok && res.cleaned && typeof res.cleaned === "object" ? res.cleaned : {}, duplicates, blocked,
-          picked: new Set(missing.filter((index) => !blocked.has(index) && (chose.get(rvRowKey(index)) ?? !duplicates[index]))),
+          missing: new Set(missing), cleaned: res?.ok && res.cleaned && typeof res.cleaned === "object" ? res.cleaned : {}, duplicates, blocked, ignored,
+          picked: new Set(missing.filter((index) => !blocked.has(index) && (chose.get(rvRowKey(index)) ?? !(duplicates[index] || ignored.has(index))))),
         });
       }
       rv.loading = false;
@@ -1545,7 +1549,7 @@ export default {
         const group = groupOf(el.getAttribute("data-rv-group") || "");
         if (acc && group) rvSetPicks(acc, group.members, !group.members.filter((index) => rvTickable(acc, index)).every((index) => acc.picked.has(index)));
       } else if ((el = pick("[data-rv-all]"))) {
-        if (acc) rvSetPicks(acc, rvGroups(acc, rvFilter(acc)).flatMap((group) => group.members), el.getAttribute("data-rv-all") === "on");
+        if (acc) rvSetPicks(acc, rvGroups(acc, rvFilter(acc)).flatMap((group) => group.members).filter((index) => !acc.ignored.has(index) || acc.picked.has(index)), el.getAttribute("data-rv-all") === "on");
       } else if ((el = pick("[data-rv-fix]"))) {
         const group = groupOf(el.getAttribute("data-rv-fix") || "");
         if (group) rvFix(group);
@@ -1893,12 +1897,14 @@ export default {
         const picked = [...acc.picked].sort((a, b) => a - b);
         picks.set(providerKey(row), picked);
         const unpicked = [...acc.missing].filter((index) => rvTickable(acc, index) && !acc.picked.has(index));
-        const leftOut = unpicked.filter((index) => !acc.duplicates[index]).length;
+        const ignoredLeft = unpicked.filter((index) => acc.ignored.has(index)).length;
+        const leftOut = unpicked.filter((index) => !acc.duplicates[index] && !acc.ignored.has(index)).length;
         const reviewItems = acc.items || rv.items;
         return {
           ...target,
           left_out: leftOut,
-          duplicates_left: unpicked.length - leftOut,
+          duplicates_left: unpicked.length - leftOut - ignoredLeft,
+          ignored_left: ignoredLeft,
           not_sent: [...acc.missing].filter((index) => acc.blocked.has(index)).length,
           reviewed: total - acc.missing.size,
           items: picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index])),
