@@ -1,6 +1,6 @@
 /* assets/js/sync-reviews.js */
 /* CrossWatch - Reopen Interactive Sync reviews from notifications and Synchronization */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 (() => {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
@@ -38,7 +38,7 @@
     };
     const body = sessions.map(session => {
       const pair = session.pair || {};
-      const endpoint = side => `${pair[side] || T("sync.reviews.provider")}${pair[`${side}_instance`] && pair[`${side}_instance`] !== "default" ? ` · ${pair[`${side}_instance`]}` : ""}`;
+      const endpoint = side => `${pair[side] || T("sync.reviews.provider")}${pair[`${side}_instance`] && pair[`${side}_instance`] !== "default" ? ` · ${pair[`${side}_label`] || pair[`${side}_instance`]}` : ""}`;
       const label = `${endpoint("source")} ${pair.mode === "two-way" ? "↔" : "→"} ${endpoint("target")}`;
       const route = window.CW?.syncProfileRouteHTML?.(pair) || esc(label);
       const [status, action, icon] = states[session.status] || states.error;

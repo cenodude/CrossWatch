@@ -1,6 +1,6 @@
 /* assets/js/interactive-sync-mapping.js */
 /* CrossWatch - Batch mapping workspace for Interactive Sync */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
@@ -100,7 +100,8 @@ export function mappingAppliesToRow(rule, row, pairId) {
     && [rule.key, rule.original_key].includes(row.key);
 }
 
-export function openMappingWorkspace({rows, session = {}, json, post, onSaved, onClose, total, mappingApi, standalone = false, scope = "pair", scopes = [{id:"pair", label:T("sync.mapping.scopePair")}, {id:"shared", label:T("sync.mapping.scopeShared")}], scopeNote = null, staged = false, direct = false, recovery = false, allowMovieConversion = false, onEpisodeGroup, pairId = session.pair_id, onRemoved, accounts = null}) {
+export function openMappingWorkspace({rows, session = {}, json, post, onSaved, onClose, total, mappingApi, standalone = false, scope = "pair", scopes = [{id:"pair", label:T("sync.mapping.scopePair")}, {id:"shared", label:T("sync.mapping.scopeShared")}], scopeNote = null, staged = false, direct = false, recovery = false, allowMovieConversion = false, onEpisodeGroup, pairId = session.pair_id, onRemoved, accounts = null,
+  instanceName = (provider, instance) => globalThis.window?.CW?.ProviderMeta?.instanceLabel?.(provider, instance) || instance}) {
   const api = mappingApi || {
     catalogs: row => json(`/api/interactive-sync/${session.id}/mapping-catalogs?${new URLSearchParams({revision:session.revision, row_id:row.id})}`),
     search: (row, q, catalog, options) => json(`/api/interactive-sync/${session.id}/mapping-search?${new URLSearchParams({revision:session.revision, row_id:row.id, q, catalog})}`, options),
@@ -128,7 +129,7 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
   const idFields = recovery ? ["tmdb", "tvdb", "imdb"] : ID_FIELDS;
   const first = rows[0];
   const single = !recovery && rows.length === 1;
-  const endpoint = row => [row.provider, row.instance !== "default" ? row.instance : ""].filter(Boolean).join(" · ");
+  const endpoint = row => [row.provider, row.instance && row.instance !== "default" ? instanceName(row.provider, row.instance) : ""].filter(Boolean).join(" · ");
   const input = (name, value, type = "text", extra = "") => `<input data-field="${name}" type="${type}" value="${esc(value)}" ${extra}>`;
   const episodeLabel = item => item.type === "episode" ? `S${String(item.season).padStart(2,"0")}E${String(item.episode).padStart(2,"0")}` : item.type;
   const itemLabel = item => [seriesTitle(item), item.type === "episode" ? episodeLabel(item) : item.year, item.part ? T("sync.mapping.partN", {n: String(item.part)}) : ""].filter(Boolean).join(" · ");

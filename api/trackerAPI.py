@@ -1,6 +1,6 @@
 # api/trackerAPI.py
 # CrossWatch - Local tracker browsing and editing API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from api.view_cache import background_view
@@ -1397,6 +1397,8 @@ def tracker_import_preview(request: Request, payload: dict[str, Any] = Body(...)
             return _error("too_many_reviews", 429)
         session = review.Session(pair_id=pair["id"], owner=review_api.owner(request), import_pair=pair, new_tracker=new_tracker)
         session.pair = {k: pair.get(k) for k in ("source", "target", "source_instance", "target_instance", "mode", "name")}
+        if new_tracker is not None:
+            session.pair["target_label"] = new_tracker["block"]["label"]
         review_api.launch(session, review.refresh, cfg, {})
         review.SESSIONS[session.id] = session
         return {"ok": True, "provider_instance": inst, "session": session.public()}

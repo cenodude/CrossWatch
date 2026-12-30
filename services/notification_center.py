@@ -1,6 +1,6 @@
 # services/notification_center.py
 # CrossWatch - Server-side notification list for the notification menu and push
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import calendar
@@ -396,7 +396,8 @@ def sync_review_items(sessions: list[Mapping[str, Any]] | None) -> list[dict[str
 
         def endpoint(side: str) -> str:
             inst = pair.get(f"{side}_instance")
-            return f"{pair.get(side) or 'Provider'}{f' · {inst}' if inst and inst != 'default' else ''}"
+            name = pair.get(f"{side}_label") or inst
+            return f"{pair.get(side) or 'Provider'}{f' · {name}' if inst and inst != 'default' else ''}"
 
         label = f"{endpoint('source')} {'↔' if pair.get('mode') == 'two-way' else '→'} {endpoint('target')}"
         status, action, icon = _REVIEW_STATES.get(_key(session.get("status")), _REVIEW_STATES["error"])

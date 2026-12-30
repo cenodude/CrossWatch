@@ -137,6 +137,8 @@ def test_plex_recovery_changes_when_ready_or_imported():
 def test_sync_reviews_and_ready_reviews():
     [item] = center.sync_review_items([{"id": "s 1", "status": "review", "planned_at": 1760000000.0,
                                         "pair": {"source": "PLEX", "target": "TRAKT", "target_instance": "TRAKT-P01", "mode": "two-way"}}])
+    [named] = center.sync_review_items([{"id": "s2", "status": "review", "pair": {"source": "FETCHER", "target": "CROSSWATCH", "target_instance": "CW-P04", "target_label": "Fetcher import"}}])
+    assert named["title"] == "FETCHER → CROSSWATCH · Fetcher import"
     assert item["title"] == "PLEX ↔ TRAKT · TRAKT-P01" and item["detail"] == "Ready to review"
     assert item["revision"] == "review:1760000000"
     assert item["href"] == "/#interactive_sync?session=s%201"
