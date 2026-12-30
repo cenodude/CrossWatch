@@ -1,6 +1,6 @@
 /* assets/js/downloads/view.js */
 /* CrossWatch - Downloads page markup */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { episodeRange, groupLog, groupProgress, isoDay, mediaKey, shortRange } from "./model.js";
 
@@ -548,6 +548,10 @@ function ruleCard(rule, values, { found, previews, busy, now, body, tools = true
       ${body}${tools ? `${foot}${preview ? `<div class="dlc-rule-preview">${previewList(rule, preview, now)}</div>` : ""}` : ""}</li>`;
 }
 
+function seasonSwitch(values, busy) {
+  return `<label class="dlc-rule-also"><span>${esc(P("rule.next.season"))}</span><span class="dlc-switch"><input type="checkbox" role="switch" data-rule="next" data-field="season" data-key="switch-next-season"${values.season ? " checked" : ""}${busy("rule|next") ? " disabled" : ""}><span></span></span></label>`;
+}
+
 function watchlistCard(found, options) {
   const { accounts, waiting, wait, go, per_day: most } = found.watchlist;
   const values = found.settings.watchlist;
@@ -563,7 +567,7 @@ export function autopilot({ data: found, profiles, previews, busy, now, error, p
   const { settings, limits, log } = found;
   const options = { previews, busy, now, allWaiting };
   const who = profiles.length > 1 || settings.profile ? `<label class="dlc-who"><span>${esc(P("follows"))}</span><select data-field="profile" data-key="profile" data-cw-native-select="true"><option value="">${esc(P("everyone"))}</option>${profiles.map((row) => `<option value="${esc(row.id)}"${row.id === settings.profile ? " selected" : ""}>${esc(row.label)}</option>`).join("")}</select></label>` : "";
-  const cards = Object.keys(RULES).map((rule) => ruleCard(rule, settings[rule], { ...options, found, body: `<p>${sentence(rule, settings[rule], limits)}</p>` })).join("");
+  const cards = Object.keys(RULES).map((rule) => ruleCard(rule, settings[rule], { ...options, found, body: `<p>${sentence(rule, settings[rule], limits)}</p>${rule === "next" ? seasonSwitch(settings.next, busy) : ""}` })).join("");
   const history = groupLog(log).map((row) => logRow({
     media: row.media, title: row.media.title || row.label, part: row.episodes[0] || row.media, key: `auto-${row.id}`, sub: row.episodes.length ? partsText(row.media, row.episodes) : stepText(row.media), state: row.outcome === "failed" ? "failed" : "imported",
     symbol: OUTCOME[row.outcome] || SYMBOLS[row.rule] || "check", label: P(row.outcome === "failed" ? "didFail" : row.outcome === "already_there" ? "didNothing" : `rule.${row.rule}.did`), facts: [fromText(row.media.from), place(`${String(row.kind).toUpperCase()}:${row.instance}`)].filter(Boolean).join(" · "), time: agoText(row.at * 1000, now),

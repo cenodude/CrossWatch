@@ -1,6 +1,6 @@
 # tests/test_downloads_center.py
 # CrossWatch - Downloads page and download rule tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
@@ -246,6 +246,45 @@ def test_next_episodes_need_a_known_place_and_stop_at_the_future(server: Server)
     assert Sonarr(ARR).after(3, 1, 40, 5) == []
 
 
+def _season(season: int, numbers: range, day: str = "2020-01-01", **extra: Any) -> list[dict[str, Any]]:
+    return [{"id": season * 1000 + number, "seriesId": 3, "seasonNumber": season, "episodeNumber": number, "airDateUtc": f"{day}T00:00:00Z", "monitored": False, **extra} for number in numbers]
+
+
+def _codes(rows: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    return [(row["season"], row["episode"]) for row in rows]
+
+
+def test_a_new_season_is_taken_whole_only_when_asked(server: Server) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 11)) + _season(2, range(1, 9)) + _season(3, range(1, 9)))
+    client = Sonarr(ARR)
+    second = [(2, number) for number in range(1, 9)]
+    assert _codes(client.after(3, 1, 8, 3)) == [(1, 9), (1, 10), (2, 1)]
+    assert _codes(client.after(3, 1, 8, 3, True)) == [(1, 9), (1, 10), *second]
+    assert _codes(client.after(3, 1, 10, 3, True)) == second
+    assert _codes(client.after(3, 1, 7, 3, True)) == [(1, 8), (1, 9), (1, 10)]
+    assert _codes(client.after(3, 2, 2, 3, True)) == [(2, 3), (2, 4), (2, 5)]
+
+
+@pytest.mark.parametrize("late", ["2999-01-01", ""])
+def test_a_season_that_is_still_running_comes_one_episode_at_a_time(server: Server, late: str) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 3)) + _season(2, range(1, 6)) + _season(2, range(6, 9), late))
+    rows = Sonarr(ARR).after(3, 1, 2, 3, True)
+    assert _codes(rows) == [(2, 1), (2, 2), (2, 3)] and not any(row.get("whole") for row in rows)
+
+
+def test_a_whole_season_is_searched_as_a_season(server: Server) -> None:
+    server.on("GET", "/api/v3/episode", _season(1, range(1, 3)) + _season(2, range(1, 301)))
+    server.on("GET", "/api/v3/series/3", {**SERIES, "monitored": True, "seasons": []})
+    server.on("PUT", "/api/v3/episode/monitor", {})
+    server.on("POST", "/api/v3/command", {"id": 1})
+    season = [2000 + number for number in range(1, 301)]
+    result = Sonarr(ARR).monitor_episodes([1002, *season], 3, [2])
+    assert result.outcome == UPDATED and result.search and result.search.items == (1002, *season)
+    assert server.sent("GET", "/episode")[0]["params"] == {"seriesId": 3}
+    assert server.sent("PUT", "/episode/monitor")[0]["json"] == {"episodeIds": [1002, *season], "monitored": True}
+    assert [call["json"] for call in server.sent("POST")] == [{"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 2}, {"name": "EpisodeSearch", "episodeIds": [1002]}]
+
+
 class Fake:
     features = ("queue", "missing")
 
@@ -307,6 +346,51 @@ def test_rules_are_off_and_stay_within_their_limits() -> None:
     assert not any(chosen[rule]["enabled"] for rule in autopilot.RULES)
     odd = autopilot.settings({"downloads": {"stuck": {"enabled": "yes", "hours": 900}, "missing": {"enabled": True, "count": -4, "hours": "x"}}})
     assert (odd["stuck"], odd["missing"]) == ({"enabled": False, "hours": 72}, {"enabled": True, "count": 1, "hours": 12})
+
+
+def test_the_whole_season_switch_is_off_until_it_is_turned_on() -> None:
+    assert autopilot.settings({})["next"] == {"enabled": False, "episodes": 3, "season": False}
+    assert autopilot.settings(_on(next={"season": "yes"}))["next"]["season"] is False
+    assert autopilot.settings(_on(next={"season": True}))["next"] == {"enabled": True, "episodes": 3, "season": True}
+
+
+class Shelf:
+    features = ("queue",)
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows, self.sent = rows, []
+
+    def queue(self) -> dict[str, Any]:
+        return {"transfers": []}
+
+    def series(self, _item_id: int) -> dict[str, Any]:
+        return {"monitored": True, "seriesType": "standard"}
+
+    def after(self, _item_id: int, season: int, episode: int, count: int, whole: bool = False) -> list[dict[str, Any]]:
+        out = [row for row in self.rows if (row["season"], row["episode"]) > (season, episode)]
+        return [{**row, "whole": True} if row["season"] > season else row for row in out] if whole else out[:count]
+
+    def monitor_episodes(self, ids: list[int], series_id: int = 0, seasons: tuple[int, ...] = ()) -> Result:
+        self.sent.append((ids, series_id, list(seasons)))
+        return Result(UPDATED, searching=True)
+
+
+def test_the_next_rule_asks_for_a_season_once(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    shelf = Shelf([{"id": season * 100 + number, "season": season, "episode": number, "title": "", "have": number == 1, "monitored": number != 3} for season in (1, 2) for number in range(1, 6)])
+    row = service.Server("sonarr", "default", "Sonarr", {**ARR})
+    monkeypatch.setattr(service.Server, "client", lambda _self: shelf)
+    monkeypatch.setattr(service, "servers_for", lambda *_args, **_kwargs: [row])
+    monkeypatch.setattr(autopilot.request_titles, "item_id", lambda *_args: 3)
+    show = {"type": "show", "tmdb": 95396, "tvdb": 371980, "title": "Severance", "season": 1, "episode": 4}
+    monkeypatch.setattr(autopilot, "Viewer", lambda *_args: SimpleNamespace(recent=lambda _limit: [show], watched=lambda _media: False))
+    store.mark(config_module.CONFIG, "deleted", ("sonarr", "default"), ["203"], NOW)
+    whole = _on(next={"episodes": 3, "season": True})
+    assert [step["media"]["count"] for step in autopilot.preview(whole, "next", autopilot.settings(whole))["steps"]] == [4]
+    assert autopilot.run_rule(whole, "next") == (1, 0) and autopilot.run_rule(whole, "next") == (0, 0)
+    assert shelf.sent == [([105, 202, 204, 205], 3, [2])]
+    store.forget_rule(config_module.CONFIG, "next")
+    autopilot.run_rule(_on(next={"episodes": 3}), "next")
+    assert shelf.sent[1:] == [([105, 202], 0, [])]
 
 
 def test_a_stuck_download_is_replaced_only_after_its_wait(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -998,6 +998,7 @@
           "next": {
             "title": "Luôn sẵn các tập tiếp theo",
             "text": "Khi bạn xem một chương trình, luôn tải sẵn {{episodes}} tiếp theo.",
+            "season": "Nếu chạm tới mùa mới, tải cả mùa.",
             "runAsk": "Tải ngay các tập tiếp theo của chương trình bạn đang xem?",
             "did": "Tập tiếp theo"
           },

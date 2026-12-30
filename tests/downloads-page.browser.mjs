@@ -1,6 +1,6 @@
 /* tests/downloads-page.browser.mjs */
 /* CrossWatch - Downloads page behaviour with several servers, outages and automation */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import "./i18n-browser-setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ const shows = { id: "SHOWS:default", kind: "shows", name: "Shows", label: "Shows
 const movie = (tmdb, title) => ({ type: "movie", tmdb, title, year: 1995 });
 const part = (number) => ({ type: "show", tmdb: 7, title: "Silo", season: 1, episode: number, episode_title: `Part ${number}` });
 const row = (id, media, extra = {}) => ({ key: `k${id}`, id, media, name: `release.${id}`, episodes: media.type === "show" ? [media] : [], items: [id], state: "downloading", size: 10 * GB, left: 5 * GB, percent: 50, seconds: 500, speed: 10 * 1024 ** 2, quality: "WEBDL-1080p", indexer: "", problem: null, ...extra });
-const rule = (enabled = false) => ({ profile: "", stuck: { enabled, hours: 6 }, next: { enabled: false, episodes: 3 }, watchlist: { enabled: false, ask_over: 10, accounts: {} }, missing: { enabled: false, hours: 12, count: 5 } });
+const rule = (enabled = false) => ({ profile: "", stuck: { enabled, hours: 6 }, next: { enabled: false, episodes: 3, season: false }, watchlist: { enabled: false, ask_over: 10, accounts: {} }, missing: { enabled: false, hours: 12, count: 5 } });
 const limits = { hours: { stuck: [1, 72], missing: [6, 168] }, episodes: { next: [1, 10] }, count: { missing: [1, 25] }, ask_over: { watchlist: [1, 100] } };
 
 async function fixture(t, { servers = [films, shows], width = 1400, view = "", phone = false, broken = "", storage, lists = {} } = {}) {
@@ -321,6 +321,22 @@ test("activity can be narrowed to what failed", async (t) => {
   await page.waitForFunction(() => document.querySelectorAll(".dlc-log").length === 2);
   await page.locator('[data-act="event"][data-value="failed"]').click();
   assert.deepEqual(await page.locator(".dlc-log strong").allTextContents(), ["Silo"]);
+});
+
+test("the next episodes rule can take a new season as a whole", async (t) => {
+  for (const phone of [false, true]) {
+    const { page, state, calls } = await fixture(t, { view: "autopilot", phone });
+    const row = page.locator(".dlc-rule-also");
+    await row.waitFor();
+    assert.equal(await row.count(), 1);
+    assert.equal(await page.getByRole("switch", { name: "If that reaches a new season, get the whole season." }).isChecked(), false);
+    await row.locator("span").first().click();
+    await page.waitForFunction(() => window.calls.some((call) => call.toast));
+    assert.equal(await page.locator('[data-key="switch-next-season"]').isChecked(), true);
+    assert.deepEqual(state.posts, [["autopilot", { next: { season: true } }]]);
+    assert.deepEqual((await calls()).at(-1), { toast: "Turned on.", ok: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
 });
 
 test("rules are off, show a preview first and save each change", async (t) => {

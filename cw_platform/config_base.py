@@ -1,6 +1,6 @@
 # cw_platform/config_base.py
 # configuration management base.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -627,7 +627,7 @@ DEFAULT_CFG: dict[str, Any] = {
     "downloads": {
         "profile": "",                                  # User profile whose history the rules follow, empty = all
         "stuck": {"enabled": False, "hours": 6},        # Replace downloads that stay stuck
-        "next": {"enabled": False, "episodes": 3},      # Keep the next episodes of watched shows ready
+        "next": {"enabled": False, "episodes": 3, "season": False},  # Keep the next episodes of watched shows ready; season: get a new season as a whole
         "watchlist": {"enabled": False, "ask_over": 10, "accounts": {}},  # Download new watchlist titles; accounts: {"TRAKT:default": ["movie", "show"]}
         "missing": {"enabled": False, "count": 5, "hours": 12},  # Search a few missing titles at a time
     },

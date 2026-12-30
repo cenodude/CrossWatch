@@ -1,6 +1,6 @@
 # services/request_servers/autopilot.py
 # CrossWatch - Download rules that follow what is watched and wanted
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import contextvars
@@ -23,6 +23,7 @@ _LOG = logging.getLogger("crosswatch.request_servers")
 
 RULES = ("stuck", "next", "watchlist", "missing")
 LIMITS = {"hours": {"stuck": (1, 72), "missing": (6, 168)}, "episodes": {"next": (1, 10)}, "count": {"missing": (1, 25)}, "ask_over": {"watchlist": (1, 100)}}
+SWITCHES = {"next": ("season",)}
 DAY = 86400
 PER_DAY = {"stuck": 20, "next": 40, "watchlist": 25, "missing": 200}
 SHOWS = 25
@@ -75,6 +76,7 @@ def clean(block: Mapping[str, Any]) -> dict[str, Any]:
             if rule in limits:
                 low, high = limits[rule]
                 out[rule][name] = min(high, max(low, as_int(given.get(name)) or default[name]))
+        out[rule].update({name: given.get(name) is True for name in SWITCHES.get(rule, ())})
     accounts = block.get("watchlist")
     out["watchlist"]["accounts"] = watchlist.clean(accounts.get("accounts") if isinstance(accounts, Mapping) else None)
     return out
@@ -139,7 +141,7 @@ def _coming(client: Any) -> set[int]:
     return {item for row in client.queue()["transfers"] for item in row["items"]} if "queue" in client.features else set()
 
 
-def upcoming_gaps(cfg: dict[str, Any], viewer: Viewer, count: int, shows: int, user: Mapping[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+def upcoming_gaps(cfg: dict[str, Any], viewer: Viewer, count: int, shows: int, user: Mapping[str, Any] | None = None, whole: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     servers = [server for server in service.servers_for(cfg, user, "show") if hasattr(server.client(), "after")]
     out: list[dict[str, Any]] = []
     unread: list[str] = []
@@ -159,7 +161,7 @@ def upcoming_gaps(cfg: dict[str, Any], viewer: Viewer, count: int, shows: int, u
                 series = client.series(item_id)
                 if not series.get("monitored") or series.get("seriesType") == "anime":
                     continue
-                rows = [row for row in client.after(item_id, show["season"], show["episode"], count) if not viewer.watched({**show, "season": row["season"], "episode": row["episode"]})]
+                rows = [row for row in client.after(item_id, show["season"], show["episode"], count, whole) if not viewer.watched({**show, "season": row["season"], "episode": row["episode"]})]
             except RequestServerError as exc:
                 if exc.code == "not_found":
                     continue
@@ -172,7 +174,7 @@ def upcoming_gaps(cfg: dict[str, Any], viewer: Viewer, count: int, shows: int, u
 
 
 def plan_next(cfg: dict[str, Any], options: Mapping[str, Any], now: int, profile: str) -> Plan:
-    gaps, unread = upcoming_gaps(cfg, Viewer(cfg, profile), options["episodes"], SHOWS)
+    gaps, unread = upcoming_gaps(cfg, Viewer(cfg, profile), options["episodes"], SHOWS, None, options["season"])
     steps = []
     for gap in gaps:
         server, show = gap["server"], gap["show"]
@@ -182,7 +184,9 @@ def plan_next(cfg: dict[str, Any], options: Mapping[str, Any], now: int, profile
         if rows:
             ids = [row["id"] for row in rows]
             media = {**show, "season": rows[0]["season"], "episode": rows[0]["episode"], "episode_title": rows[0]["title"], "count": len(rows)}
-            steps.append(Step(server, media, ",".join(map(str, ids)), now, lambda client, ids=ids: client.monitor_episodes(ids)))
+            seasons = sorted({row["season"] for row in rows if row.get("whole")})
+            chosen = (ids, gap["item_id"], seasons) if seasons else (ids,)
+            steps.append(Step(server, media, ",".join(map(str, ids)), now, lambda client, chosen=chosen: client.monitor_episodes(*chosen)))
     return Plan(steps, unread=tuple(unread))
 
 
