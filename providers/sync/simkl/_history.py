@@ -1,5 +1,5 @@
 # SIMKL Module for history sync
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from cw_platform.history_events import has_history_watch
@@ -27,6 +27,7 @@ from cw_platform.history_events import history_sync_key
 
 from .._log import log as cw_log
 from ._common import (
+    _pair_scope,
     SIMKLFetchError,
     REWATCH_ACCOUNT_TYPES,
     account_type,
@@ -2356,6 +2357,30 @@ def _rewatch_receipts(items: list[Mapping[str, Any]], payload: Mapping[str, Any]
     return {key: value for key, value in receipts.items() if key not in ambiguous}
 
 
+def _completed_movie_keys(items: Iterable[Mapping[str, Any]], payload: Mapping[str, Any]) -> set[str]:
+    added = payload.get("added")
+    statuses = added.get("statuses") if isinstance(added, Mapping) else None
+    completed: set[tuple[str, str, str, int | None]] = set()
+    for row in statuses if isinstance(statuses, list) else []:
+        request = row.get("request") if isinstance(row, Mapping) else None
+        response = row.get("response") if isinstance(row, Mapping) else None
+        if not isinstance(request, Mapping) or not isinstance(response, Mapping) or response.get("status") != "completed":
+            continue
+        ids = request.get("ids")
+        buckets = ("movies", "anime") if request.get("type") == "movie" else (str(_response_bucket(response.get("simkl_type"))),)
+        for name, value in ids.items() if isinstance(ids, Mapping) else ():
+            completed.update((bucket, str(name), str(value), _as_epoch(request.get("watched_at"))) for bucket in buckets)
+    keys = set()
+    for item in items:
+        if item.get("type") != "movie" or movie_part(item):
+            continue
+        bucket = "anime" if str(item.get("simkl_bucket") or "").strip().lower() == "anime" else "movies"
+        watched_at = _as_epoch(item.get("watched_at") or item.get("watchedAt"))
+        if any((bucket, str(name), str(value), watched_at) in completed for name, value in _ids_of(item).items()):
+            keys.add(_thaw_key(item))
+    return keys
+
+
 def finalize_add(adapter: Any, results: list[dict[str, Any]]) -> None:
     pending = [result for result in results if result.get("_simkl_history_verification")]
     if not pending:
@@ -4095,6 +4120,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             verified_skipped: set[str] = set()
             pending_keys: set[str] = set()
             candidates = [item for item in main_items_list if _thaw_key(item) not in failed_thaw_keys]
+            if _pair_scope() and reported_total == 0 and not rewatches and not any(item.get("_cw_rewatch_sync") is True for item in candidates):
+                completed = _completed_movie_keys(candidates, payload)
+                candidates = [item for item in candidates if _thaw_key(item) not in completed]
             if candidates and (rewatches or any(item.get("_cw_rewatch_sync") is True for item in candidates)
                                or (reported_total == 0 and not has_not_found)):
                 config = getattr(adapter, "config", None)

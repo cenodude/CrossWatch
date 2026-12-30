@@ -1,6 +1,6 @@
 # /tests/test_simkl_history_batch_confirmation.py
 # CrossWatch - SIMKL batch confirmation and rewatch accounting regressions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -717,3 +717,89 @@ def test_simkl_source_status_shares_lookup_and_rejects_conflicting_statuses(env)
     body["anime"][0].pop("status")
     history._apply_source_watch_status(adapter, body, {key: [{"watch_status": "on_hold"}, {"watch_status": "dropped"}]}, context)
     assert "status" not in body["anime"][0]
+
+
+def _movie_status(item, status="completed", *, sent_as="movie", simkl_type="movie"):
+    return {"request": {"ids": dict(item["ids"]), "watched_at": item["watched_at"], "type": sent_as, "rating": None},
+            "response": {"status": status, "simkl_type": simkl_type, "anime_type": None}}
+
+
+def _zero_added(*statuses):
+    return _response({"added": {"movies": 0, "shows": 0, "episodes": 0, "statuses": list(statuses)},
+                      "not_found": {"movies": [], "shows": [], "episodes": []}})
+
+
+def test_interactive_confirms_plan_to_watch_movies_from_the_write_reply(env, monkeypatch):
+    monkeypatch.setenv("CW_PAIR_KEY", "cw2_test")
+    from cw_platform.interactive_reads import ReviewReads, use_review_reads
+
+    _, session = env
+    watched = {"type": "movie", "ids": {"tmdb": "1368337"}, "watched_at": "2026-08-15T23:33:00Z"}
+    anime = {"type": "movie", "simkl_bucket": "anime", "ids": {"simkl": "500", "tvdb": "501"}, "watched_at": "2026-08-16T20:00:00Z"}
+    planned = {"type": "movie", "ids": {"tmdb": "2"}, "watched_at": "2026-08-17T20:00:00Z"}
+    silent = {"type": "movie", "ids": {"tmdb": "3"}, "watched_at": "2026-08-18T20:00:00Z"}
+    same_number = {"type": "movie", "ids": {"tmdb": "4"}, "watched_at": "2026-08-19T20:00:00Z"}
+    session.post.return_value = _zero_added(
+        _movie_status(watched), _movie_status(anime, sent_as="show", simkl_type="anime"),
+        _movie_status(planned, "plantowatch"), _movie_status(same_number, sent_as="show", simkl_type="tv"),
+    )
+    reads = ReviewReads()
+    try:
+        with use_review_reads(reads):
+            result = _apply_batches(env, monkeypatch, [watched, anime, planned, silent, same_number], rewatches=False)
+        assert result["confirmed_keys"] == [history._thaw_key(item) for item in (watched, anime)]
+        assert result["unresolved_keys"] == [history._thaw_key(item) for item in (planned, silent, same_number)]
+        session.post.assert_called_once()
+        session.get.assert_not_called()
+        assert [item["ids"] for item in history._inject_adds_into_cache.call_args.args[0]] == [watched["ids"], anime["ids"]]
+    finally:
+        reads.close()
+
+
+def test_normal_sync_reads_back_only_when_the_reply_leaves_a_movie_open(env, monkeypatch):
+    monkeypatch.setenv("CW_PAIR_KEY", "cw2_test")
+    _, session = env
+    watched = {"type": "movie", "ids": {"tmdb": "1368337"}, "watched_at": "2026-08-15T23:33:00Z"}
+    silent = {"type": "movie", "ids": {"tmdb": "3"}, "watched_at": "2026-08-18T20:00:00Z"}
+    session.post.return_value = _zero_added(_movie_status(watched))
+    result = _apply_batches(env, monkeypatch, [watched], rewatches=False)
+    assert result["confirmed_keys"] == [history._thaw_key(watched)]
+    assert result["unresolved"] == result["skipped"] == 0
+    session.get.assert_not_called()
+    result = _apply_batches(env, monkeypatch, [watched, silent], rewatches=False)
+    assert result["confirmed_keys"] == [history._thaw_key(watched)]
+    assert result["unresolved_keys"] == [history._thaw_key(silent)]
+    session.get.assert_called_once()
+
+
+def test_movie_that_simkl_files_as_anime_is_confirmed_from_the_reply(env, monkeypatch):
+    monkeypatch.setenv("CW_PAIR_KEY", "cw2_test")
+    _, session = env
+    movie = {"type": "movie", "ids": {"tmdb": "372058"}, "watched_at": "2026-08-02T20:00:00Z"}
+    session.post.return_value = _zero_added(_movie_status(movie, simkl_type="anime"))
+    result = _apply_batches(env, monkeypatch, [movie], rewatches=False)
+    assert result["confirmed_keys"] == [history._thaw_key(movie)]
+    session.get.assert_not_called()
+
+
+def test_send_outside_a_pair_does_not_report_an_already_watched_movie_as_added(env, monkeypatch):
+    _, session = env
+    monkeypatch.delenv("CW_PAIR_KEY", raising=False)
+    movie = {"type": "movie", "ids": {"tmdb": "1368337"}, "watched_at": "2026-12-01T20:00:00Z"}
+    session.post.return_value = _zero_added(_movie_status(movie))
+    session.get.return_value = _response({"movies": [{"status": "completed", "last_watched_at": "2026-08-15T23:33:00Z",
+        "movie": {"title": "The Odyssey", "ids": {"simkl": 2604475, "tmdb": "1368337"}}}]})
+    result = _apply_batches(env, monkeypatch, [movie], rewatches=False)
+    assert result["confirmed_keys"] == []
+    assert result["skipped_keys"] == [history._thaw_key(movie)]
+    history._inject_adds_into_cache.assert_not_called()
+
+
+def test_rewatch_sync_still_reads_back_a_completed_movie(env, monkeypatch):
+    monkeypatch.setenv("CW_PAIR_KEY", "cw2_test")
+    _, session = env
+    movie = minimal_history_item({"type": "movie", "ids": {"tmdb": "1368337"}, "watched_at": "2026-08-15T23:33:00Z"}, event_mode=True)
+    session.post.return_value = _zero_added(_movie_status(movie))
+    result = _apply_batches(env, monkeypatch, [movie])
+    assert result["confirmed"] == 0
+    session.get.assert_called_once()
