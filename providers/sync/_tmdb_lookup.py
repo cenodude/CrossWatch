@@ -1,6 +1,6 @@
 # /providers/sync/_tmdb_lookup.py
 # TMDb id lookup for items written to TMDb-only destinations
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -164,6 +164,45 @@ def tmdb_resolver(adapter: Any) -> Callable[[Mapping[str, Any]], Mapping[str, An
         return out
 
     return resolve
+
+
+def tmdb_runtime(adapter: Any) -> Callable[..., int | None]:
+    seen: dict[tuple[str, int, int | None], dict[int, int]] = {}
+    state = {"failed": False}
+
+    def _ms(minutes: Any) -> int:
+        return minutes * 60_000 if type(minutes) is int and minutes > 0 else 0
+
+    def _read(entity: str, tmdb: int, season: int | None) -> dict[int, int]:
+        lookup = getattr(tmdb_provider(adapter), "lookup", None)
+        if not callable(lookup):
+            state["failed"] = True
+            return {}
+        try:
+            data = lookup(entity, tmdb, season=season).data
+        except ValueError:
+            return {}
+        except Exception as exc:
+            state["failed"] = getattr(getattr(exc, "response", None), "status_code", None) != 404
+            return {}
+        if season is None:
+            return {0: _ms(data.get("runtime"))}
+        return {row["episode_number"]: _ms(row.get("runtime")) for row in data["episodes"]}
+
+    def runtime(entity: str, tmdb: Any, season: Any = None, episode: Any = None) -> int | None:
+        try:
+            wanted, part = int(tmdb), None if entity == "movie" else int(season)
+            row = 0 if part is None else int(episode)
+        except (TypeError, ValueError):
+            return None
+        memo = (entity, wanted, part)
+        if memo not in seen:
+            if state["failed"]:
+                return None
+            seen[memo] = _read(*memo)
+        return seen[memo].get(row) or None
+
+    return runtime
 
 
 def with_known_imdb(item: Mapping[str, Any], links: Mapping[str, str]) -> Mapping[str, Any]:

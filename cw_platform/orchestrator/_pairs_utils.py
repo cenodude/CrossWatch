@@ -22,6 +22,7 @@ def pair_endpoint_config(cfg: Mapping[str, Any], provider: str, instance: str) -
         return {**cfg, "_cw_endpoint_instance": instance}
     return {**cfg, _config_key_for(cfg, provider): block, "_cw_provider_instance": normalize_instance_id(instance), "_cw_endpoint_instance": instance}
 
+_POSITION_FIELDS = ("progress_ms", "progress_percent")
 LIBRARY_SCOPED_FEATURES = frozenset({"history", "ratings", "progress", "collection"})
 
 LIBRARY_PROVIDER_KEYS = {
@@ -422,6 +423,14 @@ def manual_corrections(state: _Mapping[str, Any] | None, provider: str, feature:
         if original and str(original) != str(key):
             item = items.get(key)
             out.add(migrate_media_key(str(key), item) if isinstance(item, _Mapping) else str(key))
+    return out
+
+
+def carried_fields(prev: _Mapping[str, Any], cur: _Mapping[str, Any], feature: str) -> dict[str, Any]:
+    out = dict(prev)
+    if feature == "progress" and any(cur.get(name) is not None for name in _POSITION_FIELDS):
+        for name in _POSITION_FIELDS:
+            out.pop(name, None)
     return out
 
 

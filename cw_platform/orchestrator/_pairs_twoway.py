@@ -154,6 +154,7 @@ from ._watched_titles import split_watched_titles, watched_title_marks
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
+    carried_fields,
     declared_types_for,
     ratings_step_for,
     ratings_zero_for,
@@ -250,7 +251,7 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
             out[str(k)] = cv
             continue
 
-        merged: dict[str, Any] = dict(pv)
+        merged: dict[str, Any] = carried_fields(pv, cv, feature)
 
         sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
         sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None

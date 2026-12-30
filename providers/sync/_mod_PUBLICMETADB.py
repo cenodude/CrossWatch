@@ -1,6 +1,6 @@
 # providers/sync/_mod_PUBLICMETADB.py
 # CrossWatch PublicMetaDB sync module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -27,7 +27,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.8"
+__VERSION__ = "1.9"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
@@ -392,11 +392,8 @@ class PUBLICMETADBModule:
             cnt, unresolved = feat_ratings.add(self, lst)
         else:
             cnt, unresolved = feat_watchlist.add(self, lst)
-        skipped_keys = (
-            [str(k) for k in getattr(self, "_publicmetadb_rating_skipped_keys", []) if k]
-            if feature == "ratings"
-            else []
-        )
+        skipped_attr = {"ratings": "_publicmetadb_rating_skipped_keys", "progress": "_publicmetadb_progress_skipped_keys"}.get(feature, "")
+        skipped_keys = [str(k) for k in getattr(self, skipped_attr, []) if k] if skipped_attr else []
         skipped_set = set(skipped_keys)
         confirmed_keys = [k for k in _confirmed_keys(lst, unresolved) if k not in skipped_set]
         return {
