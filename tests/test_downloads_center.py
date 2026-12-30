@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from cw_platform import config_base as config_module
 from cw_platform.local_db import request_autopilot as store
-from services.request_servers import autopilot, events, library, problems, service
-from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Search
+from services.request_servers import attempts, autopilot, events, library, problems, service
+from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result, Search, Title
 from services.request_servers.radarr import Radarr
 from services.request_servers.sonarr import Sonarr
 from tests.test_request_servers import ARR, Server
@@ -119,6 +119,20 @@ def test_replacing_a_pack_searches_its_season(server: Server) -> None:
     assert server.sent("DELETE")[0]["params"]["blocklist"] == "true"
     assert server.sent("POST")[0]["json"] == {"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}
     assert Sonarr(ARR).settle(77, again=True, block=True).reason == "download_gone"
+
+
+@pytest.mark.parametrize("way", ["settle", "cancel"])
+def test_a_download_that_is_removed_but_not_searched_says_so(server: Server, way: str) -> None:
+    queue = [{"id": 5, "movieId": 7, "movie": MOVIE, "downloadId": "M"}]
+    server.on("GET", "/api/v3/queue", _paged(queue))
+    server.on("GET", "/api/v3/queue/details", queue)
+    server.on("GET", "/api/v3/movie", [MOVIE])
+    server.on("DELETE", "/api/v3/queue/5", {})
+    server.on("POST", "/api/v3/command", (500, {"message": "busy"}))
+    client = Radarr(ARR)
+    result = client.settle(5, again=True, block=True) if way == "settle" else client.cancel(Title("movie", tmdb=MOVIE["tmdbId"]), 5, again=True)
+    assert (result.outcome, result.reason, result.item_id, result.searching) == (FAILED, "not_searched", 7, False)
+    assert len(server.sent("DELETE")) == 1 and result.asked[0][0].title == MOVIE["title"]
 
 
 def test_a_search_reports_what_it_found(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -424,6 +438,35 @@ def test_an_unreachable_server_is_tried_again_and_not_counted(fake: Fake) -> Non
     assert len(fake.done) == 1 and not autopilot.journal(10, [])
 
 
+def test_one_failure_does_not_stop_the_other_steps(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(attempts, "log", lambda text, **_kwargs: lines.append(text))
+    fake.transfers = [_transfer(number) for number in range(1, 7)]
+    fake.settle = lambda number, *, again, block: (fake.done.append(number), Result(FAILED, reason="server_error") if number != 2 else Result(UPDATED))[1]
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (1, autopilot.RETRY_AFTER)
+    assert fake.done == [1, 2, 3, 4, 5]
+    assert lines[0] == "Autopilot (stuck): not sent, server_error, tried again later (M1, default)" and len(lines) == 4
+
+
+def test_a_removed_download_without_a_new_search_is_recorded_and_stops_the_server(fake: Fake) -> None:
+    fake.transfers = [_transfer(1), _transfer(2)]
+    fake.reply = Result(FAILED, reason="not_searched")
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (0, autopilot.RETRY_AFTER)
+    assert fake.done == [(1, True)]
+    assert [(row["media"]["title"], row["outcome"], row["reason"]) for row in autopilot.journal(10, [])] == [("M1", FAILED, "not_searched")]
+
+
+def test_a_server_that_cannot_be_read_is_logged_until_it_answers(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(attempts, "log", lambda text, **_kwargs: lines.append(text))
+    cfg, queue = _on(stuck={"hours": 1}), fake.queue
+    down = lambda: (_ for _ in ()).throw(RequestServerError("unreachable"))
+    for answer in (down, down, queue, down):
+        fake.queue = answer
+        autopilot.run_rule(cfg, "stuck")
+    assert lines == ["Autopilot (stuck): could not read Radarr, tried again later"] * 2
+
+
 def test_missing_titles_are_searched_a_few_at_a_time_and_not_again(fake: Fake) -> None:
     fake.wanted = [{"id": number, "released": number != 2, "media": {"type": "movie", "tmdb": 0, "title": f"M{number}"}} for number in range(1, 121)]
     fake.transfers = [_transfer(4)]
@@ -544,6 +587,10 @@ def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeyp
     assert client.get("/api/requests/center/activity?server=RADARR:default").json()["error"] == "not_supported"
     done = client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 2}]}).json()
     assert (done["ok"], done["done"], fake.done) == (True, 2, [(1, True), (2, True)])
+    fake.done.clear()
+    fake.reply = Result(FAILED, reason="not_searched")
+    client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": number} for number in (1, 2)]})
+    assert fake.done == [(1, True)]
     monkeypatch.setattr(service, "is_admin", lambda _user: False)
     for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "search?server=x&commands=1&items=1", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
         assert client.get(f"/api/requests/center/{path}").status_code == 403

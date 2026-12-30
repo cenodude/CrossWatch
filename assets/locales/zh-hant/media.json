@@ -767,7 +767,8 @@
         "refused": "{{name}} 已拒絕。",
         "unreachable": "無法連線到 {{name}}。請在「設定 > 連線」中檢查。",
         "gone": "該項目已不存在。請重新整理後再試一次。",
-        "stillMonitored": "檔案已刪除，但 {{name}} 仍在監控此項目。請自行關閉監控。"
+        "stillMonitored": "檔案已刪除，但 {{name}} 仍在監控此項目。請自行關閉監控。",
+        "notSearched": "下載已移除，但 {{name}} 未確認新的搜尋。請自行搜尋。"
       },
       "partly": "已下載部分",
       "notOn": "不在 {{name}} 上",

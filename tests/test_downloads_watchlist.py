@@ -1,6 +1,6 @@
 # tests/test_downloads_watchlist.py
 # CrossWatch - Watchlist download rule tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import threading
@@ -13,15 +13,18 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cw_platform import config_base as config_module
+from cw_platform.local_db import request_titles
 from cw_platform.local_db import request_watchlist as store
 from cw_platform.local_db.state import save_pair_blocks
 from cw_platform.pair_scope import pair_feature_scope
-from services.request_servers import asks, autopilot, library, service, watchlist
+from services.request_servers import asks, attempts, autopilot, library, service, watchlist
 from services.request_servers.base import ADDED, FAILED, RequestServerError, Result, Title
 
 NOW = 1_800_000_000
 TRAKT, PLEX, SIMKL = ("TRAKT", "default"), ("PLEX", "home"), ("SIMKL", "default")
 BOTH = ["movie", "show"]
+RADARR, SONARR = ("radarr", "default"), ("sonarr", "default")
+REAL_LIBRARY = library.Library
 
 
 def movie(number: int, **extra: Any) -> dict[str, Any]:
@@ -37,6 +40,15 @@ class Arr:
         self.sent: list[tuple[str, int]] = []
         self.reply: Any = Result(ADDED, item_id=1)
         self.excluded: Any = set()
+        self.items: Any = {}
+        self.looked: list[int] = []
+
+    def item(self, item_id: int) -> dict[str, Any] | None:
+        self.looked.append(item_id)
+        found = self.items if isinstance(self.items, RequestServerError) else self.items.get(item_id)
+        if isinstance(found, RequestServerError):
+            raise found
+        return found
 
 
 class World:
@@ -56,15 +68,19 @@ class World:
         self.watched: set[int] = set()
         self.notes: dict[int, str] = {}
         self.current = True
+        self.lines: list[tuple[str, str]] = []
         self.asked: list[tuple[str, int]] = []
         world = self
 
         class Known:
             def __init__(self, *_args: Any) -> None:
-                self.unread = world.unread
+                self.unread = {kind: [RADARR if kind == "movie" else SONARR] for kind in world.unread}
 
             def missing(self, item: dict[str, Any]) -> bool:
                 return item["type"] not in world.unread and item["ids"]["tmdb"] not in world.there
+
+            def holders(self, _item: dict[str, Any]) -> dict[tuple[str, str], int]:
+                return {RADARR: world.now + 1}
 
         class Viewer:
             def __init__(self, _cfg: Any, profile: str) -> None:
@@ -99,7 +115,7 @@ class World:
 
         ready = {"root_folder": "/m", "quality_profile_id": 1}
         self.servers = [service.Server("radarr", "default", "Radarr", dict(ready)), service.Server("sonarr", "default", "Sonarr", dict(ready))]
-        monkeypatch.setattr(service.Server, "client", lambda _self: SimpleNamespace(excluded=excluded))
+        monkeypatch.setattr(service.Server, "client", lambda _self: SimpleNamespace(excluded=excluded, item=world.arr.item))
         monkeypatch.setattr(service, "servers_for", lambda _cfg, _user, kind: [row for row in world.servers if row.kind in service.MEDIA_KINDS[kind]])
         monkeypatch.setattr(service, "list_servers", lambda *_args: world.servers)
         monkeypatch.setattr(service, "request_title", send)
@@ -111,17 +127,23 @@ class World:
         monkeypatch.setattr(watchlist, "_runs", lambda ids: {pair: world.runs[pair] for pair in ids if pair in world.runs})
         monkeypatch.setattr(asks, "record", lambda _cfg, owner, _server, title, _result, **_kwargs: world.asked.append((owner, title.tmdb)))
         monkeypatch.setattr(autopilot.time, "time", lambda: float(world.now))
+        self.reads: list[set[tuple[str, str]]] = []
+        self.broken: set[tuple[str, str]] = set()
+        monkeypatch.setattr(library, "refresh", lambda _cfg, _user, *, force=False, only=None: world.reads.append(set(only or ())))
+        monkeypatch.setattr(library, "failing", lambda _cfg: world.broken)
+        for module in (attempts, autopilot, watchlist):
+            monkeypatch.setattr(module, "log", lambda text, level="INFO", module="": world.lines.append((level, text)))
 
     @staticmethod
     def pair(name: str, source: tuple[str, str], target: tuple[str, str], **extra: Any) -> dict[str, Any]:
         return {"id": name, "enabled": True, "source": source[0], "source_instance": source[1], "target": target[0], "target_instance": target[1],
                 "mode": "one-way", "features": {"watchlist": {"enable": True}}, **extra}
 
-    def sync(self, status: str = "ok") -> None:
+    def sync(self, status: str = "ok", done: tuple[str, ...] = ()) -> None:
         self.at += 100
         for index, pair in enumerate((pair for pair in self.pairs if pair["enabled"]), 1):
-            self.runs[pair["id"]] = {"status": status, "finished_at": self.at}
-            if status != "ok":
+            self.runs[pair["id"]] = {"status": status, "finished_at": self.at, "done": done}
+            if status != "ok" and "watchlist" not in done:
                 continue
             scope = pair_feature_scope(self.cfg, pair, "watchlist", index)
             ends = [(pair["source"], pair["source_instance"]), (pair["target"], pair["target_instance"])]
@@ -135,6 +157,13 @@ class World:
     def drop(self, end: tuple[str, str], *keys: str) -> None:
         for key in keys:
             self.lists[end].pop(key)
+
+    def saved(self, *numbers: int, at: int = NOW - 3600) -> None:
+        rows = [request_titles.Entry(number + 700, number, 0, "available") for number in numbers]
+        request_titles.replace(config_module.CONFIG, RADARR, library.address_of(self.servers[0]), rows, at)
+
+    def said(self, level: str = "") -> list[str]:
+        return [text for at, text in self.lines if not level or at == level]
 
     def run(self) -> tuple[int, int]:
         return autopilot.run_rule(self.cfg, "watchlist")
@@ -554,3 +583,272 @@ def test_only_an_administrator_answers_a_waiting_batch(world: World, monkeypatch
     assert client.post("/api/requests/center/autopilot/waiting", json={"op": "nope"}).status_code == 400
     monkeypatch.setattr(service, "is_admin", lambda _user: False)
     assert client.post("/api/requests/center/autopilot/waiting", json={"op": "skip"}).status_code == 403
+
+
+@pytest.fixture()
+def shelf(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    monkeypatch.setattr(library, "Library", REAL_LIBRARY)
+    world.turn()
+    return world
+
+
+def test_a_title_that_left_the_server_is_sent_although_the_saved_list_still_has_it(shelf: World) -> None:
+    shelf.saved(1, 2)
+    shelf.arr.items = {702: {"id": 702, "tmdbId": 2}}
+    shelf.put(TRAKT, movie(1), movie(2))
+    assert shelf.turn() == (1, 0)
+    assert shelf.arr.sent == [("radarr", 1)] and shelf.why() == {"M2": "there"}
+
+
+def test_a_number_that_now_belongs_to_another_title_does_not_count(shelf: World) -> None:
+    shelf.saved(1)
+    shelf.arr.items = {701: {"id": 701, "tmdbId": 99}}
+    shelf.put(TRAKT, movie(1))
+    assert shelf.turn() == (1, 0)
+
+
+@pytest.mark.parametrize("later", [0, 5])
+def test_a_list_that_is_read_after_the_title_came_needs_no_look(shelf: World, later: int) -> None:
+    shelf.saved(1, at=NOW + later)
+    shelf.put(TRAKT, movie(1))
+    shelf.turn()
+    assert not shelf.arr.sent and not shelf.arr.looked and shelf.why() == {"M1": "there"}
+
+
+def test_a_title_waits_when_the_server_cannot_say_if_it_still_has_it(shelf: World) -> None:
+    shelf.saved(1, 2)
+    shelf.arr.items = RequestServerError("timeout")
+    shelf.put(TRAKT, movie(1), movie(2))
+    assert shelf.turn() == (0, watchlist.LATER)
+    assert len(shelf.arr.looked) == 1 and shelf.why() == {"M1": "unread", "M2": "unread"}
+    shelf.arr.items = {}
+    assert shelf.run() == (2, 0)
+
+
+def test_many_titles_are_settled_with_one_read_of_the_server(shelf: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(watchlist, "LOOKUPS", 2)
+    shelf.saved(*range(1, 21))
+    shelf.arr.items = {number + 700: {"id": number + 700, "tmdbId": number} for number in range(1, 21)}
+    shelf.put(TRAKT, *(movie(number) for number in range(1, 21)))
+    assert shelf.turn() == (0, watchlist.SOON)
+    assert len(shelf.arr.looked) == 2 and shelf.reads == [{RADARR}]
+    shelf.saved(*range(1, 20), at=NOW + 5)
+    assert shelf.run() == (1, 0)
+    assert len(shelf.arr.looked) == 2 and shelf.reads == [{RADARR}] and shelf.arr.sent == [("radarr", 20)]
+
+
+def test_one_title_that_cannot_be_looked_up_does_not_hold_up_the_rest(shelf: World) -> None:
+    shelf.saved(1, 2, 3)
+    shelf.arr.items = {701: RequestServerError("server_error"), 702: {"id": 702, "tmdbId": 2}}
+    shelf.put(TRAKT, movie(1), movie(2), movie(3))
+    assert shelf.turn() == (1, watchlist.SOON)
+    assert shelf.arr.sent == [("radarr", 3)] and shelf.reads == [{RADARR}] and shelf.why() == {"M1": "unread", "M2": "there"}
+    shelf.saved(1, 2, 3, at=NOW + 5)
+    assert shelf.run() == (0, 0) and shelf.why() == {"M1": "there", "M2": "there"}
+
+
+def test_a_server_that_keeps_failing_is_left_alone_for_the_rest_of_the_run(shelf: World) -> None:
+    shelf.saved(*range(1, 10))
+    shelf.arr.items = RequestServerError("server_error")
+    shelf.put(TRAKT, *(movie(number) for number in range(1, 10)))
+    shelf.turn()
+    assert len(shelf.arr.looked) == service.STOP_AFTER and not shelf.arr.sent
+
+
+def test_an_approved_title_that_cannot_be_looked_up_gets_a_new_list(shelf: World) -> None:
+    shelf.rule["ask_over"] = 1
+    shelf.saved()
+    shelf.put(TRAKT, movie(1), movie(2))
+    shelf.turn()
+    assert store.counts(config_module.CONFIG)[store.WAIT] == 2
+    watchlist.answer(shelf.cfg, autopilot.settings(shelf.cfg)["watchlist"], True)
+    shelf.saved(1)
+    shelf.arr.items = {701: RequestServerError("server_error")}
+    assert shelf.run() == (1, watchlist.SOON)
+    assert shelf.arr.sent == [("radarr", 2)] and shelf.reads == [{RADARR}]
+
+
+def test_a_big_batch_still_asks_when_only_a_part_could_be_checked(shelf: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(watchlist, "LOOKUPS", 3)
+    shelf.rule["ask_over"] = 3
+    shelf.saved(*range(1, 6))
+    shelf.put(TRAKT, *(movie(number) for number in range(1, 6)))
+    assert shelf.turn() == (0, watchlist.SOON) and not shelf.arr.sent
+    assert store.counts(config_module.CONFIG) == {store.GO: 0, store.WAIT: 0}
+    assert shelf.run() == (0, 0) and not shelf.arr.sent
+    assert store.counts(config_module.CONFIG) == {store.GO: 0, store.WAIT: 5}
+
+
+def test_a_batch_only_waits_for_a_server_that_can_still_answer(world: World) -> None:
+    world.rule["ask_over"] = 1
+    world.turn()
+    world.unread = {"show"}
+    world.put(TRAKT, movie(1), show(2), show(3))
+    assert world.turn() == (0, watchlist.SOON) and not world.arr.sent
+    world.broken = {SONARR}
+    assert world.run() == (1, watchlist.LATER) and world.arr.sent == [("radarr", 1)]
+
+
+def test_a_server_that_was_never_read_is_read_at_once(world: World) -> None:
+    world.turn()
+    world.unread = {"movie"}
+    world.put(TRAKT, movie(1))
+    assert world.turn() == (0, watchlist.SOON) and world.reads == [{RADARR}]
+    world.broken = {RADARR}
+    assert world.run() == (0, watchlist.LATER)
+    world.unread = set()
+    assert world.run() == (1, 0) and world.reads == [{RADARR}, {RADARR}]
+
+
+def test_trouble_on_another_server_does_not_delay_the_first_read(world: World) -> None:
+    world.turn()
+    world.unread, world.broken = {"movie", "show"}, {SONARR}
+    world.put(TRAKT, movie(1), show(2))
+    assert world.turn() == (0, watchlist.SOON) and world.reads == [{RADARR, SONARR}]
+
+
+def test_only_the_named_servers_are_read_again(config_base: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    library.reset()
+    cfg = {"radarr": {"server_url": "http://arr.test", "api_key": "k", "instances": {"second": {"server_url": "http://two.test", "api_key": "k"}}}}
+    second, read = ("radarr", "second"), []
+
+    def catalog(server: service.Server) -> Any:
+        read.append(library.place_of(server))
+        raise RequestServerError("unreachable")
+
+    def refresh(only: Any = None) -> list[tuple[str, str]]:
+        read.clear()
+        library.refresh(cfg, None, force=True, only=only)
+        for thread in [one for one in threading.enumerate() if one.name == "cw-request-library"]:
+            thread.join(10)
+        return sorted(read)
+
+    monkeypatch.setattr(service.Server, "client", lambda self: SimpleNamespace(catalog=lambda: catalog(self)))
+    assert library.Library(cfg, None).unread["movie"] == [RADARR, second]
+    assert refresh([second]) == [second] and library.failing(cfg) == {second}
+    assert refresh() == [RADARR, second] and library.failing(cfg) == {RADARR, second}
+    library.reset()
+
+
+def _answers(world: World, monkeypatch: pytest.MonkeyPatch, broken: dict[int, str]) -> list[int]:
+    tried: list[int] = []
+
+    def send(_cfg: Any, _user: Any, _kind: str, _instance: str, title: Title, _choices: Any = None) -> Result:
+        tried.append(title.tmdb)
+        return Result(FAILED, reason=broken[title.tmdb]) if title.tmdb in broken else Result(ADDED, item_id=1)
+
+    monkeypatch.setattr(service, "request_title", send)
+    world.turn()
+    return tried
+
+
+def test_one_title_the_server_chokes_on_does_not_hold_up_the_rest(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    tried = _answers(world, monkeypatch, {1: "server_error"})
+    world.put(TRAKT, movie(1), movie(2), movie(3))
+    assert world.turn() == (2, watchlist.LATER) and tried == [1, 2, 3]
+
+
+def test_titles_that_failed_go_to_the_back_of_the_queue(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = {1: "server_error", 2: "unconfirmed", 3: "bad_response"}
+    tried = _answers(world, monkeypatch, broken)
+    world.put(TRAKT, *(movie(number) for number in range(1, 5)))
+    assert world.turn() == (0, watchlist.LATER) and tried == [1, 2, 3]
+    found = {row["item"]: row["at"] for row in store.turns(config_module.CONFIG, 9)}
+    world.now += watchlist.LATER
+    assert world.run() == (1, watchlist.LATER) and tried[3] == 4
+    assert {row["item"]: row["at"] for row in store.turns(config_module.CONFIG, 9)}.items() <= found.items()
+    broken.clear()
+    world.now += watchlist.LATER
+    assert world.run() == (3, 0)
+
+
+def test_trouble_elsewhere_in_the_pair_does_not_keep_a_title_from_coming_back(world: World) -> None:
+    world.turn()
+    world.put(TRAKT, movie(1), movie(9))
+    world.turn()
+    world.drop(TRAKT, "tmdb:1")
+    for _ in range(2):
+        world.sync("failed", ("watchlist",))
+        world.run()
+    world.put(TRAKT, movie(1))
+    world.sync("failed", ("watchlist",))
+    world.run()
+    assert world.arr.sent.count(("radarr", 1)) == 2
+
+
+def test_a_title_that_is_tried_again_leaves_a_line_in_the_log(world: World) -> None:
+    world.turn()
+    world.put(TRAKT, movie(1))
+    world.arr.reply = Result(FAILED, reason="root_folder_missing")
+    world.turn()
+    assert world.said("WARN") == ["Autopilot (watchlist): not sent, root_folder_missing, tried again later (M1, default)"]
+
+
+def test_the_log_counts_what_was_left_out(world: World) -> None:
+    world.turn()
+    world.there, world.watched = {1}, {2, 3}
+    world.put(TRAKT, movie(1), movie(2), movie(3), movie(7))
+    world.turn()
+    assert world.said()[-1] == "Autopilot (watchlist): 1 sent, 3 skipped (2 already watched, 1 already on the server)"
+    before = len(world.lines)
+    world.turn()
+    assert len(world.lines) == before
+
+
+def test_what_the_preview_leaves_out_is_logged_too(world: World) -> None:
+    world.turn()
+    world.watched = {2}
+    world.put(TRAKT, movie(2))
+    world.sync()
+    world.why()
+    assert world.said() == ["Autopilot (watchlist): 1 skipped (1 already watched)"]
+
+
+def test_waiting_titles_are_logged_once(world: World) -> None:
+    world.turn()
+    world.servers = []
+    world.put(TRAKT, movie(1), movie(2))
+    world.turn()
+    world.turn()
+    assert world.said("WARN") == ["Autopilot (watchlist): 2 titles wait (2 without a server that is set up)"]
+    world.servers = [service.Server("radarr", "default", "Radarr", {"root_folder": "/m", "quality_profile_id": 1})]
+    world.run()
+    world.servers = []
+    world.put(TRAKT, movie(3), movie(4))
+    world.turn()
+    assert len(world.said("WARN")) == 2
+
+
+def test_a_batch_that_waits_for_an_answer_is_logged_once(world: World) -> None:
+    world.rule["ask_over"] = 1
+    world.turn()
+    world.put(TRAKT, movie(1), movie(2))
+    world.turn()
+    world.turn()
+    assert world.said() == ["Autopilot (watchlist): 2 new titles wait for approval"]
+
+
+def test_the_log_says_when_there_is_nothing_to_follow(world: World) -> None:
+    accounts, world.rule["accounts"] = world.rule["accounts"], {}
+    world.turn()
+    world.turn()
+    assert world.said("WARN") == ["Autopilot (watchlist): no account is chosen, so nothing is downloaded"]
+    world.rule["accounts"] = accounts
+    world.pairs[0]["enabled"] = False
+    world.run()
+    world.run()
+    assert world.said("WARN")[1:] == ["Autopilot (watchlist): not followed, no active sync pair with Watchlist on (TRAKT:default)"]
+
+
+def test_a_rule_that_breaks_leaves_a_line_in_the_log(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("secret detail")
+
+    done = threading.Event()
+    monkeypatch.setattr(autopilot, "run_rule", broken)
+    monkeypatch.setattr(autopilot._LOG, "exception", lambda *_args: done.set())
+    assert autopilot.start(world.cfg, "watchlist") and done.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "cw-autopilot":
+            thread.join(5)
+    assert world.said("ERROR") == ["Autopilot (watchlist): stopped by an error, ValueError"]

@@ -9,7 +9,7 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from _logging import log
@@ -100,7 +100,13 @@ def overview(cfg: Mapping[str, Any], user: Mapping[str, Any] | None) -> list[dic
     return out
 
 
-def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bool = False, view: bool = False) -> None:
+def failing(cfg: Mapping[str, Any]) -> set[request_titles.Place]:
+    servers = service.list_servers(cfg)
+    with _LOCK:
+        return {place_of(server) for server in servers if _last_failure(server)[0]}
+
+
+def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bool = False, view: bool = False, only: Collection[request_titles.Place] | None = None) -> None:
     servers = _all_servers(cfg, user)
     if not servers:
         return
@@ -109,6 +115,8 @@ def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bo
     _guard(lambda: request_titles.forget(config_base.CONFIG, [place for place in saved if place not in places]))
     for server in servers:
         place, known = place_of(server), _known(server, saved)
+        if only is not None and place not in only:
+            continue
         limit = FORCE_AFTER if force else VIEW_AGE if view else MAX_AGE
         ready = known and (not view or (known["detailed"] and known["options"]))
         with _LOCK:
@@ -208,13 +216,14 @@ class Library:
     def __init__(self, cfg: Mapping[str, Any], user: Mapping[str, Any] | None) -> None:
         saved = _libraries()
         self.places: dict[str, list[request_titles.Place]] = {}
-        self.unread: set[str] = set()
+        self.unread: dict[str, list[request_titles.Place]] = {}
         self.find = request_titles.finder(config_base.CONFIG)
+        self.read_at = {place: as_int(row["checked_at"]) for place, row in saved.items()}
         for media in service.MEDIA_KINDS:
             servers = service.servers_for(cfg, user, media)
             self.places[media] = [place_of(server) for server in servers if _known(server, saved)]
             if not servers or len(self.places[media]) < len(servers):
-                self.unread.add(media)
+                self.unread[media] = [place_of(server) for server in servers if not _known(server, saved)]
 
     def state(self, item: Mapping[str, Any]) -> str | None:
         media, tmdb, tvdb = _title_ids(item)
@@ -227,6 +236,10 @@ class Library:
     def everywhere(self, item: Mapping[str, Any]) -> bool:
         media, tmdb, tvdb = _title_ids(item)
         return bool(media) and media not in self.unread and all(self.find(place, tmdb, tvdb) == AVAILABLE for place in self.places[media])
+
+    def holders(self, item: Mapping[str, Any]) -> dict[request_titles.Place, int]:
+        media, tmdb, tvdb = _title_ids(item)
+        return {place: self.read_at[place] for place in self.places.get(media, ()) if self.find(place, tmdb, tvdb)}
 
     def missing(self, item: Any) -> bool:
         return isinstance(item, Mapping) and self.state(item) == ""

@@ -248,6 +248,8 @@ class RunRecorder:
         self._config_scope = ""
         self._ran: list[tuple[str, str, str]] = []
         self._pair_runs: dict[str, dict[str, int]] = {}
+        self._unfinished: dict[tuple[str, str], int] = {}
+        self._skipped_pairs: set[str] = set()
         self._feature_key: tuple[str, str, str] = ("", "", "")
         self._feature_failed = False
 
@@ -376,16 +378,23 @@ class RunRecorder:
             failed_pair = str(f.get("pair_id") or self._config_pair_id) if event == "pair:skip" else self._config_pair_id
             if failed_pair in self._pair_runs:
                 self._pair_runs[failed_pair]["errors"] += 1
+                if event == "pair:skip":
+                    self._skipped_pairs.add(failed_pair)
 
         if event == "run:feature":
             self._feature_key = (self._config_pair_id, self._config_scope, str(f.get("feature") or ""))
             self._feature_failed = False
+            begun = (self._config_pair_id, str(f.get("feature") or ""))
+            self._unfinished[begun] = self._unfinished.get(begun, 0) + 1
             return
 
         if event == "feature:unsupported":
             self._feature_failed = True
 
         if event == "feature:completed":
+            begun = (self._feature_key[0], self._feature_key[2])
+            if not self._feature_failed and begun in self._unfinished:
+                self._unfinished[begun] -= 1
             if self._config_pair_id and not self._feature_failed and self._feature_key not in self._ran:
                 self._ran.append(self._feature_key)
             return
@@ -393,6 +402,7 @@ class RunRecorder:
         if event in ("run:done", "run:failed"):
             self._sync_user = ""
             if event == "run:failed":
+                self._skipped_pairs.add(self._config_pair_id)
                 totals = {key: sum(row.get(key, 0) for row in self._pair_runs.values())
                           for key in ("added", "removed", "updated", "errors")}
                 totals["errors"] = max(1, totals["errors"])
@@ -406,8 +416,13 @@ class RunRecorder:
             if self._pair_runs:
                 if f.get("cancelled") and self._config_pair_id in self._pair_runs:
                     self._pair_runs[self._config_pair_id]["cancelled"] = 1
-                record_pair_last_runs(self._run_id, self._pair_runs, conn=self._conn)
+                done: dict[str, list[str]] = {}
+                for (pair_id, feature), left in self._unfinished.items():
+                    if not left and pair_id not in self._skipped_pairs:
+                        done.setdefault(pair_id, []).append(feature)
+                record_pair_last_runs(self._run_id, self._pair_runs, done, conn=self._conn)
                 self._pair_runs = {}
+            self._unfinished, self._skipped_pairs = {}, set()
             record_run_finished(
                 self._run_id,
                 status="failed" if event == "run:failed" else "cancelled" if f.get("cancelled") else "done",

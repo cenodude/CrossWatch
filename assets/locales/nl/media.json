@@ -767,7 +767,8 @@
         "refused": "{{name}} heeft het geweigerd.",
         "unreachable": "{{name}} is niet bereikbaar. Controleer dit onder Instellingen > Verbindingen.",
         "gone": "Dat is er niet meer. Vernieuw en probeer het opnieuw.",
-        "stillMonitored": "De bestanden zijn verwijderd, maar {{name}} volgt deze titel nog. Zet volgen zelf uit."
+        "stillMonitored": "De bestanden zijn verwijderd, maar {{name}} volgt deze titel nog. Zet volgen zelf uit.",
+        "notSearched": "De download is verwijderd, maar {{name}} heeft geen nieuwe zoekopdracht bevestigd. Zoek er zelf naar."
       },
       "partly": "Deels gedownload",
       "notOn": "Niet op {{name}}",

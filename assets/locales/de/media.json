@@ -767,7 +767,8 @@
         "refused": "{{name}} hat es abgelehnt.",
         "unreachable": "{{name}} ist nicht erreichbar. Prüfe es unter Einstellungen > Verbindungen.",
         "gone": "Das ist nicht mehr da. Aktualisiere und versuche es erneut.",
-        "stillMonitored": "Die Dateien sind gelöscht, aber {{name}} überwacht diesen Titel noch. Schalte die Überwachung selbst aus."
+        "stillMonitored": "Die Dateien sind gelöscht, aber {{name}} überwacht diesen Titel noch. Schalte die Überwachung selbst aus.",
+        "notSearched": "Der Download ist entfernt, aber {{name}} hat keine neue Suche bestätigt. Starte die Suche selbst."
       },
       "partly": "Teilweise heruntergeladen",
       "notOn": "Nicht auf {{name}}",

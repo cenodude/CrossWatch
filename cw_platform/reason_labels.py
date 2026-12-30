@@ -1,6 +1,6 @@
 # cw_platform/reason_labels.py
 # CrossWatch - Reason Labels
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -143,6 +143,7 @@ _DIRECT_LABELS = {
     "download_quality_profile_required": "Quality profile not chosen",
     "download_release_gone": "The release is no longer available",
     "download_download_gone": "The download is no longer there",
+    "download_not_searched": "Download removed, but no new search started",
     "download_failed": "Download request failed",
     "home_scope_not_applied": "Plex Home user scope unavailable",
     "ambiguous_provider_instance": "Multiple provider connections",

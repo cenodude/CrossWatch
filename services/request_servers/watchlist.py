@@ -1,10 +1,11 @@
 # services/request_servers/watchlist.py
 # CrossWatch - Downloads what is new on the watchlists of chosen accounts
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -15,13 +16,14 @@ from _logging import log
 from cw_platform import config_base
 from cw_platform.access_policy import profile_allows_instance, profile_instances_map, profile_label_for_id
 from cw_platform.local_db import request_autopilot as journal
+from cw_platform.local_db import request_titles
 from cw_platform.local_db import request_watchlist as store
 from cw_platform.modules_registry import load_sync_ops, provider_display_label, request_server_names
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import normalize_instance_id, place_display_label, user_profile_for_instance
 from cw_platform.value_coercion import coerce_bool
-from services.request_servers import asks, events, library, service
-from services.request_servers.base import FAILED, UNCERTAIN_CODES, RequestServerError, Result, Title, as_int
+from services.request_servers import asks, attempts, events, library, service
+from services.request_servers.base import FAILED, NOT_REQUESTED, RequestServerError, Result, Title, as_int
 from services.request_servers.personal import Viewer
 
 RULE = "watchlist"
@@ -42,6 +44,11 @@ NO_SERVER = "no_server"
 REFUSED = "refused"
 SETTLING = "settling"
 UNREAD = "unread"
+
+SKIPPED = {
+    THERE: "already on the server", WATCHED: "already watched", DROPPED: "dropped", EXCLUDED: "on the exclusion list of the server", NO_MATCH: "without a match",
+}
+HELD = {NO_SERVER: "without a server that is set up", UNREAD: "could not be checked yet"}
 
 _LOCK = threading.Lock()
 _TAKING = threading.Lock()
@@ -159,7 +166,7 @@ def _read_lists(following: Mapping[str, tuple[Account, list[str]]], now: int, kn
             store.begin(base, key, sources, now)
             continue
         runs = _runs(account.pair_ids)
-        if len(found) == len(account.scopes) and len(runs) == len(account.pair_ids) and all(run["status"] == "ok" for run in runs.values()):
+        if len(found) == len(account.scopes) and len(runs) == len(account.pair_ids) and all(run["status"] == "ok" or RULE in run["done"] for run in runs.values()):
             marker = min(as_int(run["finished_at"]) for run in runs.values())
             if marker > begun[key]:
                 store.left(base, key, sources, marker)
@@ -188,6 +195,14 @@ class _Judge:
         self.kept_off: dict[tuple[str, str], set[int] | None] = {}
         self.usable: dict[tuple[str, str], list[service.Server]] = {}
         self.lookups = LOOKUPS
+        self.looks = LOOKUPS
+        self.silent: set[tuple[str, str]] = set()
+        self.faults: Counter[tuple[str, str]] = Counter()
+        self.reread: set[tuple[str, str]] = set()
+        self.failing = library.failing(cfg)
+        self.pending: Counter[str] = Counter()
+        self.skipped: Counter[str] = Counter()
+        self.held: Counter[str] = Counter()
         self.has_tmdb = bool(str((cfg.get("tmdb") or {}).get("api_key") or "").strip())
         self.tmdb_down = False
         self.mapping: Any = None
@@ -266,11 +281,44 @@ class _Judge:
         return False
 
     def there(self, row: Mapping[str, Any]) -> bool:
-        if self.known.missing({"type": row["kind"], "ids": {"tmdb": row["tmdb"], "tvdb": row["tvdb"]}}):
+        about = {"type": row["kind"], "ids": {"tmdb": row["tmdb"], "tvdb": row["tvdb"]}}
+        if self.known.missing(about):
             return False
         if row["kind"] in self.known.unread:
-            raise _Later
-        return True
+            self.reread.update(self.known.unread[row["kind"]])
+            raise _Later(*self.known.unread[row["kind"]])
+        holders = self.known.holders(about)
+        return any(read_at >= row["at"] for read_at in holders.values()) or any(self.still_there(place, row) for place in holders)
+
+    def still_there(self, place: tuple[str, str], row: Mapping[str, Any]) -> bool:
+        if place in self.silent:
+            raise _Later(place)
+        if self.looks <= 0:
+            self.reread.add(place)
+            raise _Later(place)
+        server = next((server for server in service.servers_for(self.cfg, None, row["kind"]) if library.place_of(server) == place), None)
+        item_id = request_titles.item_id(config_base.CONFIG, place, row["tmdb"], row["tvdb"])
+        if server is None or not item_id:
+            return False
+        self.looks -= 1
+        try:
+            item = server.client().item(item_id) or {}
+        except RequestServerError as exc:
+            self.fault(place, exc.code)
+            raise _Later(place) from None
+        self.faults.pop(place, None)
+        if any(row[name] and as_int(item.get(field)) == row[name] for name, field in (("tmdb", "tmdbId"), ("tvdb", "tvdbId"))):
+            return True
+        library.remember(server, _title(row), {"state": NOT_REQUESTED})
+        return False
+
+    def fault(self, place: tuple[str, str], code: str) -> None:
+        self.faults[place] += 1
+        down = code == "timeout" or code in service.STOP_AT_ONCE
+        if not down:
+            self.reread.add(place)
+        if down or self.faults[place] >= service.STOP_AFTER:
+            self.silent.add(place)
 
     def servers(self, profile: str, kind: str) -> list[service.Server]:
         key = (profile, kind)
@@ -352,8 +400,9 @@ class _Judge:
         for row in rows:
             try:
                 answer = self.known_title(row)
-            except _Later:
+            except _Later as exc:
                 answer = store.NEW, UNREAD
+                self.pending[row["account"]] += bool(set(exc.args) & self.reread - self.failing)
                 self.later()
             if answer is None:
                 open_rows.append(row)
@@ -368,13 +417,39 @@ class _Judge:
                 row["reason"] = UNREAD
                 self.later()
 
+    def _count(self, rows: Iterable[Mapping[str, Any]]) -> None:
+        for row in rows:
+            if row["state"] == store.SKIP and row["reason"] in SKIPPED:
+                self.skipped[row["reason"]] += 1
+            elif row["state"] == store.NEW and row["reason"] in HELD:
+                self.held[row["reason"]] += 1
+
+    def report(self, sent: int = 0) -> None:
+        if self.skipped:
+            done = f"{sent} sent, " if sent else ""
+            log(f"Autopilot ({RULE}): {done}{self.skipped.total()} skipped ({_reasons(self.skipped, SKIPPED)})", level="INFO", module="DOWNLOADS")
+
     def run(self, ask_over: int) -> None:
         for rows in store.fresh(config_base.CONFIG):
             for profile in dict.fromkeys(self.profile(row) for row in rows):
                 mine = [row for row in rows if self.profile(row) == profile]
                 self._page(self.viewer(profile), mine)
+                self._count(mine)
                 store.write(config_base.CONFIG, mine, (store.NEW,))
-        store.release(config_base.CONFIG, ask_over)
+        store.release(config_base.CONFIG, ask_over, self.pending)
+
+    def read_again(self) -> None:
+        if self.reread:
+            library.refresh(self.cfg, None, force=True, only=self.reread)
+            self.later(SOON if self.reread - library.failing(self.cfg) else LATER)
+
+
+def _reasons(found: Counter[str], words: Mapping[str, str]) -> str:
+    return ", ".join(f"{count} {words[reason]}" for reason, count in found.most_common())
+
+
+def _titles(count: int, new: str = "") -> str:
+    return f"{count} {new}title waits" if count == 1 else f"{count} {new}titles wait"
 
 
 def _title(row: Mapping[str, Any]) -> Title:
@@ -391,7 +466,7 @@ def _wanted_by(following: Mapping[str, tuple[Account, list[str]]], rows: Iterabl
 
 
 def _send(cfg: dict[str, Any], judge: _Judge, left: int, now: int) -> int:
-    base, following, done, closed, handled = config_base.CONFIG, judge.following, 0, set(), set()
+    base, following, done, tries, handled = config_base.CONFIG, judge.following, 0, attempts.Attempts(RULE), set()
     for row in store.turns(base, max(1, left) * 4 + SHOWN):
         if (row["account"], row["item"]) in handled or row["account"] not in following:
             continue
@@ -406,6 +481,7 @@ def _send(cfg: dict[str, Any], judge: _Judge, left: int, now: int) -> int:
             judge.match(row, force=True)
             if not row["tmdb"] and not (row["kind"] == "show" and row["tvdb"]):
                 store.write(base, [{**row, "state": store.SKIP, "reason": NO_MATCH}])
+                judge.skipped[NO_MATCH] += 1
                 continue
             here = judge.there(row)
             if not here:
@@ -417,9 +493,10 @@ def _send(cfg: dict[str, Any], judge: _Judge, left: int, now: int) -> int:
         handled.update((other["account"], other["item"]) for other in together)
         if here:
             store.write(base, [{**other, "state": store.SKIP, "reason": THERE} for other in together])
+            judge.skipped[THERE] += 1
             continue
         server = judge.server(row, profile)
-        if server is None or library.place_of(server) in closed:
+        if server is None or library.place_of(server) in tries.closed:
             judge.later()
             continue
         title = service.complete_title(_title(row))
@@ -427,8 +504,8 @@ def _send(cfg: dict[str, Any], judge: _Judge, left: int, now: int) -> int:
             result = service.request_title(cfg, None, server.kind, server.instance, title)
         except RequestServerError as exc:
             result = Result(FAILED, reason=exc.code, message=exc.message)
-        if result.outcome == FAILED and (result.reason in UNCERTAIN_CODES or result.reason in service.STOP_AT_ONCE or result.reason == "unconfirmed"):
-            closed.add(library.place_of(server))
+        if tries.again(server, result, row["title"]):
+            store.postpone(base, together, now)
             judge.later()
             continue
         ok = result.outcome != FAILED
@@ -449,15 +526,28 @@ def _send(cfg: dict[str, Any], judge: _Judge, left: int, now: int) -> int:
     return done
 
 
+def _say_followed(options: Mapping[str, Any], following: Collection[str]) -> None:
+    lost = [key for key in options["accounts"] if key not in following]
+    text = "" if options["accounts"] else "no account is chosen, so nothing is downloaded"
+    attempts.say_once(RULE, "accounts", f"not followed, no active sync pair with Watchlist on ({', '.join(lost)})" if lost else text)
+
+
 def run(cfg: dict[str, Any], options: Mapping[str, Any], now: int, left: int) -> tuple[int, int]:
     with _LOCK:
         following = tracked(cfg, options)
         _take(following, now)
+        _say_followed(options, following)
         if not following:
             return 0, 0
         judge = _Judge(cfg, following)
         judge.run(options["ask_over"])
-        return _send(cfg, judge, left, now), judge.wait
+        done = _send(cfg, judge, left, now)
+        judge.read_again()
+        judge.report(done)
+        attempts.say_once(RULE, "held", f"{_titles(judge.held.total())} ({_reasons(judge.held, HELD)})" if judge.held else "")
+        waiting_now = store.counts(config_base.CONFIG)[store.WAIT]
+        attempts.say_once(RULE, "approval", f"{_titles(waiting_now, 'new ')} for approval" if waiting_now else "", "INFO")
+        return done, judge.wait
 
 
 def overview(cfg: Mapping[str, Any], options: Mapping[str, Any]) -> dict[str, Any]:
@@ -491,7 +581,10 @@ def preview(cfg: dict[str, Any], options: Mapping[str, Any]) -> dict[str, Any]:
     if following and _LOCK.acquire(blocking=False):
         try:
             _take(following, int(time.time()))
-            _Judge(cfg, following).run(options["ask_over"])
+            judge = _Judge(cfg, following)
+            judge.run(options["ask_over"])
+            judge.read_again()
+            judge.report()
         finally:
             _LOCK.release()
     begun = store.started(base)

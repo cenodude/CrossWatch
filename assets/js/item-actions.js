@@ -1191,6 +1191,7 @@
     notAllowed: ["not_assigned", "not_configured", "wrong_media_type", "admin_required"],
     gone: ["download_gone", "release_gone", "title_changed", "no_files"],
     stillMonitored: ["still_monitored"],
+    notSearched: ["not_searched"],
     refused: ["rejected"],
   };
 

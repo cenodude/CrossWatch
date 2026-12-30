@@ -767,7 +767,8 @@
         "refused": "{{name}} 已拒绝。",
         "unreachable": "无法连接到 {{name}}。请在“设置 > 连接”中检查。",
         "gone": "该项已不存在。请刷新后重试。",
-        "stillMonitored": "文件已删除，但 {{name}} 仍在监控此条目。请自行关闭监控。"
+        "stillMonitored": "文件已删除，但 {{name}} 仍在监控此条目。请自行关闭监控。",
+        "notSearched": "下载已移除，但 {{name}} 未确认新的搜索。请自行搜索。"
       },
       "partly": "已下载部分",
       "notOn": "不在 {{name}} 上",

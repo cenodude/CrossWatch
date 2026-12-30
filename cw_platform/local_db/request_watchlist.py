@@ -1,6 +1,6 @@
 # cw_platform/local_db/request_watchlist.py
 # CrossWatch - Watchlist titles the download rule already looked at, per account
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -179,16 +179,24 @@ def write(base: str | Path, rows: Iterable[Mapping[str, Any]], was: Collection[s
         )
 
 
-def release(base: str | Path, ask_over: int) -> None:
+def postpone(base: str | Path, rows: Iterable[Mapping[str, Any]], now: int) -> None:
+    conn = _open(base)
+    with conn:
+        conn.executemany("UPDATE request_watchlist SET tried=? WHERE account=? AND item=?", [(now, row["account"], row["item"]) for row in rows])
+
+
+def release(base: str | Path, ask_over: int, pending: Mapping[str, int]) -> None:
     conn = _open(base)
     ready = "state='new' AND state<>'old' AND gone=0 AND reason=?"
     with conn:
         for account, count in conn.execute(f"SELECT account,COUNT(DISTINCT {_TITLE}) FROM request_watchlist WHERE {ready} GROUP BY account", (READY,)).fetchall():
+            if pending.get(account) and count + pending[account] > ask_over:
+                continue
             conn.execute(f"UPDATE request_watchlist SET state=?,reason='' WHERE {ready} AND account=?", (WAIT if count > ask_over else GO, READY, account))
 
 
 def turns(base: str | Path, limit: int) -> list[Row]:
-    rows = _open(base).execute(f"""SELECT {_COLUMNS} FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY account ORDER BY at,item) AS turn FROM request_watchlist WHERE state='go' AND state<>'old' AND gone=0)
+    rows = _open(base).execute(f"""SELECT {_COLUMNS} FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY account ORDER BY tried,at,item) AS turn FROM request_watchlist WHERE state='go' AND state<>'old' AND gone=0)
         ORDER BY turn,account LIMIT ?""", (limit,))
     return [_row(row) for row in rows.fetchall()]
 

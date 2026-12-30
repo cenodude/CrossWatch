@@ -767,7 +767,8 @@
         "refused": "{{name}} refused it.",
         "unreachable": "{{name}} could not be reached. Check it under Settings > Connections.",
         "gone": "That is no longer there. Refresh and try again.",
-        "stillMonitored": "The files are deleted, but {{name}} still monitors this title. Turn monitoring off yourself."
+        "stillMonitored": "The files are deleted, but {{name}} still monitors this title. Turn monitoring off yourself.",
+        "notSearched": "The download is removed, but {{name}} did not confirm a new search. Search for it yourself."
       },
       "partly": "Partly downloaded",
       "notOn": "Not on {{name}}",

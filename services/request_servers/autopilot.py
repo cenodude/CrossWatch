@@ -15,8 +15,8 @@ from _logging import log
 from cw_platform import config_base
 from cw_platform.local_db import request_autopilot as store
 from cw_platform.local_db import request_titles
-from services.request_servers import events, library, problems, service, watchlist
-from services.request_servers.base import FAILED, UNCERTAIN_CODES, RequestServerError, Result, as_int
+from services.request_servers import attempts, events, library, problems, service, watchlist
+from services.request_servers.base import FAILED, RequestServerError, Result, as_int
 from services.request_servers.personal import Viewer
 
 _LOG = logging.getLogger("crosswatch.request_servers")
@@ -250,10 +250,10 @@ def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[
         store.forget_before(base, rule, now - NEXT_AGAIN)
     plan = make_plan(cfg, rule, chosen, now, live=True)
     left = PER_DAY[rule] - store.done_since(base, rule, now - DAY)
-    done, again, closed = 0, bool(plan.unread), set()
+    done, again, tries = 0, bool(plan.unread), attempts.Attempts(rule)
+    attempts.say_once(rule, "unread", f"could not read {', '.join(plan.unread)}, tried again later" if plan.unread else "")
     for step in plan.steps:
-        place = library.place_of(step.server)
-        if step.due > now and not at_once or place in closed:
+        if step.due > now and not at_once or library.place_of(step.server) in tries.closed:
             continue
         if left <= 0:
             again = True
@@ -262,8 +262,7 @@ def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[
             result = step.run(step.server.client())
         except RequestServerError as exc:
             result = Result(FAILED, reason=exc.code, message=exc.message)
-        if result.outcome == FAILED and (result.reason in UNCERTAIN_CODES or result.reason in service.STOP_AT_ONCE or result.reason == "unconfirmed"):
-            closed.add(place)
+        if tries.again(step.server, result, str(step.media.get("title") or "")):
             again = True
             continue
         _finish(rule, step, result, now)
@@ -271,7 +270,7 @@ def run_rule(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> tuple[
         done += result.outcome != FAILED
     if rule == "missing" and (done or not again):
         store.mark(base, rule, NOWHERE, [LAST], now)
-    return done, RETRY_AFTER if again else 0
+    return done, RETRY_AFTER if again or tries.closed else 0
 
 
 def _finish(rule: str, step: Step, result: Result, now: int) -> None:
@@ -325,7 +324,8 @@ def start(cfg: dict[str, Any], rule: str, *, at_once: bool = False) -> bool:
         again = RETRY_AFTER
         try:
             _done, again = run_rule(cfg, rule, at_once=at_once)
-        except Exception:
+        except Exception as exc:
+            log(f"Autopilot ({rule}): stopped by an error, {type(exc).__name__}", level="ERROR", module="DOWNLOADS")
             _LOG.exception("the download rule %s failed", rule)
         finally:
             with _LOCK:
@@ -368,6 +368,7 @@ def journal(limit: int, labels: Iterable[service.Server]) -> list[dict[str, Any]
 
 
 def reset() -> None:
+    attempts.reset()
     with _LOCK:
         _NEXT.clear()
         _SIGNAL.clear()
