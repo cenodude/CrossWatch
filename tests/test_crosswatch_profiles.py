@@ -2034,7 +2034,7 @@ def test_profile_nav_uses_full_user_links_for_write_managed_user() -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "watchlist": True, "playback": True, "write": True}},
     )
 
-    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/?main=1#main'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">home</span>Main</button>""" in html
+    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/?main=1#main'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">sync</span>Sync</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
     assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/?main=1#snapshots'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">photo_library</span>Captures</button>""" in html
@@ -2109,7 +2109,7 @@ def test_profile_page_supports_admin_account() -> None:
     assert 'data-cw-role="admin"' in html
     assert 'data-cw-profile-id=""' in html
     assert 'id="profile-role" class="cw-profile-role" hidden>Administrator</span>' in html
-    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">home</span>Main</button>""" in html
+    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/#main'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">sync</span>Sync</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
     assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/#snapshots'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">photo_library</span>Captures</button>""" in html

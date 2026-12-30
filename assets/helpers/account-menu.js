@@ -121,7 +121,7 @@
     const nav = document.createElement('nav');
     nav.id = 'cw-mobile-bottom-nav';
     nav.setAttribute('aria-label', T("navigation.mobile.label"));
-    const fixed = [['main', 'home', T("navigation.mobile.home"), '']];
+    const fixed = $('tab-main') && document.documentElement.dataset.cwPermDashboard !== 'off' ? [['main', 'sync', T("navigation.tabs.main")]] : [];
     const choices = [];
     if ($('tab-settings') && document.documentElement.dataset.cwRole !== 'user') {
       choices.push(['settings/providers', 'device_hub', T("navigation.settingsMenu.connections")], ['settings/sync', 'sync_alt', T("navigation.settingsMenu.pairs"), T("navigation.mobile.short.pairs")], ['settings/scrobbler', 'sensors', T("navigation.settingsMenu.scrobbler")]);
@@ -150,7 +150,7 @@
     const accountAvatar = $('cw-nav-profile-avatar');
     setAvatarNode($('cw-mobile-profile-avatar'), accountAvatar?.dataset.cwAvatarUrl || accountAvatar?.querySelector('img')?.getAttribute('src') || '');
     document.body.classList.add('cw-has-bottom-nav');
-    const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'settings','tab-profile':'bar_chart'};
+    const icons = {'tab-main':'sync','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'settings','tab-profile':'bar_chart'};
     document.querySelectorAll('#cw-mobile-navigation .tab:not(#cw-desktop-more-toggle)').forEach(tab => {
       let icon = tab.querySelector(':scope > .cw-mobile-destination-icon');
       if (!icon) {
@@ -387,7 +387,7 @@
       if (!picker || picker.querySelector('.cw-mobile-shortcuts') || choices.length < 2) return;
       const controls = document.createElement('div');
       controls.className = 'cw-mobile-shortcuts';
-      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') })}</p>` + [0, 1, 2].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
+      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${fixed.length ? TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') }) : TH("navigation.mobile.shortcutsHintBasic")}</p>` + [0, 1, 2].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
       picker.querySelector('summary').after(controls);
       const selects = [...controls.querySelectorAll('select')];
       const sync = () => selects.forEach((select, index) => {

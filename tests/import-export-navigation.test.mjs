@@ -1,6 +1,6 @@
 /* tests/import-export-navigation.test.mjs */
 /* CrossWatch - Import and Export caller navigation tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,12 +75,12 @@ test('navigation from another shell preserves the caller and opens the recovery 
   assert.match(f.link.innerHTML, /Profile$/);
 });
 
-test('direct recovery links and invalid return destinations use Main', () => {
+test('direct recovery links and invalid return destinations use Sync', () => {
   for (const returnTo of ['', 'https://example.com/', 'javascript:alert(1)', '/#import_export?recovery=1']) {
     const query = new URLSearchParams({recovery: '1', returnTo});
     const f = fixture('http://localhost/#import_export?' + query);
     assert.equal(f.back().href, '#main');
-    assert.match(f.link.innerHTML, /Main$/);
+    assert.match(f.link.innerHTML, /Sync$/);
   }
 });
 

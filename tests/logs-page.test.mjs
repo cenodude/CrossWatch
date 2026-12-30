@@ -1,6 +1,6 @@
 /* tests/logs-page.test.mjs */
 /* CrossWatch - Log search highlighting tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,12 +49,18 @@ test('Logs returns to its caller with the correct label and route parameters',()
   assert.deepEqual(logsBackLink('/?main=1#settings/sync',current),{href:'#settings/sync',label:'Sync pairs'});
   assert.deepEqual(logsBackLink('/?main=1#events?runId=abc&visibility=all',current),{href:'#events?runId=abc&visibility=all',label:'Events'});
   assert.deepEqual(logsBackLink('/profile#preferences',current),{href:'/profile#preferences',label:'Profile'});
-  assert.deepEqual(logsBackLink('/?main=1',current),{href:'#main',label:'Main'});
+  assert.deepEqual(logsBackLink('/?main=1',current),{href:'#main',label:'Sync'});
 });
 
-test('direct links and invalid return destinations fall back to Main',()=>{
+test('a return address without a page opens Sync, also when the Hub is the start page',()=>{
+  assert.deepEqual(logsBackLink('/','http://localhost/profile'),{href:'/#main',label:'Sync'});
+  assert.deepEqual(logsBackLink('/','http://localhost/?main=1#logs'),{href:'/#main',label:'Sync'});
+  assert.deepEqual(logsBackLink('/?main=1','http://localhost/#logs'),{href:'/?main=1#main',label:'Sync'});
+});
+
+test('direct links and invalid return destinations fall back to Sync',()=>{
   for(const target of [null,'https://example.com/#events','//example.com/#events','javascript:alert(1)','/api/logs/archive','/#logs?channel=debug','/#unknown']){
-    assert.deepEqual(logsBackLink(target,'http://localhost/#logs'),{href:'#main',label:'Main'});
+    assert.deepEqual(logsBackLink(target,'http://localhost/#logs'),{href:'#main',label:'Sync'});
   }
 });
 

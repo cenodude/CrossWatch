@@ -1456,6 +1456,11 @@
       weekStart.value = prefs.week_start || "auto";
       window.CW.IconSelect?.enhance?.(weekStart, { className: "cw-plain-select" });
     }
+    const start = $("#profile-pref-start-page");
+    if (start) {
+      start.value = prefs.start_page || start.dataset.default;
+      window.CW.IconSelect?.enhance?.(start, { className: "cw-plain-select" });
+    }
     const theme = $("#profile-pref-theme");
     if (theme) {
       theme.value = prefs.theme || "";
@@ -10182,7 +10187,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-pref-week-start"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-pref-week-start"), $("#profile-media-card"), $("#profile-pref-theme"), $("#profile-pref-start-page"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -10203,6 +10208,7 @@
                 date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
                 week_start: $("#profile-pref-week-start")?.value || profile?.preferences?.week_start || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
+                ...($("#profile-pref-start-page") ? { start_page: $("#profile-pref-start-page").value } : {}),
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
                 ...Object.fromEntries(WIDGET_DISPLAY_PREFS.map(([id, key]) => [key, $(`#${id}`)?.value || profile?.preferences?.[key] || "auto"])),
               },

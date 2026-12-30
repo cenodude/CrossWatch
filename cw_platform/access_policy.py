@@ -1,6 +1,6 @@
 # cw_platform/access_policy.py
 # CrossWatch - Managed user profile access policy
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -116,6 +116,25 @@ def clean_managed_permissions(raw: Any) -> dict[str, bool]:
     for key in SETTINGS_PERMISSION_KEYS:
         out[key] = write and src.get(key) is not False
     return out
+
+
+def start_page_choice(user: Mapping[str, Any] | None) -> bool:
+    if not isinstance(user, Mapping):
+        return False
+    if user.get("is_admin"):
+        return True
+    perms = clean_managed_permissions(user.get("permissions"))
+    return perms["write"] and perms["dashboard"]
+
+
+def start_page(user: Mapping[str, Any] | None) -> str:
+    if not isinstance(user, Mapping):
+        return "main"
+    prefs = user.get("preferences")
+    picked = prefs.get("start_page") if isinstance(prefs, Mapping) else None
+    if picked in ("main", "hub") and start_page_choice(user):
+        return picked
+    return "main" if user.get("is_admin") else "hub"
 
 
 def managed_reconnect_allowed(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, provider: str, instance: Any) -> bool:

@@ -1,6 +1,6 @@
 /* tests/mobile-preferences.browser.mjs */
 /* CrossWatch - Mobile shortcuts, playing card visibility and quick add workflows */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
@@ -14,7 +14,7 @@ const main = await readFile(new URL('../assets/js/main.js', import.meta.url), 'u
 const quickAdd = main.slice(main.lastIndexOf('(() => {', main.indexOf('  const ROOT_ID = "cw-quick-add"')));
 const styles = ['fonts/material-symbols-rounded', 'themes/tokens', 'css/base', 'crosswatch', 'css/layout', 'css/components', 'css/pages', 'css/page-theme', 'ui-shell'];
 
-async function fixture(t, theme = 'flat-dark', restricted = false, saved = null, {profileAvailable = true, managedWrite = false} = {}) {
+async function fixture(t, theme = 'flat-dark', restricted = false, saved = null, {profileAvailable = true, managedWrite = false, syncAllowed = true} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
@@ -34,7 +34,7 @@ async function fixture(t, theme = 'flat-dark', restricted = false, saved = null,
     if (path === '/api/watch/currently_watching') return route.fulfill({json:{streams:empty ? [] : [{title:'Arrival',state:'playing',media_type:'movie',progress:30,source:'plex'}]}});
     if (path.startsWith('/api/')) return route.fulfill({json:{}});
     const attrs = theme === 'original' ? 'class="cw-theme-original"' : `data-cw-theme="${theme}" class="cw-theme-${theme === 'flat-light' ? 'light' : 'dark'}"`;
-    return route.fulfill({contentType:'text/html',body:`<!doctype html><html ${attrs} data-tab="main" data-cw-role="${restricted || managedWrite ? 'user' : 'admin'}"><head><meta name="viewport" content="width=device-width,initial-scale=1">${[...styles,theme==='original'?'themes/original-coverage':'themes/flat'].map(path=>`<link rel="stylesheet" href="/assets/${path}.css">`).join('')}</head><body>
+    return route.fulfill({contentType:'text/html',body:`<!doctype html><html ${attrs} data-tab="main" data-cw-role="${restricted || managedWrite ? 'user' : 'admin'}" data-cw-perm-dashboard="${syncAllowed ? 'on' : 'off'}"><head><meta name="viewport" content="width=device-width,initial-scale=1">${[...styles,theme==='original'?'themes/original-coverage':'themes/flat'].map(path=>`<link rel="stylesheet" href="/assets/${path}.css">`).join('')}</head><body>
       <header><nav class="tabs"><button id="tab-main" class="tab">Home</button>${restricted?'':'<button id="tab-snapshots" class="tab">Captures</button><button id="tab-playlists" class="tab">Playlists</button><button id="tab-editor" class="tab">Editor</button><div class="cw-tabmenu" id="tab-settings-menu"><button id="tab-settings" class="tab" aria-haspopup="menu" aria-expanded="false" onclick="document.getElementById(&quot;cw-settings-menu&quot;).classList.toggle(&quot;hidden&quot;)">Settings</button><div id="cw-settings-menu" class="cw-menu hidden"><button class="cw-menu-item" data-settings-pane="providers">Connections</button><button class="cw-menu-item" data-settings-pane="sync">Sync pairs</button><button class="cw-menu-item" data-settings-pane="scrobbler">Scrobbler</button><button class="cw-menu-item" data-settings-pane="app">UI and Security</button></div></div>'}<div class="cw-tabmenu" id="tab-about-menu"><button id="tab-about" class="tab">About</button></div>${profileAvailable ? '<a id="tab-profile" class="tab" href="/hub">Profile</a>' : ''}</nav></header>
       <main id="layout"><section id="dashboard-widgets-card"></section><h1>Home</h1></main>
       <script>window.auth={isManaged:${restricted},permissions:{write:${!restricted}},preferences:{}};window._cfgCache={tmdb_configured:true,ui:{}};window.CW={AuthState:{read:()=>auth}};window.openManualWatchedModal=()=>{window.quickAddOpened=true};window.addEventListener('hashchange',()=>{document.documentElement.dataset.tab=location.hash.slice(1).split('/')[0]||'main';document.dispatchEvent(new Event('tab-changed'));});</script>
@@ -270,7 +270,7 @@ test('mobile swipes pick up shortcut changes and leave gestures to interactive c
   assert.equal(new URL(page.url()).hash, '#snapshots');
 });
 
-test('default mobile bar has Main, Hub and Calendar with an optional third shortcut', async t => {
+test('default mobile bar has Sync, Hub and Calendar with an optional third shortcut', async t => {
   const {page} = await fixture(t);
   const routes = () => page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute));
   assert.deepEqual(await routes(), ['main','profile/overview','calendar']);
@@ -281,7 +281,7 @@ test('default mobile bar has Main, Hub and Calendar with an optional third short
   assert.equal(await page.locator('#cw-mobile-shortcut-2').inputValue(), '');
   assert.equal(await page.locator('#cw-mobile-shortcut-0 option[value=""]').count(), 0);
   assert.equal(await page.locator('#cw-mobile-shortcut-2 option[value=""]').count(), 1);
-  for (const [route, icon] of Object.entries({main:'home',snapshots:'photo_library',playlists:'queue_music',editor:'edit_note'})) {
+  for (const [route, icon] of Object.entries({main:'sync',snapshots:'photo_library',playlists:'queue_music',editor:'edit_note'})) {
     assert.equal(await page.locator(`#tab-${route} .cw-mobile-destination-icon`).textContent(), icon);
   }
   await page.locator('#cw-mobile-shortcut-0').selectOption('playlists');
@@ -523,4 +523,21 @@ test('managed writers retain permitted shortcuts and routes from the media hub',
   await openSettings(page);
   assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['snapshots','playlists','editor','profile/overview','history','calendar']);
   for (const route of ['main','snapshots']) assert.equal(await page.locator(`#cw-mobile-bottom-nav [data-mobile-route="${route}"]`).getAttribute('href'), `/?main=1#${route}`);
+});
+
+test('people who cannot open Sync get no Sync button in the mobile bar', async t => {
+  const {page} = await fixture(t,'flat-dark',true,null,{syncAllowed:false});
+  const routes = await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute));
+  assert.deepEqual(routes, ['profile/overview','calendar']);
+  await openSettings(page);
+  assert.match(await page.locator('.cw-mobile-shortcuts > p').textContent(), /^More and Profile stay fixed/);
+});
+
+test('the Sync button has a visible name in the mobile bar', async t => {
+  const {page} = await fixture(t);
+  const button = page.locator('#cw-mobile-bottom-nav [data-mobile-route="main"]');
+  assert.equal(await button.getAttribute('aria-label'), 'Sync');
+  assert.equal(await button.locator('.cw-mobile-nav-label').textContent(), 'Sync');
+  await page.setViewportSize({width:320,height:700});
+  assert.equal(await page.locator('#cw-mobile-bottom-nav').evaluate(node=>node.scrollWidth > node.clientWidth), false);
 });

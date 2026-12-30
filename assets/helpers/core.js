@@ -168,7 +168,7 @@
     if (tab === "downloads") return "#downloads" + (window.location.hash.startsWith("#downloads?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "maintenance") return "#maintenance" + (window.location.hash.startsWith("#maintenance?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "playlists") return "#playlists" + (window.location.hash.startsWith("#playlists?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
-    if (tab === "main") return "";
+    if (tab === "main") return document.documentElement.dataset.cwStartPage === "hub" ? "#main" : "";
     if (tab === "settings") {
       const settingsPane = normalizeSettingsPane(pane || window.__cwSettingsPane || "overview");
       return settingsPane === "overview" ? "#settings" : `#settings/${settingsPane}`;

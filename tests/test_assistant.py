@@ -310,6 +310,7 @@ def test_page_context_validates_pair_and_item(assistant_state_data):
     with pytest.raises(HTTPException):
         validate(request, {"pair_id": "missing"})
     assert validate(request, {"page": []}) == {}
+    assert validate(request, {"page": "main"}) == {"page": "sync"}
     cfg["pairs"].append({**cfg["pairs"][0], "id": "two"})
     context = validate(request, {"provider": "PLEX", "instance": "home", "feature": "watchlist", "item_key": "tmdb:1"})
     assert context["candidate_pair_ids"] == ["one", "two"] and "pair_id" not in context

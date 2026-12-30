@@ -1,6 +1,6 @@
 /* tests/account-menu.browser.mjs */
 /* CrossWatch - Shared account and primary navigation across shells, permissions and devices */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -110,7 +110,7 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
   assert.deepEqual(await panel.locator('.cw-mobile-menu-label').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.textContent)), shell === 'hub' ? ['Pages','Tools'] : ['Tools']);
   const items = selector => panel.evaluate((node,selector)=>[...node.querySelectorAll(selector)].filter(item=>item.getClientRects().length).map(item=>{const rect=item.getBoundingClientRect(),copy=item.cloneNode(true);copy.querySelectorAll('.material-symbols-rounded').forEach(mark=>mark.remove());return {label:copy.textContent.trim(),left:Math.round(rect.left),top:Math.round(rect.top),width:Math.round(rect.width),height:Math.round(rect.height)};}),selector);
   const tiles = await items(':scope > .tab.cw-mobile-tile');
-  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','My history','Calendar','Captures','Playlists']);
+  assert.deepEqual(tiles.map(tile=>tile.label),['Sync','Hub','My history','Calendar','Captures','Playlists']);
   assert.equal(new Set(tiles.map(tile=>tile.left)).size,4);
   assert.equal(new Set(tiles.map(tile=>tile.top)).size,2);
   assert.equal(tiles.at(-1).width,tiles[0].width);

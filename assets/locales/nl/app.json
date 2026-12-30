@@ -1,12 +1,12 @@
 {
   "navigation": {
     "brand": {
-      "goMain": "Naar Start",
+      "goMain": "Naar Sync",
       "goHub": "Naar Hub"
     },
     "primary": "Hoofdnavigatie",
     "tabs": {
-      "main": "Start",
+      "main": "Sync",
       "tracker": "Tracker",
       "hub": "Hub",
       "captures": "Captures",
@@ -102,12 +102,12 @@
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
       "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal drie snelkoppelingen toe voor deze browser.",
+      "shortcutsHintBasic": "Meer en Profiel blijven vast. Voeg maximaal drie snelkoppelingen toe voor deze browser.",
       "shortcutLabel": "Snelkoppeling {{n}}",
       "noShortcut": "Geen",
       "menu": "Menu",
       "pages": "Pagina's",
       "label": "Mobiele navigatie",
-      "home": "Start",
       "more": "Meer",
       "closeMenu": "Menu sluiten",
       "settings": "Deze telefoon",
@@ -314,7 +314,7 @@
       "noScrobbleSinks": "Geen scrobblebestemmingen",
       "rated": "Beoordeeld {{value}}",
       "mobileHint": "Kies wat er op het mobiele dashboard van dit apparaat verschijnt. Instellingen voor desktop blijven apart.",
-      "mainHint": "Mediawidgets zijn beschikbaar in Mijn mediahub. Start richt zich op syncactiviteit.",
+      "mainHint": "Mediawidgets zijn beschikbaar in Mijn mediahub. De syncpagina toont je syncactiviteit.",
       "empty": {
         "historyTitle": "Nog geen geschiedenis",
         "historyCopy": "Bekeken items verschijnen hier.",
@@ -779,9 +779,10 @@
         "historyRows": "Recente geschiedenis",
         "ratingsRows": "Laatste beoordelingen",
         "scrobbleRows": "Recent gescrobbeld",
-        "widgetRowsHint": "Hoeveel items deze widget op Start toont. Standaard volgt de app-instellingen.",
-        "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub.",
+        "widgetRowsHint": "Hoeveel items deze widget op Sync toont. Standaard volgt de app-instellingen.",
+        "mediaDetailsHint": "Kies de volledige of compacte kaart op Sync en Hub.",
         "themeHint": "Opgeslagen in je account, dus het volgt je op elk apparaat.",
+        "startPage": "Startpagina",
         "themeDefault": "Standaard"
       },
       "timezone": "Tijdzone",

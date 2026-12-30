@@ -1,6 +1,6 @@
 # /cw_platform/profile_preferences.py
 # CrossWatch - Profile display preferences
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from datetime import timezone, tzinfo
@@ -59,6 +59,7 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
     return {
         **({"media_card": src["media_card"]} if src.get("media_card") in ("full", "compact") else {}),
         **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "auto", "original") else {}),
+        **({"start_page": src["start_page"]} if src.get("start_page") in ("main", "hub") else {}),
         "playing_card": src.get("playing_card") is not False,
         "quick_add": src.get("quick_add") is not False,
         "timezone": clean_timezone(src.get("timezone")),

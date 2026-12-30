@@ -1,12 +1,12 @@
 {
   "navigation": {
     "brand": {
-      "goMain": "前往主页",
+      "goMain": "前往同步页面",
       "goHub": "前往媒体中心"
     },
     "primary": "主要导航",
     "tabs": {
-      "main": "主页",
+      "main": "同步",
       "tracker": "追踪器",
       "hub": "媒体中心",
       "captures": "快照",
@@ -102,12 +102,12 @@
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
       "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
+      "shortcutsHintBasic": "更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
       "shortcutLabel": "快捷方式 {{n}}",
       "noShortcut": "无",
       "menu": "菜单",
       "pages": "页面",
       "label": "移动版导航",
-      "home": "首页",
       "more": "更多",
       "closeMenu": "关闭菜单",
       "settings": "此手机",
@@ -314,7 +314,7 @@
       "noScrobbleSinks": "没有播放记录上报接收端",
       "rated": "评分 {{value}}",
       "mobileHint": "选择要在此设备的移动版仪表板上显示的内容。桌面版设置会分开保存。",
-      "mainHint": "媒体小组件位于「我的媒体中心」。主页专注于同步活动。",
+      "mainHint": "媒体小组件位于「我的媒体中心」。同步页面显示你的同步活动。",
       "empty": {
         "historyTitle": "尚无观看记录",
         "historyCopy": "已看的项目会显示在这里。",
@@ -779,9 +779,10 @@
         "historyRows": "最近观看记录",
         "ratingsRows": "最新评分",
         "scrobbleRows": "最近的播放记录上报",
-        "widgetRowsHint": "此小组件在主页显示的项目数。默认跟随应用设置。",
-        "mediaDetailsHint": "选择在主页和媒体中心显示完整或精简卡片。",
+        "widgetRowsHint": "此小组件在同步页面显示的项目数。默认跟随应用设置。",
+        "mediaDetailsHint": "选择在同步页面和媒体中心显示完整或精简卡片。",
         "themeHint": "保存在你的账户中，在每台设备上都生效。",
+        "startPage": "起始页面",
         "themeDefault": "默认"
       },
       "timezone": "时区",

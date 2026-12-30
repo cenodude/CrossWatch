@@ -1,12 +1,12 @@
 {
   "navigation": {
     "brand": {
-      "goMain": "Zum Start",
+      "goMain": "Zum Abgleich",
       "goHub": "Zum Hub"
     },
     "primary": "Hauptnavigation",
     "tabs": {
-      "main": "Start",
+      "main": "Abgleich",
       "tracker": "Tracker",
       "hub": "Hub",
       "captures": "Erfassungen",
@@ -102,12 +102,12 @@
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
       "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
+      "shortcutsHintBasic": "«Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
       "shortcutLabel": "Kurzbefehl {{n}}",
       "noShortcut": "Keiner",
       "menu": "Menü",
       "pages": "Seiten",
       "label": "Handy-Navigation",
-      "home": "Start",
       "more": "Mehr",
       "closeMenu": "Menü schließen",
       "settings": "Dieses Handy",
@@ -314,7 +314,7 @@
       "noScrobbleSinks": "Keine Scrobble-Ziele",
       "rated": "Bewertet {{value}}",
       "mobileHint": "Wähle, was auf der Handy-Startseite dieses Geräts erscheint. Die Einstellungen für den Desktop bleiben getrennt.",
-      "mainHint": "Medien-Widgets gibt es in «Mein Medien-Hub». «Start» zeigt vor allem die Abgleich-Aktivität.",
+      "mainHint": "Medien-Widgets gibt es in «Mein Medien-Hub». Die Abgleich-Seite zeigt deine Abgleich-Aktivität.",
       "empty": {
         "historyTitle": "Noch kein Verlauf",
         "historyCopy": "Gesehene Elemente erscheinen hier.",
@@ -779,9 +779,10 @@
         "historyRows": "Letzter Verlauf",
         "ratingsRows": "Neueste Bewertungen",
         "scrobbleRows": "Letzter Scrobble",
-        "widgetRowsHint": "Wie viele Elemente dieses Widget auf Start zeigt. Standard folgt den App-Einstellungen.",
-        "mediaDetailsHint": "Wähle die volle oder kompakte Karte für Start und Hub.",
+        "widgetRowsHint": "Wie viele Elemente dieses Widget auf der Abgleich-Seite zeigt. Standard folgt den App-Einstellungen.",
+        "mediaDetailsHint": "Wähle die volle oder kompakte Karte für Abgleich und Hub.",
         "themeHint": "In deinem Konto gespeichert, damit es dir auf jedes Gerät folgt.",
+        "startPage": "Startseite",
         "themeDefault": "Standard"
       },
       "timezone": "Zeitzone",
