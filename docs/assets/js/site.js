@@ -1,6 +1,6 @@
 /* docs/assets/js/site.js */
 /* CrossWatch - Public showcase interactions */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const imageBase = document.body.dataset.imageBase;
 const wiki = "https://wiki.crosswatch.app";
@@ -74,33 +74,54 @@ providerSearch.addEventListener("input", renderProviders);
 renderProviders();
 
 const shots = {
-  sync: [
-    `${imageBase}/screenshots/sync-hub.webp`,
-    "CrossWatch Sync Hub showing sync status, feature controls, provider statistics, scheduling and the synced watchlist.",
-    "Your sync engine at a glance: features, providers, schedules and recent results.",
-    2226,
-    1177,
-  ],
-  tracker: [
-    `${imageBase}/screenshots/tracker.webp`,
-    "CrossWatch local Tracker with continue watching, playback progress, upcoming episodes and watch history navigation.",
-    "Your local tracker brings watched history, ratings, playback progress and upcoming episodes together.",
-    2235,
-    1236,
+  main: [
+    `${imageBase}/screenshots/main.webp`,
+    "CrossWatch Main page with the last sync per feature, statistics, connected providers and the synced watchlist.",
+    "Your sync at a glance: what was synced last, per feature and per provider.",
+    1850,
+    1075,
   ],
   hub: [
     `${imageBase}/screenshots/hub.webp`,
-    "CrossWatch Hub showing playback progress across providers, recently added watchlist titles and recent sync activity.",
-    "One view across your connected services, with shared progress, watchlists and recent sync activity.",
-    2242,
-    1231,
+    "CrossWatch Hub with titles to continue watching across providers and the episodes that air soon.",
+    "Continue where you left off and see what airs soon, across all your connected services.",
+    1850,
+    1075,
+  ],
+  compare: [
+    `${imageBase}/screenshots/compare.webp`,
+    "CrossWatch Compare tab showing which titles have fewer watches on one of the connected accounts.",
+    "Put your accounts next to each other and see right away what one of them is missing.",
+    1850,
+    1075,
+  ],
+  calendar: [
+    `${imageBase}/screenshots/calendar.webp`,
+    "CrossWatch Calendar with the episodes of this week, season premieres and what is already watched.",
+    "New and upcoming episodes of the shows you watch, by week or by month.",
+    1850,
+    1075,
+  ],
+  requests: [
+    `${imageBase}/screenshots/requests.webp`,
+    "CrossWatch My requests page with a movie that is downloading and the steps from asked to ready.",
+    "Ask for a movie or show and follow it until it is ready to watch.",
+    1850,
+    1075,
+  ],
+  library: [
+    `${imageBase}/screenshots/library.webp`,
+    "CrossWatch Downloads page with the Radarr and Sonarr library as posters.",
+    "Radarr and Sonarr in one place: the queue, your library, missing titles and Autopilot.",
+    1850,
+    1075,
   ],
   editor: [
     `${imageBase}/screenshots/editor.webp`,
-    "CrossWatch Editor with editable history records, title IDs, provider selection, mapping and block rules.",
+    "CrossWatch Editor with a list of history records, their dates and the providers that have them.",
     "Inspect the records behind a sync. Edit history, correct mappings and manage what CrossWatch syncs.",
-    2214,
-    1237,
+    1850,
+    1075,
   ],
 };
 const screenshot = document.querySelector("#product-screenshot");
@@ -115,7 +136,7 @@ function selectShot(button) {
   screenshot.height = height;
   document.querySelector("#shot-caption").textContent = caption;
   document.querySelector("#shot-count").textContent =
-    `0${shotTabs.indexOf(button) + 1} / 04`;
+    `0${shotTabs.indexOf(button) + 1} / 0${shotTabs.length}`;
   screenshotButton.setAttribute(
     "aria-label",
     `Enlarge ${button.textContent.trim()} screenshot`,
@@ -161,7 +182,7 @@ function updateImageDialog() {
   imageViewport.classList.remove("is-zoomed");
   imageViewport.scrollTo(0, 0);
   const largeImage = document.querySelector("#large-screenshot");
-  largeImage.src = screenshot.src.replace(/\.webp$/, ".png");
+  largeImage.src = screenshot.src;
   largeImage.alt = screenshot.alt;
   largeImage.width = screenshot.width;
   largeImage.height = screenshot.height;

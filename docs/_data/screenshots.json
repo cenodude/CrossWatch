@@ -1,30 +1,58 @@
 {
-  "sync": {
-    "src": "/images/screenshots/sync-hub.webp",
-    "alt": "CrossWatch Sync Hub showing sync status, feature controls, provider statistics, scheduling and the synced watchlist.",
-    "caption": "Your sync engine at a glance: features, providers, schedules and recent results.",
-    "width": 2226,
-    "height": 1177
-  },
-  "tracker": {
-    "src": "/images/screenshots/tracker.webp",
-    "alt": "CrossWatch local Tracker with continue watching, playback progress, upcoming episodes and watch history navigation.",
-    "caption": "Your local tracker brings watched history, ratings, playback progress and upcoming episodes together.",
-    "width": 2235,
-    "height": 1236
+  "main": {
+    "src": "/images/screenshots/main.webp",
+    "alt": "CrossWatch Main page with the last sync per feature, statistics, connected providers and the synced watchlist.",
+    "caption": "Your sync at a glance: what was synced last, per feature and per provider.",
+    "width": 1850,
+    "height": 1075
   },
   "hub": {
     "src": "/images/screenshots/hub.webp",
-    "alt": "CrossWatch Hub showing playback progress across providers, recently added watchlist titles and recent sync activity.",
-    "caption": "One view across your connected services, with shared progress, watchlists and recent sync activity.",
-    "width": 2242,
-    "height": 1231
+    "alt": "CrossWatch Hub with titles to continue watching across providers and the episodes that air soon.",
+    "caption": "Continue where you left off and see what airs soon, across all your connected services.",
+    "width": 1850,
+    "height": 1075
+  },
+  "compare": {
+    "src": "/images/screenshots/compare.webp",
+    "alt": "CrossWatch Compare tab showing which titles have fewer watches on one of the connected accounts.",
+    "caption": "Put your accounts next to each other and see right away what one of them is missing.",
+    "width": 1850,
+    "height": 1075
+  },
+  "calendar": {
+    "src": "/images/screenshots/calendar.webp",
+    "alt": "CrossWatch Calendar with the episodes of this week, season premieres and what is already watched.",
+    "caption": "New and upcoming episodes of the shows you watch, by week or by month.",
+    "width": 1850,
+    "height": 1075
+  },
+  "requests": {
+    "src": "/images/screenshots/requests.webp",
+    "alt": "CrossWatch My requests page with a movie that is downloading and the steps from asked to ready.",
+    "caption": "Ask for a movie or show and follow it until it is ready to watch.",
+    "width": 1850,
+    "height": 1075
+  },
+  "library": {
+    "src": "/images/screenshots/library.webp",
+    "alt": "CrossWatch Downloads page with the Radarr and Sonarr library as posters.",
+    "caption": "Radarr and Sonarr in one place: the queue, your library, missing titles and Autopilot.",
+    "width": 1850,
+    "height": 1075
   },
   "editor": {
     "src": "/images/screenshots/editor.webp",
-    "alt": "CrossWatch Editor with editable history records, title IDs, provider selection, mapping and block rules.",
+    "alt": "CrossWatch Editor with a list of history records, their dates and the providers that have them.",
     "caption": "Inspect the records behind a sync. Edit history, correct mappings and manage what CrossWatch syncs.",
-    "width": 2214,
-    "height": 1237
+    "width": 1850,
+    "height": 1075
+  },
+  "downloads": {
+    "src": "/images/screenshots/downloads.webp",
+    "alt": "CrossWatch Downloads page with a show that is downloading and the titles that are next in line.",
+    "caption": "Everything that is downloading, with progress, speed and time left.",
+    "width": 1850,
+    "height": 1075
   }
 }

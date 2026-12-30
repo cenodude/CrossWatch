@@ -1,6 +1,6 @@
 /* docs/assets/css/style.css */
 /* CrossWatch - Public showcase styles */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 :root {
   color-scheme: dark;
@@ -379,7 +379,7 @@ kbd {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: url("../../images/hero-background.png") center / cover no-repeat;
+  background: url("../../images/hero-background.webp") center / cover no-repeat;
   opacity: 0.12;
   filter: saturate(0.55);
   mask-image: radial-gradient(ellipse at center, #000 35%, transparent 75%);
@@ -1349,7 +1349,7 @@ dialog::backdrop {
     font-size: 12px;
   }
   .screenshot-tabs button {
-    padding: 7px 6px;
+    padding: 7px 1px;
     font-size: 13px;
   }
   .screenshot-tabs {

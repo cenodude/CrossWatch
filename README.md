@@ -106,7 +106,9 @@ Trackers work per person: everyone connects their own Trakt, SIMKL or other acco
 
 CW works with Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, WeTrakr, AniList, MyAnimeList (MAL), Kitsu, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio and its own local CW Tracker.
 
-You can also connect Radarr and Sonarr to download titles. They don't take part in syncs.
+You can also bring in your streaming history with [CrossWatch Fetcher](https://wiki.crosswatch.app/crosswatch/settings/connections/streaming-services/crosswatch-fetcher), a browser extension for Chrome, Edge, Brave and Firefox (beta).
+
+Connect Radarr and Sonarr to download titles. They don't take part in syncs.
 
 Not every integration supports every feature. Some sync lists and history; others report playback activity. Setup details are in the [wiki](https://wiki.crosswatch.app/).
 

@@ -64,7 +64,7 @@
       "automation",
       "pairs"
     ],
-    "shot": "sync",
+    "shot": "main",
     "aliases": [
       "/crosswatch/settings/scheduling"
     ]
@@ -166,7 +166,7 @@
       "quickadd",
       "backup"
     ],
-    "shot": "tracker",
+    "shot": "hub",
     "aliases": []
   },
   {
@@ -501,7 +501,7 @@
       "autopilot",
       "myrequests"
     ],
-    "shot": null,
+    "shot": "downloads",
     "aliases": []
   },
   {
@@ -534,7 +534,7 @@
       "profiles",
       "quickadd"
     ],
-    "shot": null,
+    "shot": "requests",
     "aliases": []
   },
   {
@@ -567,7 +567,7 @@
       "autopilot",
       "tracker"
     ],
-    "shot": null,
+    "shot": "library",
     "aliases": []
   },
   {
@@ -1227,7 +1227,7 @@
       "pairs",
       "automatic"
     ],
-    "shot": "tracker",
+    "shot": "hub",
     "logo": "CROSSWATCH.svg",
     "aliases": [],
     "provider": {
@@ -1938,6 +1938,45 @@
     "provider": {
       "group": "server",
       "category": "Media server"
+    }
+  },
+  {
+    "key": "provider-fetcher",
+    "title": "Fetcher",
+    "category": "STREAMING SERVICES",
+    "description": "CrossWatch Fetcher is a browser extension for Chrome, Edge, Brave and Firefox. It reads your streaming history and sends it to your own CrossWatch, ready to sync to your trackers and media servers. It is in beta, and most services have not been tested with a real account yet.",
+    "tags": [
+      "History from streaming services",
+      "Live playback in the browser",
+      "Browser extension",
+      "Beta"
+    ],
+    "highlights": [
+      [
+        "Connect your browser",
+        "Install the extension, enter the address of your CrossWatch and confirm your profile."
+      ],
+      [
+        "Choose how to use it",
+        "Keep your history up to date with a sync pair, import it once, or follow what you play in the browser."
+      ],
+      [
+        "Know before you start",
+        "Most streaming services do not allow automated tools and could restrict your account. The extension tells you before you turn a service on."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/streaming-services/crosswatch-fetcher",
+    "related": [
+      "pairs",
+      "interactive",
+      "watcher"
+    ],
+    "shot": null,
+    "logo": "FETCHER.svg",
+    "aliases": [],
+    "provider": {
+      "group": "other",
+      "category": "Streaming history"
     }
   },
   {
