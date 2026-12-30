@@ -989,20 +989,20 @@ DEFAULT_CFG: dict[str, Any] = {
     # --- User Interface ------------------------------------------------------
     "ui": {
         "theme": "flat-dark",                           # "flat-dark" | "flat-light" | "auto" | "original"
-        "show_watchlist_preview": True,                 # Show Watchlist Preview card on Main tab
-        "show_playingcard": True,                       # Show Now Playing card on Main tab
-        "show_recent_activity": True,                   # Show Recent Scrobble card on Main tab
-        "show_recent_history_widget": True,             # Show Recent History widget on Main tab
-        "show_latest_ratings_widget": True,             # Show Latest Ratings widget on Main tab
-        "show_recent_scrobble_widget": True,            # Show Recent Scrobble widget on Main tab
+        "show_watchlist_preview": True,                 # Show Watchlist Preview card on Sync page
+        "show_playingcard": True,                       # Show Now Playing card on Sync page
+        "show_recent_activity": True,                   # Show Recent Scrobble card on Sync page
+        "show_recent_history_widget": True,             # Show Recent History widget on Sync page
+        "show_latest_ratings_widget": True,             # Show Latest Ratings widget on Sync page
+        "show_recent_scrobble_widget": True,            # Show Recent Scrobble widget on Sync page
         "recent_history_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
         "latest_ratings_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
         "recent_activity_display": "count:3",           # "count:3|4|5" | "hours:24|48|72"
-        "recent_activity_limit": 3,                     # Recent Scrobble rows on Main tab
+        "recent_activity_limit": 3,                     # Recent Scrobble rows on Sync page
         "recent_syncs_display": "count:3",              # "count:3|4|5" | "hours:24|48|72"
-        "recent_syncs_limit": 3,                        # Recent Sync rows on Main tab
-        "show_quick_add_desktop": True,                 # Show the Main-tab quick add drawer on desktop
-        "show_quick_add_mobile": True,                  # Show the Main-tab quick add floating button on mobile
+        "recent_syncs_limit": 3,                        # Recent Sync rows on Sync page
+        "show_quick_add_desktop": True,                 # Show the Sync page quick add drawer on desktop
+        "show_quick_add_mobile": True,                  # Show the Sync page quick add floating button on mobile
         "protocol": "http",                             # "http" | "https" (HTTPS uses a self-signed cert by default)
         "tls": {
             "self_signed": True,                        # Auto-generate a self-signed certificate when missing

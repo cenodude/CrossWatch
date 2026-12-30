@@ -1,6 +1,6 @@
 # /api/appAuthAPI.py
 # CrossWatch - UI authentication API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from typing import Any
@@ -1560,7 +1560,7 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
         }}
       }}catch(e){{ safe = '/'; }}
       if(safe && safe !== '/' && safe !== '/login' && safe !== '/logout') return safe;
-      return data && data.user && data.user.is_admin === false ? '/hub' : '/';
+      return '/';
     }}
     function setHelp(data){{
       const url=(data&&data.forgot_help_url)||'https://wiki.crosswatch.app/';

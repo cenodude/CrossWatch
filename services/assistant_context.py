@@ -1,6 +1,6 @@
 # services/assistant_context.py
 # CrossWatch - Validated assistant page context and evidence navigation
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from fastapi import HTTPException
@@ -14,7 +14,7 @@ def validate(request, raw):
         return {}
     result = {}
     if isinstance(raw.get("page"), str) and raw["page"] in PAGES:
-        result["page"] = raw["page"]
+        result["page"] = "sync" if raw["page"] == "main" else raw["page"]
     profile = str(raw.get("profile_id") or "")[:64]
     pair_id = str(raw.get("pair_id") or "")[:160]
     cfg, profiles, pairs = assistant_state._scope(request, {"profile_id": profile})

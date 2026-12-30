@@ -1,6 +1,6 @@
 # ui_frontend.py
 # CrossWatch - UI Frontend Registration
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 from api.versionAPI import CURRENT_VERSION
-from cw_platform.access_policy import clean_managed_permissions, managed_settings_access, reconnect_connection_keys
+from cw_platform.access_policy import clean_managed_permissions, managed_settings_access, reconnect_connection_keys, start_page, start_page_choice
 from cw_platform import i18n
 from cw_platform.profile_preferences import clean_user_preferences
 
@@ -122,7 +122,7 @@ def register_ui_root(app: FastAPI) -> None:
                 return RedirectResponse(url="/hub#watchlist", status_code=302)
             if not perms.get("write"):
                 return RedirectResponse(url="/hub", status_code=302)
-            if perms.get("write") and request.query_params.get("main") != "1":
+            if request.query_params.get("main") != "1" and start_page(user) != "main":
                 return RedirectResponse(url="/hub", status_code=302)
         include_admin = not (isinstance(user, dict) and user.get("is_admin") is False)
         return HTMLResponse(get_index_html(include_admin=include_admin, user=user, language=i18n.request_language(request, user)), headers={"Cache-Control": "no-store"})
@@ -392,7 +392,7 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
 _NAV_OPEN = '<nav class="tabs" aria-label="[[t:navigation.primary]]">'
 _NAV_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
 _NAV_ICONS = {
-    "tab-main": "home",
+    "tab-main": "sync",
     "tab-snapshots": "photo_library",
     "tab-playlists": "queue_music",
     "tab-editor": "edit_note",
@@ -1393,6 +1393,10 @@ __CW_I18N_HEAD__
     const [path, query = ""] = String(window.location.hash || "").replace(/^#\/?/, "").split("?");
     const parts = path.split("/").filter(Boolean);
     const route = segment(parts[0]);
+    if (!route && document.documentElement.dataset.cwStartPage === "hub" && new URLSearchParams(window.location.search).get("main") !== "1") {
+      window.location.replace("/hub");
+      return;
+    }
     if (route === "playback_progress") {
       window.location.replace("/hub#playback");
       return;
@@ -3036,6 +3040,8 @@ def get_index_html(include_admin: bool = True, user: dict | None = None, languag
     html = _get_index_html_static().replace("__CW_ASSET_BLOCK__", _asset_block(include_admin=include_admin, user=user))
     html = html.replace("__CW_NAV_PROFILE_MENU__", _nav_profile_link(user if user is not None else {"is_admin": include_admin}))
     html = html.replace("__CW_TOOLS_MENU__", _tools_menu(maintenance=include_admin))
+    if include_admin and start_page(user) == "hub":
+        html = html.replace('<html lang="en"', '<html lang="en" data-cw-start-page="hub"', 1)
     html = html.replace('<html lang="en"', f'<html lang="en" data-cw-reconnect="{" ".join(reconnect_connection_keys())}"', 1)
     if not include_admin:
         perms = _managed_user_permissions(user)
@@ -3193,9 +3199,15 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             <input id="profile-pref-quick-add" type="checkbox" checked role="switch"><span class="cw-set-switch" aria-hidden="true"></span>
           </label>
 """ if preferences_allowed else ""
+    first = start_page(user)
+    settings_start_page = f"""          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-start-page"><strong>[[t:profile.settings.display.startPage]]</strong></label>
+            <span class="cw-set-inline"><select id="profile-pref-start-page" class="cw-set-input" data-default="{'main' if is_admin else 'hub'}"><option value="main"{' selected' if first == 'main' else ''}>[[t:navigation.tabs.main]]</option><option value="hub"{' selected' if first == 'hub' else ''}>[[t:navigation.tabs.hub]]</option></select></span>
+          </div>
+""" if start_page_choice(user) else ""
     settings_interface = f"""        <section id="settings-interface" class="cw-set-card" data-settings-section="interface" data-cw-autosave hidden>
           <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
-{settings_interface_controls}          <div class="cw-set-row">
+{settings_interface_controls}{settings_start_page}          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="auto">[[t:settings.ui.appearance.auto]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
           </div>
@@ -3241,7 +3253,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     nav_items: list[str] = []
     if is_admin:
         nav_items.extend([
-            _profile_nav_tab("main", "/"),
+            _profile_nav_tab("main", "/#main"),
             _profile_nav_tab("profile", "/hub", active=hub and not standalone),
             _profile_nav_tab("snapshots", "/#snapshots"),
             _profile_nav_tab("playlists", "/#playlists"),

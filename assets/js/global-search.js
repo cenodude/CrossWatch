@@ -1,6 +1,6 @@
 /* assets/js/global-search.js */
 /* CrossWatch - global search for titles, pages, settings and actions */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const RECENT_KEY = "cw.search.recent";
 const JUMP_KEY = "cw.search.jump";
@@ -17,7 +17,7 @@ const CACHE_MAX = 30;
 const DEBOUNCE_MS = 180;
 
 const NAV_PAGES = [
-  ["main", "home", "navigation.tabs.main"],
+  ["main", "sync", "navigation.tabs.main"],
   ["profile", "bar_chart", "navigation.tabs.hub"],
   ["snapshots", "photo_library", "navigation.tabs.captures"],
   ["playlists", "queue_music", "navigation.tabs.playlists"],
@@ -92,6 +92,7 @@ const fold = (value) => String(value ?? "").normalize("NFKD").replace(/[\u0300-\
 const needleOf = (value) => String(value ?? "").normalize("NFC").toLowerCase().trim();
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim().replace(/[:\uff1a]$/, "").trim();
 const $id = (id) => document.getElementById(id);
+const appHref = (hash) => `${document.documentElement.dataset.cwRole === "user" ? "/?main=1" : "/"}#${hash}`;
 const onHub = () => window.location.pathname === "/hub";
 const permOff = (name) => document.documentElement.dataset[`cwPerm${name[0].toUpperCase()}${name.slice(1)}`] === "off";
 
@@ -835,7 +836,7 @@ function captureEntries(snapshots) {
 function openPlaylist(id) {
   const hash = `playlists?list=${encodeURIComponent(id)}`;
   if ($id("page-playlists")) window.location.hash = hash;
-  else window.location.href = `/#${hash}`;
+  else window.location.href = appHref(hash);
 }
 
 function openCapture(path) {
@@ -844,7 +845,7 @@ function openCapture(path) {
     $id("tab-snapshots")?.click();
     void window.Snapshots.pick();
   } else {
-    window.location.href = "/#snapshots";
+    window.location.href = appHref("snapshots");
   }
 }
 

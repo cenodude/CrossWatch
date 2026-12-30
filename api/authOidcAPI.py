@@ -1,6 +1,6 @@
 # api/authOidcAPI.py
 # CrossWatch - OIDC authentication API endpoints
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -9,6 +9,7 @@ import secrets
 
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from cw_platform.access_policy import start_page
 
 from cw_platform import i18n
 from cw_platform.config_base import load_config
@@ -118,7 +119,9 @@ def _safe_next(value: Any) -> str:
 def _login_destination(value: Any, user: dict[str, Any]) -> str:
     destination = _safe_next(value)
     path = destination.split("?", 1)[0].split("#", 1)[0]
-    return destination if user.get("is_admin") or path in {"/hub", "/profile"} else "/hub"
+    if user.get("is_admin") or path in {"/hub", "/profile"}:
+        return destination
+    return "/" if start_page(user) == "main" else "/hub"
 
 
 def _unauthorized() -> JSONResponse:
