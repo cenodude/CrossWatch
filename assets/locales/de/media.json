@@ -998,6 +998,7 @@
           "next": {
             "title": "Nächste Folgen bereithalten",
             "text": "Während du eine Serie schaust, die nächsten {{episodes}} bereithalten.",
+            "season": "Beginnt dabei eine neue Staffel, die ganze Staffel holen.",
             "runAsk": "Jetzt die nächsten Folgen deiner Serien holen?",
             "did": "Nächste Folgen"
           },

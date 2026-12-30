@@ -3502,7 +3502,8 @@ button.dlc-poster{cursor:pointer}
 .dlc-rule-icon{display:grid;place-items:center;width:44px;height:44px}
 .dlc-rule>p{grid-column:1/-1;align-self:start}
 .dlc-rule>p select{display:inline-block;width:auto;height:32px;margin:0 2px;padding:0 6px;vertical-align:middle}
-.dlc-rule-tools,.dlc-rule-preview{grid-column:1/-1}
+.dlc-rule-tools,.dlc-rule-preview,.dlc-rule-also{grid-column:1/-1}
+.dlc-rule-also{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;cursor:pointer}
 .dlc-rule-tools{display:flex;flex-wrap:wrap;gap:8px}
 .dlc-who select{height:var(--cw-page-control-height);padding:0 10px}
 .dlc-switch{position:relative;display:block;width:48px;height:28px;cursor:pointer}

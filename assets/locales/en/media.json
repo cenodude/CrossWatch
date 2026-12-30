@@ -998,6 +998,7 @@
           "next": {
             "title": "Keep the next episodes ready",
             "text": "While you watch a show, keep the next {{episodes}} downloaded.",
+            "season": "If that reaches a new season, get the whole season.",
             "runAsk": "Get the next episodes of the shows you watch now?",
             "did": "Next episodes"
           },

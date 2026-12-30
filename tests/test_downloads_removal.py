@@ -1,6 +1,6 @@
 # tests/test_downloads_removal.py
 # CrossWatch - Deleting files and titles on Radarr and Sonarr tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -232,7 +232,7 @@ def test_a_deleted_episode_only_returns_when_it_is_asked_for(page: Page, monkeyp
     monkeypatch.setattr(autopilot, "upcoming_gaps", lambda *_args: ([{"server": server, "item_id": 1, "show": {"type": "show", "tmdb": 31, "title": "S"}, "episodes": [{"id": number, "season": 1, "episode": number, "title": "", "monitored": page.arr.episodes[number]["monitored"]} for number in (12, 22)]}], []))
 
     def planned() -> list[str]:
-        return [step.key for step in autopilot.plan_next(CFG, {"episodes": 2}, 10 ** 9, "").steps]
+        return [step.key for step in autopilot.plan_next(CFG, {"episodes": 2, "season": False}, 10 ** 9, "").steps]
 
     assert planned() == ["22"]
     page.arr.episodes[12]["monitored"] = True

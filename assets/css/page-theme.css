@@ -1335,6 +1335,7 @@ button.dlc-poster:hover>.dlc-poster-art{transform:translateY(-3px);box-shadow:0 
 .dlc-log.is-failed .dlc-log-what .material-symbols-rounded{color:var(--cw-theme-danger)}
 .dlc-rule h3{font-size:16px;font-weight:650;line-height:1.3}
 .dlc-rule>p{font-size:14.5px;line-height:2.1}
+.dlc-rule-also{font-size:14.5px;line-height:1.4}
 .dlc-rule-icon{border-radius:14px;background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-muted)}
 .dlc-rule.is-on>.dlc-rule-icon{background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text)}
 .dlc :is(.dlc-rule>p,.dlc-who) select{border:1px solid var(--cw-theme-border-strong);border-radius:8px;background:var(--cw-theme-input);color:var(--cw-theme-text);font-size:13.5px;font-weight:600}

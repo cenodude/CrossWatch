@@ -998,6 +998,7 @@
           "next": {
             "title": "Volgende afleveringen klaarzetten",
             "text": "Houd terwijl je een serie kijkt de volgende {{episodes}} gedownload.",
+            "season": "Begint daarbij een nieuw seizoen, haal dan het hele seizoen op.",
             "runAsk": "De volgende afleveringen van de series die je kijkt nu ophalen?",
             "did": "Volgende afleveringen"
           },

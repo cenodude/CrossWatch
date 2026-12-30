@@ -1,6 +1,6 @@
 /* assets/js/downloads/index.js */
 /* CrossWatch - Downloads page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { pageBackLink } from "../page-return.js";
 import { wireAhead } from "./ahead.js";
@@ -824,7 +824,7 @@ async function runRule(rule) {
 
 async function saveRule(node) {
   const { rule, field } = node.dataset;
-  const value = field === "enabled" ? node.checked : field === "profile" ? node.value : Number(node.value);
+  const value = node.type === "checkbox" ? node.checked : field === "profile" ? node.value : Number(node.value);
   const mine = S;
   const key = `rule|${rule || field}`;
   S.busy.add(key);
@@ -832,7 +832,7 @@ async function saveRule(node) {
   if (S !== mine) return;
   S.busy.delete(key);
   if (!data.ok) toast(P("notSaved"), false);
-  else if (field === "enabled") toast(P(value ? "ruleOn" : "ruleOff"));
+  else if (node.type === "checkbox") toast(P(value ? "ruleOn" : "ruleOff"));
   if (rule) S.pilot.previews.delete(rule);
   else S.pilot.previews.clear();
   S.painted.delete("autopilot");
