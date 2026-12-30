@@ -1,6 +1,6 @@
 /* assets/css/ai-settings.css */
 /* CrossWatch - AI help settings section */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 html:not([data-cw-assistant="on"]) [data-ai-analyze] {
   display: none !important;
@@ -465,6 +465,19 @@ html:not([data-cw-assistant="on"]) [data-ai-analyze] {
 
 #page-settings .cw-ai-copy .material-symbols-rounded {
   font-size: 16px;
+}
+
+@media (min-width: 961px) and (max-width: 1180px) {
+  #page-settings .cw-ai-choices,
+  #page-settings .cw-ai-choices-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  #page-settings .cw-ai-choice small {
+    white-space: normal;
+  }
 }
 
 @media (max-width: 640px) {

@@ -410,15 +410,19 @@ function ensurePlexInstanceUI() {
     __plexProbeT = setTimeout(() => { plexProbePmsReachability(); }, Math.max(0, delayMs | 0));
   }
 
+  function plexConnectionPanel() {
+    return d.querySelector(".cw-connection-modal-panel[data-cw-connection-provider='plex']");
+  }
+
   async function plexProbePmsReachability() {
     const cfg = await fetch("/api/config" + bust(), { cache: "no-store" }).then(r => r.json()).catch(() => ({}));
     const tok = String(getPlexCfgBlock(cfg || {}).account_token || "").trim();
-    if (!tok) { try { window.CW.AuthShared.clearConnectionWarnings(); } catch {} return; }
+    if (!tok) { try { window.CW.AuthShared.clearConnectionWarnings(plexConnectionPanel()); } catch {} return; }
     try {
       const r = await fetch(plexApi("/api/plex/pms/probe") + plexLiveQS(), { cache: "no-store" });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j?.reachable) {
-        try { window.CW.AuthShared.clearConnectionWarnings(); } catch {}
+        try { window.CW.AuthShared.clearConnectionWarnings(plexConnectionPanel()); } catch {}
         return;
       }
       const base = String(j?.server_url || "").trim();
@@ -426,9 +430,9 @@ function ensurePlexInstanceUI() {
       let msg = T("connections.auth.plex.pmsUnreachable");
       if (!base) msg = T("connections.auth.plex.noUrl");
       else if (sc === 401 || sc === 403) msg = T("connections.auth.plex.rejected");
-      try { window.CW.AuthShared.showConnectionWarning(msg); } catch {}
+      try { window.CW.AuthShared.showConnectionWarning(msg, plexConnectionPanel()); } catch {}
     } catch {
-      try { window.CW.AuthShared.showConnectionWarning(T("connections.auth.plex.pmsUnreachable")); } catch {}
+      try { window.CW.AuthShared.showConnectionWarning(T("connections.auth.plex.pmsUnreachable"), plexConnectionPanel()); } catch {}
     }
   }
 
