@@ -1,8 +1,8 @@
 {
   "main": {
     "src": "/images/screenshots/main.webp",
-    "alt": "CrossWatch Main page with the last sync per feature, statistics, connected providers and the synced watchlist.",
-    "caption": "Your sync at a glance: what was synced last, per feature and per provider.",
+    "alt": "CrossWatch Sync page after a sync with 21 changes, with statistics and the connected providers.",
+    "caption": "Your sync at a glance: what just changed, and if everything is up to date.",
     "width": 1850,
     "height": 1075
   },
@@ -44,7 +44,7 @@
   "editor": {
     "src": "/images/screenshots/editor.webp",
     "alt": "CrossWatch Editor with a list of history records, their dates and the providers that have them.",
-    "caption": "Inspect the records behind a sync. Edit history, correct mappings and manage what CrossWatch syncs.",
+    "caption": "See what is stored behind your syncs. Edit dates and ratings, fix wrong matches and ignore items you never want to sync.",
     "width": 1850,
     "height": 1075
   },

@@ -279,8 +279,7 @@ p {
   top: 0;
   z-index: 20;
   border-bottom: 1px solid #ffffff09;
-  background: #090b10e8;
-  backdrop-filter: blur(20px);
+  background: #090b10;
 }
 .nav-wrap {
   height: 84px;
@@ -373,18 +372,6 @@ kbd {
   isolation: isolate;
   gap: 24px;
 }
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: url("../../images/hero-background.webp") center / cover no-repeat;
-  opacity: 0.12;
-  filter: saturate(0.55);
-  mask-image: radial-gradient(ellipse at center, #000 35%, transparent 75%);
-}
-
 .release-link {
   display: inline-flex;
   align-items: center;
@@ -422,22 +409,6 @@ kbd {
   content: "✓";
   color: #8b87ac;
   margin-right: 7px;
-}
-.capabilities-band {
-  border-block: 1px solid #ffffff0b;
-  background: #ffffff01;
-}
-.capabilities-band .wrap {
-  display: flex;
-  justify-content: space-between;
-  gap: 25px;
-  flex-wrap: wrap;
-  padding-block: 25px;
-}
-.capabilities-band span {
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  color: #8c95a9;
 }
 .section-heading {
   display: flex;
@@ -510,7 +481,7 @@ kbd {
   overflow: hidden;
   cursor: zoom-in;
 }
-.screenshot-open > img {
+.screenshot-open img {
   width: 100%;
   height: auto;
 }
@@ -539,9 +510,8 @@ kbd {
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  background: #181c2aeb;
+  background: #181c2a;
   border: 1px solid #44475b;
-  backdrop-filter: blur(8px);
   padding: 9px 15px;
   display: flex;
   align-items: center;
@@ -962,8 +932,7 @@ dialog {
   box-shadow: 0 40px 150px #000b;
 }
 dialog::backdrop {
-  background: #03050dcc;
-  backdrop-filter: blur(9px);
+  background: #03050de6;
 }
 .dialog-heading {
   display: flex;
@@ -1165,11 +1134,6 @@ dialog::backdrop {
     padding-block: 60px 78px;
     gap: 40px;
   }
-  .hero::before {
-    background-size: auto 640px;
-    background-position: center top;
-    opacity: 0.09;
-  }
   .hero h1 {
     font-size: 64px;
   }
@@ -1310,15 +1274,6 @@ dialog::backdrop {
     gap: 15px;
     margin-top: 18px;
   }
-  .capabilities-band .wrap {
-    justify-content: center;
-    gap: 15px 25px;
-    padding-block: 21px;
-  }
-  .capabilities-band span {
-    font-size: 12px;
-    letter-spacing: 0.13em;
-  }
   .section {
     padding-block: 66px;
   }
@@ -1382,15 +1337,7 @@ dialog::backdrop {
     padding: 7px 9px;
   }
   .enlarge-label {
-    opacity: 1;
-    bottom: 9px;
-    font-size: 12px;
-    padding: 4px 7px;
-    gap: 5px;
-  }
-  .enlarge-label .icon {
-    width: 12px;
-    height: 12px;
+    display: none;
   }
   .product-footnotes {
     gap: 15px;
