@@ -214,6 +214,11 @@
         "path": "/crosswatch/main-dashboard/tools/import-export"
       },
       {
+        "name": "Fetcher",
+        "text": "Bring in your streaming history with a browser extension.",
+        "path": "/crosswatch/settings/connections/streaming-services/crosswatch-fetcher"
+      },
+      {
         "name": "Recover Plex history",
         "text": "Bring back older plays from Plex or Tautulli.",
         "path": "/crosswatch/main-dashboard/tools/import-export/recover-plex-history"

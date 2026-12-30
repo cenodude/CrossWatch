@@ -1,6 +1,6 @@
 <!-- docs/README.md -->
 <!-- CrossWatch - Public showcase content -->
-<!-- Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
+<!-- Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
 <header class="site-header">
   <div class="nav-wrap">
     <a class="brand" href="#" aria-label="CrossWatch home"
@@ -340,22 +340,12 @@
         >
           <button
             role="tab"
-            id="tab-sync"
+            id="tab-main"
             aria-controls="screenshot-panel"
             aria-selected="true"
-            data-shot="sync"
+            data-shot="main"
           >
-            Sync Hub
-          </button>
-          <button
-            role="tab"
-            id="tab-tracker"
-            aria-controls="screenshot-panel"
-            aria-selected="false"
-            tabindex="-1"
-            data-shot="tracker"
-          >
-            Tracker
+            Main
           </button>
           <button
             role="tab"
@@ -369,6 +359,46 @@
           </button>
           <button
             role="tab"
+            id="tab-compare"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="compare"
+          >
+            Compare
+          </button>
+          <button
+            role="tab"
+            id="tab-calendar"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="calendar"
+          >
+            Calendar
+          </button>
+          <button
+            role="tab"
+            id="tab-requests"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="requests"
+          >
+            Requests
+          </button>
+          <button
+            role="tab"
+            id="tab-library"
+            aria-controls="screenshot-panel"
+            aria-selected="false"
+            tabindex="-1"
+            data-shot="library"
+          >
+            Downloads
+          </button>
+          <button
+            role="tab"
             id="tab-editor"
             aria-controls="screenshot-panel"
             aria-selected="false"
@@ -379,19 +409,19 @@
           </button>
         </div>
       </div>
-      <div id="screenshot-panel" role="tabpanel" aria-labelledby="tab-sync">
+      <div id="screenshot-panel" role="tabpanel" aria-labelledby="tab-main">
         <button
           class="screenshot-open"
-          aria-label="Enlarge Sync Hub screenshot"
+          aria-label="Enlarge Main screenshot"
         >
           <img
             id="product-screenshot"
             loading="lazy"
             decoding="async"
-            src="{{ '/images/screenshots/sync-hub.webp' | relative_url }}"
-            alt="CrossWatch Sync Hub showing sync status, feature controls, provider statistics, scheduling and the synced watchlist."
-            width="2226"
-            height="1177"
+            src="{{ '/images/screenshots/main.webp' | relative_url }}"
+            alt="CrossWatch Main page with the last sync per feature, statistics, connected providers and the synced watchlist."
+            width="1850"
+            height="1075"
           /><span class="enlarge-label"
             ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
@@ -401,10 +431,10 @@
         </button>
         <div class="screenshot-caption">
           <p id="shot-caption" aria-live="polite">
-            Your sync engine at a glance: features, providers, schedules and
-            recent results.
+            Your sync at a glance: what was synced last, per feature and per
+            provider.
           </p>
-          <span id="shot-count">01 / 04</span>
+          <span id="shot-count">01 / 07</span>
         </div>
       </div>
     </div>
@@ -699,7 +729,7 @@
       <ul>
         <li>Edit dates, ratings and progress</li>
         <li>Fix wrong matches and save them for the next sync</li>
-        <li>Block items you never want to sync</li>
+        <li>Ignore items you never want to sync</li>
         <li>Add or remove many items at once</li>
       </ul>
       <a
@@ -710,9 +740,9 @@
     </div>
     <img
       src="{{ '/images/screenshots/editor.webp' | relative_url }}"
-      alt="CrossWatch Editor with a list of history records, their dates and IDs, and buttons to edit or block them."
-      width="2214"
-      height="1237"
+      alt="CrossWatch Editor with a list of history records, their dates and the providers that have them."
+      width="1850"
+      height="1075"
       loading="lazy"
       decoding="async"
     />
@@ -1011,7 +1041,7 @@
 </dialog>
 <dialog id="image-dialog" aria-labelledby="image-title">
   <div class="dialog-heading">
-    <span id="image-title">CrossWatch - Sync Hub</span>
+    <span id="image-title">CrossWatch - Main</span>
     <div class="image-actions">
       <button id="image-zoom" aria-pressed="false">Actual size</button
       ><button class="dialog-close" aria-label="Close screenshot">
@@ -1028,15 +1058,15 @@
     <img
       id="large-screenshot"
       decoding="async"
-      alt="CrossWatch Sync Hub"
-      width="2226"
-      height="1177"
+      alt="CrossWatch Main page"
+      width="1850"
+      height="1075"
     />
   </div>
   <div class="image-footer">
     <button id="previous-shot" aria-label="Previous screenshot">
       Previous</button
-    ><span id="image-count" aria-live="polite">1 of 4</span
+    ><span id="image-count" aria-live="polite">1 of 7</span
     ><button id="next-shot" aria-label="Next screenshot">Next</button>
   </div>
 </dialog>

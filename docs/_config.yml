@@ -3,7 +3,7 @@ seo_title: CrossWatch | Connect and Sync Your Media Servers and Trackers
 description: "CrossWatch is self-hosted middleware for your media servers and trackers. Sync watchlists, ratings, history, collections, progress and playlists between 25+ services."
 url: https://www.crosswatch.app
 logo: /images/CrossWatch.png
-image: /images/screenshots/sync-hub.png
+image: /images/showcase.webp
 theme: jekyll-theme-cayman
 markdown: kramdown
 kramdown:
