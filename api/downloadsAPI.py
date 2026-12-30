@@ -1,6 +1,6 @@
 # /api/downloadsAPI.py
 # CrossWatch - Downloads page across all connected servers
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import contextvars
@@ -21,7 +21,7 @@ from cw_platform.local_db import request_library, request_notes
 from cw_platform.modules_registry import REQUEST_SERVERS
 from cw_platform.provider_instances import list_user_profiles, normalize_instance_id, normalize_overview_scope
 from services.request_servers import asks, autopilot, catalog, events, library, marks, removal, service, watchlist
-from services.request_servers.base import FAILED, RequestServerError, Result, as_int, as_rows
+from services.request_servers.base import FAILED, NOT_SEARCHED, RequestServerError, Result, as_int, as_rows
 from services.request_servers.personal import Viewer
 
 router = APIRouter(prefix="/api/requests/center", tags=["downloads"])
@@ -252,7 +252,7 @@ def api_downloads_act(payload: dict[str, Any] = Body(...), request: Request = ca
             ok = result.outcome != FAILED
             log(f"Downloads page: {op} {len(batch)}{f', {result.reason}' if result.reason else ''} ({server.instance})", level="INFO" if ok else "WARN", module=server.kind.upper())
             out.append({"server": name, "ids": batch, "ok": ok, "reason": result.reason, "message": result.message, "searching": result.searching, "search": result.search.as_dict() if result.search else None})
-            if result.reason in service.STOP_AT_ONCE:
+            if result.reason == NOT_SEARCHED or result.reason in service.STOP_AT_ONCE:
                 break
         return out
 

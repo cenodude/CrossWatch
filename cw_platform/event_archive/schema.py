@@ -1,6 +1,6 @@
 # cw_platform/event_archive/schema.py
 # CrossWatch - Versioned schema and migrations
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import sqlite3
@@ -145,7 +145,8 @@ CREATE TABLE IF NOT EXISTS pair_last_run (
     added        INTEGER NOT NULL DEFAULT 0,
     removed      INTEGER NOT NULL DEFAULT 0,
     updated      INTEGER NOT NULL DEFAULT 0,
-    errors       INTEGER NOT NULL DEFAULT 0
+    errors       INTEGER NOT NULL DEFAULT 0,
+    done         TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID
 """
 
@@ -250,6 +251,7 @@ _ADD_COLUMNS = (
     ("event_titles", "sessions", "INTEGER"),
     ("sync_runs", "trigger", "TEXT"),
     ("sync_runs", "trigger_detail", "TEXT"),
+    ("pair_last_run", "done", "TEXT NOT NULL DEFAULT ''"),
 )
 
 _EXTRA_INDEXES = (

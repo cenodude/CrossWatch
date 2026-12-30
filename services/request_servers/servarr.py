@@ -1,6 +1,6 @@
 # services/request_servers/servarr.py
 # CrossWatch - Shared Radarr and Sonarr client
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import time
@@ -14,6 +14,7 @@ from cw_platform.local_db.request_titles import Entry
 from services.request_servers import problems
 from services.request_servers.base import (
     FAILED,
+    NOT_SEARCHED,
     UPDATED,
     Asked,
     Choices,
@@ -365,10 +366,16 @@ class ServarrClient(Client):
             asked.append((self.about(item, title), row["parts"]))
             params = {"removeFromClient": "true", "blocklist": "true" if again else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
-            search = self.search_again(item_id, row["episodes"], row["seasons"]) if again else None
         except RequestServerError as exc:
             return replace(failure(exc), asked=asked)
-        return Result(UPDATED, item_id=item_id, searching=again, search=search, asked=asked)
+        return replace(self.removed(item_id, row["episodes"], row["seasons"], again=again), asked=asked)
+
+    def removed(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int], *, again: bool) -> Result:
+        try:
+            search = self.search_again(item_id, episodes, seasons) if again else None
+        except RequestServerError as exc:
+            return Result(FAILED, reason=NOT_SEARCHED, message=exc.message, item_id=item_id)
+        return Result(UPDATED, item_id=item_id, searching=again, search=search)
 
     def _releases(self, **params: Any) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -499,13 +506,10 @@ class ServarrClient(Client):
             asked.append((about, sorted({(part["season"], part["episode"]) for part in parts if part.get("episode")})))
             params = {"removeFromClient": "true", "blocklist": "true" if block else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
-            item_id = parts[0]["item_id"]
-            searching, search = bool(again and item_id), None
-            if searching:
-                search = self.search_again(item_id, sorted({part["episode_id"] for part in parts if part.get("episode_id")}), sorted({part["season"] for part in parts if part.get("episode_id")}))
         except RequestServerError as exc:
             return replace(failure(exc), asked=asked)
-        return Result(UPDATED, item_id=item_id, searching=searching, search=search, asked=asked)
+        item_id, known = parts[0]["item_id"], [part for part in parts if part.get("episode_id")]
+        return replace(self.removed(item_id, sorted({part["episode_id"] for part in known}), sorted({part["season"] for part in known}), again=bool(again and item_id)), asked=asked)
 
     def grab_now(self, queue_id: int) -> Result:
         try:

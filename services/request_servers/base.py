@@ -1,6 +1,6 @@
 # services/request_servers/base.py
 # CrossWatch - Shared contract and HTTP client for Radarr and Sonarr
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import codecs
@@ -37,6 +37,7 @@ NOT_MONITORED = "not_monitored"
 MISSING = "missing"
 WAITING = "waiting"
 
+NOT_SEARCHED = "not_searched"
 UNCERTAIN_CODES = frozenset({"timeout", "unreachable", "server_error", "bad_response"})
 
 

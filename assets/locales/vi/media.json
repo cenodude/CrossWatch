@@ -767,7 +767,8 @@
         "refused": "{{name}} đã từ chối.",
         "unreachable": "Không kết nối được với {{name}}. Hãy kiểm tra trong Cài đặt > Kết nối.",
         "gone": "Mục đó không còn nữa. Hãy làm mới và thử lại.",
-        "stillMonitored": "Các tệp đã bị xóa nhưng {{name}} vẫn theo dõi mục này. Hãy tự tắt theo dõi."
+        "stillMonitored": "Các tệp đã bị xóa nhưng {{name}} vẫn theo dõi mục này. Hãy tự tắt theo dõi.",
+        "notSearched": "Lượt tải đã bị xóa nhưng {{name}} chưa xác nhận tìm kiếm mới. Hãy tự tìm lại."
       },
       "partly": "Đã tải một phần",
       "notOn": "Không có trên {{name}}",

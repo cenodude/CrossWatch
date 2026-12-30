@@ -128,6 +128,40 @@ def test_quiet_runs_list_their_pairs(tmp_path):
     c.close()
 
 
+def test_a_last_run_names_the_features_that_finished(tmp_path):
+    from cw_platform.event_archive.db import connect
+    from cw_platform.event_archive.recorder import RunRecorder
+    from cw_platform.event_archive.run_scope import pair_last_runs
+
+    c = connect(tmp_path / "events.db")
+
+    def ran(run, *steps, cancelled=False, end_of_run="run:done"):
+        rec = RunRecorder(lambda *a, **k: None, run_id=run, conn=c)
+        for step in steps:
+            if step == "pair":
+                rec.emit("run:pair", pair_id="p1", src="TRAKT", dst="SIMKL")
+            elif step == "skip":
+                rec.emit("pair:skip", pair_id="p1", src="TRAKT", dst="SIMKL", reason="provider_down")
+            else:
+                feature, end = step.split(":")
+                rec.emit("run:feature", pair_id="p1", feature=feature)
+                if end == "unsupported":
+                    rec.emit("feature:unsupported", feature=feature)
+                rec.emit("feature:error" if end == "error" else "feature:completed", feature=feature)
+        rec.emit(end_of_run, pairs=1, cancelled=cancelled)
+        row = pair_last_runs(["p1"], conn=c)["p1"]
+        return row["status"], row["done"]
+
+    assert ran("r1", "pair", "watchlist:ok", "history:error") == ("failed", ("watchlist",))
+    assert ran("r2", "pair", "watchlist:error", "history:ok") == ("failed", ("history",))
+    assert ran("r3", "pair", "watchlist:ok", "pair", "watchlist:error") == ("failed", ())
+    assert ran("r4", "pair", "watchlist:ok", "pair", "skip") == ("failed", ())
+    assert ran("r5", "pair", "watchlist:ok", cancelled=True) == ("cancelled", ())
+    assert ran("r6", "pair", "watchlist:unsupported", "history:ok") == ("ok", ("history",))
+    assert ran("r7", "pair", "watchlist:ok", "history:error", end_of_run="run:failed") == ("failed", ())
+    c.close()
+
+
 def test_every_pair_that_ran_gets_a_last_run(tmp_path):
     from cw_platform.event_archive.db import connect
     from cw_platform.event_archive.recorder import RunRecorder
