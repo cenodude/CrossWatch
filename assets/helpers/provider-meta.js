@@ -1,6 +1,6 @@
 /* assets/helpers/provider-meta.js */
 /* Expanded provider metadata helper with labels, logos, and branding info */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function(){
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const providers = Object.freeze({
@@ -30,7 +30,7 @@
     SCROB: { key: "SCROB", label: "Scrob", shortLabel: "Scrob", brandClass: "brand-scrob", badgeId: "badge-scrob", authSectionId: "sec-scrob", authGroupId: "sec-auth-trackers", aliases: ["SCROB"], statusLegacy: ["scrob_connected", "scrob"], hasLogo: true, hasLogLogo: false, logoFile: "SCROB.png", tone: { solid: "#6f36cc", rgb: "111,54,204" }, watchlist: true, ratings: true, history: true, progress: true, playlists: true, collection: true, scrobblerSink: true, bulkWrites: false },
     TAUTULLI: { key: "TAUTULLI", label: "Tautulli", shortLabel: "Tautulli", brandClass: "brand-tautulli", badgeId: "badge-tautulli", authSectionId: "sec-tautulli", authGroupId: "sec-auth-others", aliases: ["TAUTULLI"], statusLegacy: ["tautulli_connected", "tautulli"], hasLogo: true, hasLogLogo: false, tone: { solid: "#f59e0b", rgb: "245,158,11" } },
     TRACEARR: { key: "TRACEARR", label: "Tracearr", shortLabel: "Tracearr", brandClass: "brand-tracearr", badgeId: "badge-tracearr", authSectionId: "sec-tracearr", authGroupId: "sec-auth-others", aliases: ["TRACEARR"], statusLegacy: ["tracearr_connected", "tracearr"], hasLogo: true, hasLogLogo: false, logoFile: "TRACEARR.png", tone: { solid: "#18d1e7", rgb: "24,209,231" } },
-    FETCHER: { key: "FETCHER", label: "CrossWatch Fetcher", shortLabel: "Fetcher", brandClass: "brand-fetcher", badgeId: "badge-fetcher", authSectionId: "sec-fetcher", authGroupId: "sec-auth-streaming", aliases: ["FETCHER", "CROSSWATCH FETCHER", "CW FETCHER"], statusLegacy: ["fetcher_connected", "fetcher"], hasLogo: true, hasLogLogo: false, tone: { solid: "#7c5cff", rgb: "124,92,255" }, history: true },
+    FETCHER: { key: "FETCHER", label: "Fetcher", shortLabel: "Fetcher", brandClass: "brand-fetcher", badgeId: "badge-fetcher", authSectionId: "sec-fetcher", authGroupId: "sec-auth-streaming", aliases: ["FETCHER", "CROSSWATCH FETCHER", "CW FETCHER"], statusLegacy: ["fetcher_connected", "fetcher"], hasLogo: true, hasLogLogo: false, tone: { solid: "#7c5cff", rgb: "124,92,255" }, history: true },
     RADARR: { key: "RADARR", label: "Radarr", shortLabel: "Radarr", brandClass: "brand-radarr", authSectionId: "sec-radarr", authGroupId: "sec-auth-requests", aliases: ["RADARR"], hasLogo: true, hasLogLogo: false, requestServer: true, beta: true, tone: { solid: "#ffc230", rgb: "255,194,48" } },
     SONARR: { key: "SONARR", label: "Sonarr", shortLabel: "Sonarr", brandClass: "brand-sonarr", authSectionId: "sec-sonarr", authGroupId: "sec-auth-requests", aliases: ["SONARR"], hasLogo: true, hasLogLogo: false, requestServer: true, beta: true, tone: { solid: "#35c5f4", rgb: "53,197,244" } },
   });

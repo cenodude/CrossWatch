@@ -1,6 +1,6 @@
 # tests/test_tracker_import.py
 # CrossWatch - Importing a connected service into a CrossWatch tracker instance
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -99,6 +99,8 @@ def test_import_pair_only_adds_into_the_tracker():
     assert (pair["source"], pair["source_instance"], pair["target"], pair["target_instance"]) == ("TRAKT", "TRAKT-P01", "CROSSWATCH", "CW-P01")
     assert pair["features"] == {"history": {"enable": True, "add": True, "remove": False}, "ratings": {"enable": True, "add": True, "remove": False}}
     assert pair["id"] == "tracker-import-trakt-trakt-p01-cw-p01"
+    assert pair["name"] == "Import Trakt into CrossWatch"
+    assert tracker_import.pair_for("FETCHER", "default", "default", ["history"])["name"] == "Import Fetcher into CrossWatch"
 
 
 def test_import_runs_once_reports_progress_and_keeps_the_result(cfg, tmp_path, fake_sources):

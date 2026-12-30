@@ -1,6 +1,6 @@
 /* tests/plex-recovery-selection.test.mjs */
 /* CrossWatch - Plex recovery selection tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +8,8 @@ import {readFileSync} from "node:fs";
 import vm from "node:vm";
 import './i18n-vm-setup.mjs';
 
-const source=readFileSync(new URL("../assets/js/import-export/plex-recovery.js",import.meta.url),"utf8");
+const source=readFileSync(new URL("../assets/js/import-export/plex-recovery.js",import.meta.url),"utf8").replace(/^import .*$/m,"");
+const renderChips=()=>{},pickChip=()=>{};
 
 function matchFixture() {
   const nodes=new Map(),handlers=new Map(),calls=[];
@@ -169,7 +170,7 @@ function fixture() {
     if(!nodes.has(selector)) nodes.set(selector,{innerHTML:"",textContent:""});
     return nodes.get(selector);
   };
-  const sandbox=vm.createContext({$,host:{},all:false,chosen:new Set(),excluded:new Set(),busy:false,reading:false,loading:false,
+  const sandbox=vm.createContext({$,renderChips,pickChip,host:{},all:false,chosen:new Set(),excluded:new Set(),busy:false,reading:false,loading:false,
     rows:[{id:"0",title:"Known",status:"ready"},{id:"1",title:"Guess",status:"needs_review"},{id:"2",title:"Invalid",status:"invalid"}],
     data:{summary:{total:3,ready:1,by_status:{needs_review:1}},filtered_total:3},offset:0,
     filters:()=>({status:"all"}),controls(){},on(_host,type,handler){handlers[type]=handler;}});
@@ -338,6 +339,7 @@ for(const action of ["commit","acceptTitleMatches"]) {
         poll(){assert.fail("Old failures must not poll a new recovery");}});
       vm.runInContext(source.slice(source.indexOf("  async function commit()"),source.indexOf("  async function bulkMatch()")),sandbox);
       const pending=sandbox[action]();
+      await new Promise(setImmediate);
       sandbox.job={id:"new",revision:9};
       sandbox.busy=true;
       finish(fail ? Object.assign(new Error("Old failure"),{status:503}) : {id:"old",ok:true,applied:1,revision:1,imported_keys:["old"],accepted:1});
@@ -435,7 +437,7 @@ function searchFixture() {
   };
   $("#pr-source").value=$("#pr-target").value="default";
   $("#pr-result").value="all";
-  const sandbox=vm.createContext({$,window:{},host:{querySelectorAll:()=>[...nodes.values()]},URLSearchParams,NEW_TRACKER:"new",
+  const sandbox=vm.createContext({$,renderChips,window:{},host:{querySelectorAll:()=>[...nodes.values()]},URLSearchParams,NEW_TRACKER:"new",
     busy:false,reading:false,loading:false,otherRecovery:false,all:false,chosen:new Set(["0"]),excluded:new Set(),
     job:{id:"scan"},data:{summary:{ready:1},filtered_total:1},rows:[],offset:0,sequence:0,searchTimer:null,
     options:{targets:[{id:"default",connected:true}]},receipt:null,lifetime:{signal:{aborted:false}},

@@ -1,6 +1,6 @@
 /* tests/provider-picker.browser.mjs */
 /* CrossWatch - Connection picker categories, search, keyboard and theme layout */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile, mkdir} from "node:fs/promises";
@@ -59,6 +59,8 @@ test("category Add buttons open their matching providers and generic Add resets 
   await page.evaluate(()=>CW.ProvidersUI.refreshAuthPresentation());
   assert.equal(await picker.getByRole("searchbox").inputValue(),"plex");
   assert.equal(await picker.locator(".cw-auth-picker-row").count(),1);
+  await picker.getByRole("searchbox").fill("CrossWatch Fetcher");
+  assert.deepEqual(await picker.locator(".cw-auth-picker-row strong").allTextContents(),["Fetcher"]);
   await page.keyboard.press("Escape");
   await page.locator("#add").click();
   assert.equal(await picker.getByRole("searchbox").inputValue(),"");

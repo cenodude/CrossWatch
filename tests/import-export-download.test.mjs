@@ -1,6 +1,6 @@
 /* tests/import-export-download.test.mjs */
-/* CrossWatch - Export download shortcut regression tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* CrossWatch - Export download regression tests */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -44,47 +44,37 @@ function fixture() {
   } };
 }
 
-test("export shortcut is an accessible, initially disabled button", () => {
-  assert.match(source, /<button type="button" id="ie-download"[^>]*aria-label="Download selected items"[^>]*disabled>/);
+test("the download button exports the selected items and filters once", async () => {
+  const f = fixture();
+  f.click("#ie-apply");
+  assert.equal(f.$("#ie-apply").disabled, true);
+  f.click("#ie-apply");
+  await new Promise(setImmediate);
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(f.downloads, ["history.csv"]);
+  assert.equal(f.$("#ie-apply").disabled, false);
+  assert.deepEqual(f.requests[0].body.row_ids, ["movie:1", "episode:2", "movie:3"]);
+  assert.equal(f.requests[0].url, "/api/export/file");
+  assert.equal(f.requests[0].body.q, "test");
 });
 
-test("both download buttons export the same selected items and filters", async () => {
-  const results = [];
-  for (const id of ["#ie-download", "#ie-apply"]) {
-    const f = fixture();
-    f.click(id);
-    assert.equal(f.$("#ie-download").disabled, true);
-    assert.equal(f.$("#ie-apply").disabled, true);
-    f.click(id);
-    await new Promise(setImmediate);
-    assert.equal(f.requests.length, 1);
-    assert.deepEqual(f.downloads, ["history.csv"]);
-    assert.equal(f.$("#ie-download").disabled, false);
-    results.push(f.requests[0]);
-  }
-  assert.deepEqual(results[0], results[1]);
-  assert.deepEqual(results[0].body.row_ids, ["movie:1", "episode:2", "movie:3"]);
-  assert.equal(results[0].url, "/api/export/file");
-  assert.equal(results[0].body.q, "test");
-});
-
-test("shortcut respects empty, loading, busy and non-export states", () => {
-  for (const state of [{ count: 0 }, { loading: true }, { busy: true }, { data: null }, { mode: "import" }, { mode: "recovery" }]) {
+test("download respects empty, loading and busy states", () => {
+  for (const state of [{ count: 0 }, { loading: true }, { busy: true }, { data: null }]) {
     const f = fixture();
     Object.assign(f.context, state);
     f.context.updateSelection();
-    assert.equal(f.$("#ie-download").disabled, true);
-    f.click("#ie-download");
+    assert.equal(f.$("#ie-apply").disabled, true);
+    f.click("#ie-apply");
     assert.equal(f.requests.length, 0);
   }
 });
 
-test("shortcut retains exclusions when exporting all matching items", async () => {
+test("download retains exclusions when exporting all matching items", async () => {
   const f = fixture();
   f.context.all = true;
   f.context.selected.clear();
   f.context.excluded.add("movie:3");
-  f.click("#ie-download");
+  f.click("#ie-apply");
   await new Promise(setImmediate);
   assert.equal(f.requests[0].body.mode, "all");
   assert.deepEqual(f.requests[0].body.excluded_row_ids, ["movie:3"]);

@@ -33,9 +33,9 @@ async function fixture(t,width,kind) {
       if(url.pathname==='/api/import/options') json={sources:[{id:'auto',label:'Detect automatically'}],targets:[{id:'default',label:'My tracker',connected:true}],limits:{upload_bytes:26214400}};
       if(url.pathname==='/api/export/options') json={providers:['TRAKT'],instances:{TRAKT:[{id:'default',label:'Personal'}]},formats:{watchlist:['csv']},labels:{csv:'CSV'},capabilities:{csv:{media_types:['movie','episode']}},rewatches:{}};
       if(url.pathname==='/api/import/preview') json={import_id:'preview1',source:'auto',total:2};
-      if(url.pathname==='/api/import/preview/preview1') json={rows:[row,{...row,id:'r2',title:'Already watched',status:'exists'}],filtered_total:2,total:2,summary:{total:2,ready:1,exists:1,by_status:{ready:1,exists:1}}};
+      if(url.pathname==='/api/import/preview/preview1') json={rows:[row,{...row,id:'r2',title:'Already watched',status:'exists'}],filtered_total:url.searchParams.get('status')==='exists'?1:60,total:60,summary:{total:60,ready:1,exists:1,by_status:{ready:1,exists:1}}};
       if(url.pathname==='/api/export/sample') json={items:[row],total:1,matched_total:1};
-      if(url.pathname==='/api/import/plex-recovery/options') json={sources:[],targets:[],databases:[]};
+      if(url.pathname==='/api/import/plex-recovery/options') json={sources:[],targets:[],databases:[],lookups:[]};
       return route.fulfill({json});
     }
     return route.fulfill({contentType:'text/html',body:`<!doctype html><html data-cw-theme="flat-dark" data-tab="${kind==='logs'?'main':'import_export'}"><head><meta name="viewport" content="width=device-width,initial-scale=1">${css.map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join('')}<style>body{padding:12px}#layout{display:block;padding:0}#ops-card{padding:8px}</style></head><body><main id="layout">${kind==='logs'?`<section id="ops-card"><button id="btn-details" onclick="toggleDetails()">View details</button>${details}`:'<section id="page-import_export"></section>'}</main></body></html>`});
@@ -61,14 +61,15 @@ for(const width of [320,360,390,1440]) test(`Import/export preserves selection a
   await page.evaluate(async()=>{const {default: view}=await import('/assets/js/import-export/index.js');await view.mount(document.querySelector('#page-import_export'));});
   assert.equal(await page.locator('#ie-controls').isDisabled(),false);
   const mobile=width<760;
-  assert.equal(await page.locator('.ie-tabs').isVisible(),!mobile);
-  assert.equal(await page.locator('#ie-inclusions').isVisible(),!mobile);
-  if(mobile) {
-    await page.locator('#ie-options').click();
-    await page.locator('[data-group="features"][value="ratings"]').uncheck();
-    await page.locator('#ie-options').click();
-    assert.equal(await page.locator('[data-group="features"][value="ratings"]').isChecked(),false);
-  }
+  assert.equal(await page.locator('.ie-tabs').isVisible(),true);
+  assert.equal(await page.locator('.ie-tab-short').first().isVisible(),mobile);
+  assert.equal(await page.locator('#ie-inclusions').isVisible(),true);
+  await page.locator('[data-group="features"][value="ratings"]').uncheck();
+  assert.equal(await page.locator('[data-group="features"][value="ratings"]').isChecked(),false);
+  await page.locator('#ie-how').click();
+  assert.equal(await page.locator('#ie-guide-dialog').evaluate(node=>node.open),true);
+  await page.locator('#ie-guide-dialog button').click();
+  assert.equal(await page.locator('#ie-guide-dialog').evaluate(node=>node.open),false);
   await fits(page);
   await page.screenshot({path:`.tmp/mobile-utilities/import-${width}.png`,fullPage:true});
   await page.locator('#ie-file').setInputFiles({name:'history.csv',mimeType:'text/csv',buffer:Buffer.from('title,year\nExample,2026')});
@@ -80,7 +81,12 @@ for(const width of [320,360,390,1440]) test(`Import/export preserves selection a
   assert.ok(controls.every(control=>Math.abs(control.y-controls[0].y)<1));
   assert.equal(await pager.evaluate(node=>node.scrollWidth>node.clientWidth),false);
   assert.equal(await page.locator('#ie-rows input').nth(1).isDisabled(),true);
-  if(mobile) await page.locator('#ie-selection-options').click();
+  assert.deepEqual(await page.locator('#ie-chips button').evaluateAll(nodes=>nodes.map(node=>[node.dataset.filter,node.querySelector('strong').textContent])),[['all','60'],['ready','1'],['exists','1']]);
+  await page.locator('#ie-chips [data-filter="exists"]').click();
+  await page.waitForFunction(()=>document.querySelector('#ie-chips .active')?.dataset.filter==='exists');
+  assert.equal(await pager.isVisible(),false);
+  await page.locator('#ie-chips [data-filter="all"]').click();
+  await page.waitForFunction(()=>document.querySelector('#ie-chips .active')?.dataset.filter==='all');
   await page.locator('#ie-existing').check();
   await page.locator('#ie-rows input').nth(1).check();
   await page.locator('#ie-rows input').first().uncheck();
@@ -89,11 +95,11 @@ for(const width of [320,360,390,1440]) test(`Import/export preserves selection a
   const row=page.locator('#ie-rows tr').first();
   assert.equal(await row.evaluate(el=>el.scrollWidth>el.clientWidth),false);
   await row.scrollIntoViewIfNeeded();
+  assert.ok(await page.locator('#ie-apply').evaluate(node=>{const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}));
   await page.screenshot({path:`.tmp/mobile-utilities/preview-${width}.png`,fullPage:true});
-  if(mobile) await page.locator('#ie-mobile-mode').selectOption('export');
-  else await page.locator('[data-mode="export"]').click();
+  await page.locator('[data-mode="export"]').click();
   await page.locator('#ie-export-setup').waitFor();
-  await page.waitForFunction(()=>!document.querySelector('#ie-download').disabled);
+  await page.waitForFunction(()=>!document.querySelector('#ie-apply').disabled);
   assert.ok(requests.includes('/api/export/sample'));
   await fits(page);
   if(mobile) {
@@ -102,7 +108,7 @@ for(const width of [320,360,390,1440]) test(`Import/export preserves selection a
     assert.equal(await page.locator('#ie-inclusions').isVisible(),true);
     assert.equal(await page.locator('[data-mode="export"]').getAttribute('aria-pressed'),'true');
     await page.setViewportSize({width,height:844});
-    await page.locator('#ie-mobile-mode').selectOption('recovery');
+    await page.locator('[data-mode="recovery"]').click();
     await page.locator('#pr-start').waitFor();
     for(const id of ['#pr-prev','#pr-next'])assert.equal(await page.locator(id).evaluate(node=>{const style=getComputedStyle(node);return style.display!=='none'&&parseFloat(style.fontSize)>=14;}),true);
     await fits(page);

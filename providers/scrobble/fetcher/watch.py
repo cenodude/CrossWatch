@@ -1,6 +1,6 @@
 # providers/scrobble/fetcher/watch.py
 # CrossWatch - Live playback from CrossWatch Fetcher
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -196,7 +196,7 @@ class FetcherWatchService:
 
     def start(self) -> None:
         if not source_enabled(self._cfg(), "watcher"):
-            _log("Watcher source is disabled; CrossWatch Fetcher watcher not started.")
+            _log("Watcher source is disabled; Fetcher watcher not started.")
             return
         self._stop.clear()
         _log(f"Watcher ready, waiting for CrossWatch Fetcher; inst={self._instance_id}")

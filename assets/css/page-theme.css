@@ -2230,11 +2230,9 @@ header .tabs #cw-desktop-more-menu.cw-page-menu .tab.active{color:var(--cw-theme
   #stats-card .activity-mobile-detail .is-error,#stats-card .history-item.err :is(.history-mobile-icon,.history-mobile-result){color:var(--cw-theme-danger)}
 }
 @media(max-width:760px){
-  #page-events :is(.ev-header h1,.ev-ptext,.ev-dtitle),#page-analyzer :is(.an-header h1,.an-item-button strong),#page-import_export :is(.ie-header h1,.ie-drop h2){font-weight:600}
+  #page-events :is(.ev-header h1,.ev-ptext,.ev-dtitle),#page-analyzer :is(.an-header h1,.an-item-button strong),#page-import_export .ie-header h1{font-weight:600}
   #page-import_export .ie-table-wrap td{border:0;background:transparent}
-  #page-import_export .ie-table-wrap tr.ie-row-selected{background:color-mix(in srgb,var(--accent) 5%,transparent)}
   #page-import_export .ie-table-wrap tr+tr{border-top:1px solid var(--border)}
-  #page-import_export .ie-table-wrap .ie-row-selected td:first-child{box-shadow:none}
   #page-analyzer .an-table tr+tr{border-top:1px solid var(--border)}
   #page-analyzer .an-table td{border:0}
 }
@@ -2468,6 +2466,21 @@ input[type="checkbox"]:not(.cx-toggle input):not(.switch input):not(.toggle inpu
 input[type="checkbox"]:not(.cx-toggle input):not(.switch input):not(.toggle input):not(.cw-set-toggle input):not(.glow-check):not(.cw-tl-select input):focus-visible{outline:2px solid var(--cw-selection-accent);outline-offset:3px}
 input[type="checkbox"]:not(.cx-toggle input):not(.switch input):not(.toggle input):not(.cw-set-toggle input):not(.glow-check):not(.cw-tl-select input):disabled{opacity:var(--cw-disabled-opacity,.5);cursor:not-allowed}
 
+#page-import_export .ie-side-logo{border:1px solid var(--cw-theme-border);border-radius:var(--cw-page-control-radius);background:var(--cw-page-control-bg);color:var(--cw-theme-muted)}
+#page-import_export .ie-route-arrow{color:var(--cw-theme-muted)}
+#page-import_export .ie-drop{border:1px dashed var(--cw-theme-border-strong);border-radius:var(--cw-page-control-radius);background:var(--cw-page-control-bg);transition:border-color .16s ease,background-color .16s ease}
+#page-import_export .ie-drop .material-symbols-rounded{color:var(--cw-theme-muted);font-size:26px}
+#page-import_export .ie-drop strong{font-size:14px;font-weight:600;color:var(--cw-theme-text)}
+#page-import_export .ie-drop small{font-size:12px;color:var(--cw-theme-muted)}
+#page-import_export .ie-drop.ie-dragging{border-style:solid;border-color:var(--cw-page-selected-border);background:var(--cw-page-selected-bg)}
+@media(hover:hover) and (pointer:fine){#page-import_export .ie-drop:hover{border-color:var(--cw-page-selected-border)}}
+#page-import_export :is(.ie-options,.ie-foot){border-top:1px solid var(--cw-theme-border)}
+#page-import_export .ie-guide::backdrop{background:var(--cw-page-overlay-backdrop)}
+#page-import_export .ie-filters .cw-hub-records-search{border:1px solid var(--cw-theme-border-strong);border-radius:var(--cw-page-control-radius);background:var(--cw-page-control-bg);color:var(--cw-theme-muted)}
+#page-import_export .ie-filters .cw-hub-records-search input{color:var(--cw-theme-text)}
+#page-import_export .ie-filters .cw-hub-records-chips :is(button:not(.active),button:not(.active) strong){color:var(--cw-theme-muted)}
+#page-import_export .ie-table-wrap .ie-row-selected{background:color-mix(in srgb,var(--cw-selection-accent) 7%,transparent)}
+#page-import_export .ie-apply{box-shadow:0 8px 24px rgba(0,0,0,.28)}
 #page-import_export .ie-checks label{font-weight:400;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--cw-theme-text)}
 #page-import_export .ie-checks label:hover:not(:has(input:disabled)){background:var(--cw-page-hover-bg)}
 

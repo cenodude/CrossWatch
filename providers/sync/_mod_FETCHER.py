@@ -1,6 +1,6 @@
 # providers/sync/_mod_FETCHER.py
 # CrossWatch - CrossWatch Fetcher sync module (history only)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -34,7 +34,7 @@ _CAPABILITIES: dict[str, Any] = {
 def get_manifest() -> Mapping[str, Any]:
     return {
         "name": "FETCHER",
-        "label": "CrossWatch Fetcher",
+        "label": "Fetcher",
         "version": __VERSION__,
         "type": "sync",
         "bidirectional": False,
@@ -53,7 +53,7 @@ class FETCHERModule:
         from services.fetcher import is_configured
 
         if not is_configured(block):
-            raise RuntimeError("CrossWatch Fetcher has no connected browser")
+            raise RuntimeError("Fetcher has no connected browser")
         self.instance = str((block or {}).get("instance_id") or "default")
 
     @staticmethod
@@ -113,7 +113,7 @@ class _FETCHEROPS:
         return "FETCHER"
 
     def label(self) -> str:
-        return "CrossWatch Fetcher"
+        return "Fetcher"
 
     def features(self) -> Mapping[str, bool]:
         return dict(_FEATURES)

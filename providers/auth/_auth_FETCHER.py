@@ -1,6 +1,6 @@
 # providers/auth/_auth_FETCHER.py
 # CrossWatch - CrossWatch Fetcher connection
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
@@ -24,7 +24,7 @@ class FetcherAuth(AuthProvider):
     def manifest(self) -> AuthManifest:
         return AuthManifest(
             name="FETCHER",
-            label="CrossWatch Fetcher",
+            label="Fetcher",
             flow="browser_extension",
             fields=[],
             actions={"start": False, "finish": False, "refresh": False, "disconnect": True},
@@ -37,7 +37,7 @@ class FetcherAuth(AuthProvider):
     def get_status(self, cfg: Mapping[str, Any], *, instance_id: Any = None) -> AuthStatus:
         inst = normalize_instance_id(instance_id)
         return AuthStatus(connected=is_configured(get_instance_block(cfg, "fetcher", inst)),
-                          label="CrossWatch Fetcher" if inst == "default" else f"CrossWatch Fetcher ({inst})")
+                          label="Fetcher" if inst == "default" else f"Fetcher ({inst})")
 
     def start(self, cfg: MutableMapping[str, Any] | None = None, redirect_uri: str | None = None, *, instance_id: Any = None) -> dict[str, Any]:
         return {}
@@ -59,7 +59,7 @@ class FetcherAuth(AuthProvider):
 def html() -> str:
     return r"""<div class="section" id="sec-fetcher">
   <div class="head" data-toggle-section="sec-fetcher">
-    <span class="chev"></span><strong>CrossWatch Fetcher</strong>
+    <span class="chev"></span><strong>Fetcher</strong>
   </div>
 
   <div class="body">
@@ -67,7 +67,7 @@ def html() -> str:
       <div class="cw-meta-provider-panel active" data-provider="fetcher">
         <div class="cw-panel-head">
           <div>
-            <div class="cw-panel-title">CrossWatch Fetcher</div>
+            <div class="cw-panel-title">Fetcher</div>
           </div>
         </div>
 

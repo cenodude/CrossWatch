@@ -1,6 +1,6 @@
 # tests/test_fetcher.py
 # CrossWatch - CrossWatch Fetcher storage, matching and sync tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -544,7 +544,7 @@ def test_normal_and_interactive_runs_take_turns_without_removing_anything(app):
 def test_import_from_provider_offers_the_connection_and_adds_its_history(app):
     fill(app)
     source = next(row for row in tracker_import.sources(app.cfg) if row["id"] == "FETCHER")
-    assert (source["label"], source["features"], [row["id"] for row in source["instances"]]) == ("CrossWatch Fetcher", ["history"], ["default"])
+    assert (source["label"], source["features"], [row["id"] for row in source["instances"]]) == ("Fetcher", ["history"], ["default"])
     chosen, _ = tracker_import.prepare(app.cfg, source="FETCHER", source_instance="default", instance="default", features=["history"])
     sync(app, chosen)
     assert len(tracker(app)) == 2

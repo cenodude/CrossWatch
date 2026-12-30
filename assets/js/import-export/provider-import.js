@@ -2,6 +2,8 @@
 /* CrossWatch - Import from a connected provider into a CrossWatch tracker */
 /* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
+import { instanceName, route, setLogo, side, trackerSide } from "./transfer.js";
+
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
@@ -48,13 +50,11 @@ function jobText(job) {
 export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
   host.innerHTML = `<div id="pi-message" class="ie-notice" role="status" hidden></div>
   <div id="pi-progress" class="ie-progress" role="status" hidden><div class="ie-progress-copy"><strong id="pi-stage"></strong><button type="button" class="ie-button" id="pi-stop">${icon("stop_circle")}${TH("tracker.import.stop")}</button></div><div id="pi-bar" class="ie-progress-track" role="progressbar" aria-labelledby="pi-stage" aria-valuemin="0" aria-valuemax="100"><span></span></div><p id="pi-count"></p></div>
-  <form id="pi-form" class="ie-panel cw-page-panel" novalidate hidden>
-    <div class="ie-section-heading"><div><h2>${TH("importExport.page.importProvider")}</h2><p>${TH("tracker.import.subtitle")}</p></div></div>
-    <div class="ie-fields">${field("pi-source", TH("tracker.import.from"))}${field("pi-target", TH("tracker.import.into"))}<label class="ie-field" for="pi-new-name" id="pi-new-name-wrap" hidden><span>${TH("tracker.import.newName")}</span><input id="pi-new-name" type="text" maxlength="24" autocomplete="off"></label></div>
-    <div class="pi-features" role="group" aria-labelledby="pi-features-label"><h3 id="pi-features-label">${TH("tracker.import.what")}</h3><div class="ie-checks" id="pi-features"></div></div>
-    <div class="ie-export-extras"><label id="pi-dropped-wrap" hidden><input id="pi-dropped" type="checkbox">${TH("tracker.import.dropped")}</label><label><input id="pi-review" type="checkbox" checked>${TH("tracker.import.review")}</label></div>
-    <p id="pi-hint"></p>
-    <div class="pi-actions"><button type="submit" class="ie-button ie-primary" id="pi-start"></button></div>
+  <form id="pi-form" class="ie-panel ie-card cw-page-panel" novalidate hidden>
+    <div class="ie-route">${route(side({id:"pi-logo", title:TH("importExport.page.fromProvider"), logo:icon("hub"), body:`<div class="ie-fields">${field("pi-source", TH("importExport.page.provider"))}${field("pi-account", TH("importExport.page.instance"))}</div>`}), trackerSide(`<div class="ie-fields">${field("pi-target", TH("importExport.page.target"))}<label class="ie-field" for="pi-new-name" id="pi-new-name-wrap" hidden><span>${TH("importExport.page.newName")}</span><input id="pi-new-name" type="text" maxlength="24" autocomplete="off"></label></div>`))}</div>
+    <div class="ie-options"><div role="group" aria-labelledby="pi-features-label"><h3 id="pi-features-label">${TH("tracker.import.what")}</h3><div class="ie-checks" id="pi-features"></div></div>
+      <div class="ie-checks ie-extras"><label id="pi-dropped-wrap" hidden><input id="pi-dropped" type="checkbox"><span>${TH("tracker.import.dropped")}</span></label><label><input id="pi-review" type="checkbox" checked><span>${TH("tracker.import.review")}</span></label></div></div>
+    <div class="ie-foot"><p id="pi-hint"></p><div class="ie-foot-actions"><button type="submit" class="ie-button ie-primary" id="pi-start"></button></div></div>
   </form>`;
   const $ = selector => host.querySelector(selector);
   const lifetime = new AbortController();
@@ -63,7 +63,7 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
   let sources = [], trackers = [], canCreate = false, job = null, sending = false, loading = false, timer = 0, asked = "", picked = new Set();
 
   const source = () => {
-    const [id, instance] = $("#pi-source").value.split("|");
+    const id = $("#pi-source").value, instance = $("#pi-account").value;
     const row = sources.find(entry => entry.id === id);
     return {row, id, instance, name:row ? `${row.label}${instance !== "default" ? ` (${row.instances.find(entry => entry.id === instance)?.label || instance})` : ""}` : ""};
   };
@@ -89,11 +89,18 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
     enhance(select);
   }
 
+  function setAccounts(wanted = $("#pi-account").value) {
+    const rows = sources.find(entry => entry.id === $("#pi-source").value)?.instances || [];
+    setOptions($("#pi-account"), rows.map(entry => option(entry.id, instanceName(entry.id, entry.label))).join(""), wanted);
+    $("#pi-account").closest(".ie-field").hidden = rows.length < 2;
+    setLogo($("#pi-logo"), $("#pi-source").value);
+  }
+
   function setTargets(wanted = $("#pi-target").value) {
     const chosen = source();
     const rows = trackers.filter(entry => !(chosen.id === "CROSSWATCH" && chosen.instance === entry.id));
     const select = $("#pi-target");
-    setOptions(select, rows.map(entry => option(entry.id, entry.id === "default" && entry.label === "Default" ? T("common.labels.default") : entry.label)).join("") + (canCreate ? option(NEW_TRACKER, T("importExport.tracker.newInstance")) : ""), wanted);
+    setOptions(select, rows.map(entry => option(entry.id, instanceName(entry.id, entry.label))).join("") + (canCreate ? option(NEW_TRACKER, T("importExport.tracker.newInstance")) : ""), wanted);
   }
 
   function setFeatures() {
@@ -123,7 +130,7 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
     $("#pi-new-name-wrap").hidden = !creating;
     $("#pi-new-name").placeholder = T("tracker.import.namePlaceholder", {name:chosen.row?.label || ""});
     $("#pi-dropped-wrap").hidden = !(chosen.row?.dropped && picked.has("history"));
-    $("#pi-hint").textContent = $("#pi-target").value ? `${T(creating ? (review ? "tracker.import.newReviewHint" : "tracker.import.newHint") : "tracker.import.mergeHint")} ${T("tracker.ui.nothingWritten", {name:chosen.name})}` : T("tracker.import.noTargets");
+    $("#pi-hint").textContent = !$("#pi-target").value ? T("tracker.import.noTargets") : T(creating ? "tracker.import.newHint" : "tracker.import.mergeHint");
     $("#pi-start").innerHTML = `${icon(review ? "fact_check" : "download")}${TH(review ? "tracker.ui.reviewImport" : "tracker.ui.startImport")}`;
     $("#pi-start").disabled = sending || loading || !picked.size || !$("#pi-target").value;
   }
@@ -156,7 +163,7 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
     update();
     try {
       const [listed, current] = await Promise.all([request(`${API}/sources`, null, lifetime.signal), request("/api/tracker/check/current", null, lifetime.signal).catch(() => ({}))]);
-      const before = $("#pi-source").value;
+      const before = $("#pi-source").value, account = $("#pi-account").value;
       sources = listed.sources || [];
       trackers = listed.instances || [];
       canCreate = listed.can_create !== false;
@@ -164,8 +171,8 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
       else if (job?.state !== "running") job = null;
       message("info", sources.length ? "" : T("tracker.import.noServices"));
       const first = sources.find(row => row.id !== "CROSSWATCH") || sources[0];
-      setOptions($("#pi-source"), sources.flatMap(row => row.instances.map(entry => option(`${row.id}|${entry.id}`, `${row.label}${entry.id === "default" ? "" : ` · ${entry.label}`}`))).join(""),
-        sources.some(row => row.instances.some(entry => `${row.id}|${entry.id}` === before)) ? before : first ? `${first.id}|${first.instances[0].id}` : "");
+      setOptions($("#pi-source"), sources.map(row => option(row.id, row.label)).join(""), sources.some(row => row.id === before) ? before : first?.id || "");
+      setAccounts(account);
       setTargets(target && target !== asked ? target : $("#pi-target").value);
       asked = target || asked;
       if ($("#pi-source").value !== before || !$("#pi-features").childElementCount) setFeatures();
@@ -228,7 +235,8 @@ export function mountProviderImport(host, {NEW_TRACKER, createTracker}) {
   on($("#pi-form"), "change", event => {
     const input = event.target;
     if (input.dataset.piFeature) input.checked ? picked.add(input.dataset.piFeature) : picked.delete(input.dataset.piFeature);
-    else if (input.id === "pi-source") { setTargets(); setFeatures(); }
+    else if (input.id === "pi-source") { setAccounts(); setTargets(); setFeatures(); }
+    else if (input.id === "pi-account") setTargets();
     update();
   });
   return {open, destroy() {

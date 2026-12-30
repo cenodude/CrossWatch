@@ -12,7 +12,7 @@ const css = ['fonts/material-symbols-rounded','themes/tokens','css/base','crossw
 const listed = {ok:true, can_create:true, busy:false,
   instances:[{id:'default',label:'Default'},{id:'CW-P01',label:'Living room'}],
   sources:[{id:'CROSSWATCH',label:'CrossWatch',instances:[{id:'default',label:'Default'}],features:['history'],dropped:false},
-    {id:'FETCHER',label:'CrossWatch Fetcher',instances:[{id:'default',label:'Default'}],features:['history'],dropped:false},
+    {id:'FETCHER',label:'Fetcher',instances:[{id:'default',label:'Default'}],features:['history'],dropped:false},
     {id:'TRAKT',label:'Trakt',instances:[{id:'default',label:'Default'},{id:'TRAKT-P01',label:'Ann'}],features:['history','ratings','watchlist'],dropped:true}]};
 
 async function open(t, {width = 1200, hash = '#import_export?provider=1&target=CW-P01&returnTo=%2Fhub%23history', running = null, theme = 'flat-dark'} = {}) {
@@ -53,11 +53,14 @@ for (const [width, theme] of [[1200,'flat-dark'],[1200,'flat-light'],[360,'flat-
   const {page, errors, posts} = await open(t, {width, theme});
   await page.locator('#pi-form').waitFor();
   assert.equal(await page.locator('#ie-controls').isVisible(), false);
-  assert.equal(await page.locator('#ie-mobile-mode').inputValue(), 'provider');
+  assert.equal(await page.locator('[data-mode="provider"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.ie-back').getAttribute('href'), '/hub#history');
-  assert.equal(await page.locator('#pi-source').inputValue(), 'FETCHER|default');
+  assert.equal(await page.locator('#pi-source').inputValue(), 'FETCHER');
+  assert.equal(await page.locator('#pi-account').locator('..').isVisible(), false);
   assert.equal(await page.locator('#pi-target').inputValue(), 'CW-P01');
-  await page.locator('#pi-source').selectOption('TRAKT|TRAKT-P01', {force:true});
+  await page.locator('#pi-source').selectOption('TRAKT', {force:true});
+  assert.equal(await page.locator('#pi-account').locator('..').isVisible(), true);
+  await page.locator('#pi-account').selectOption('TRAKT-P01', {force:true});
   assert.equal(await page.locator('[data-pi-feature]').count(), 3);
   assert.equal(await page.locator('#pi-dropped-wrap').isVisible(), true);
   await page.locator('[data-pi-feature="ratings"]').uncheck();

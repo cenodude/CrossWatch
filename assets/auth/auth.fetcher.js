@@ -1,6 +1,6 @@
 // assets/auth/auth.fetcher.js
 // CrossWatch - CrossWatch Fetcher connection UI
-// Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+// Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 (function () {
   const I18N = () => window.CW?.I18n || window.__cwI18n;
   const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
@@ -14,7 +14,7 @@
   const profile = Shared.createProfileAdapter({
     provider: "fetcher",
     configKey: "fetcher",
-    label: "CrossWatch Fetcher",
+    label: "Fetcher",
     sectionId: "sec-fetcher",
     selectId: "fetcher_instance",
     storageKey: "cw.ui.fetcher.auth.instance.v1",
@@ -87,7 +87,7 @@
       const reply = await fetchJSON(profile.api("/api/fetcher/disconnect"), { method: "POST", cache: "no-store" });
       if (Shared.reportProviderUsage(reply)) return;
       if (!reply.ok || reply.data?.ok === false) throw new Error(txt(reply.data?.error) || T("connections.auth.requestFailedShort"));
-      notify(T("connections.auth.gen.disconnected", { provider: "CrossWatch Fetcher" }));
+      notify(T("connections.auth.gen.disconnected", { provider: "Fetcher" }));
       await hydrate();
     } catch (error) {
       notify(error?.message || T("connections.auth.requestFailedShort"));
