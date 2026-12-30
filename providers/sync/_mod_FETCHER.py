@@ -1,5 +1,5 @@
 # providers/sync/_mod_FETCHER.py
-# CrossWatch - CrossWatch Fetcher sync module (history only)
+# CrossWatch - CrossWatch Fetcher sync module (history and progress)
 # Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from ._log import log as cw_log
 __VERSION__ = "0.1"
 __all__ = ["get_manifest", "FETCHERModule", "OPS"]
 
-_FEATURES = {"watchlist": False, "ratings": False, "history": True, "playlists": False}
+_FEATURES = {"watchlist": False, "ratings": False, "history": True, "progress": True, "playlists": False}
 _CAPABILITIES: dict[str, Any] = {
     "bidirectional": False,
     "provides_ids": True,
@@ -28,6 +28,15 @@ _CAPABILITIES: dict[str, Any] = {
         "event_history": True,
         "rewatches": {"read": True, "write": False, "account_gate": False},
     },
+    "progress": {
+        "read": True,
+        "write": False,
+        "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
+        "index_semantics": "present",
+        "observed_deletes": True,
+        "timestamp": True,
+        "late_positions": True,
+    },
 }
 
 
@@ -42,7 +51,7 @@ def get_manifest() -> Mapping[str, Any]:
         "features": dict(_FEATURES),
         "requires": [],
         "capabilities": _CAPABILITIES,
-        "description": "Netflix and other streaming services through the browser extension (history only).",
+        "description": "Netflix and other streaming services through the browser extension (history and progress).",
     }
 
 
@@ -93,12 +102,13 @@ class FETCHERModule:
         return {"history": ":".join([*(str(value or 0) for value in row), *waiting])}
 
     def build_index(self, feature: str) -> Mapping[str, dict[str, Any]]:
-        if feature != "history":
+        if feature not in ("history", "progress"):
             return {}
         from services import fetcher
 
-        out = fetcher.build_index(self.instance, events=bool(self.config.get("_cw_history_rewatches")), review=self._review())
-        cw_log("FETCHER", "history", "info", "index_done", count=len(out))
+        out = (fetcher.build_progress(self.instance) if feature == "progress" else
+               fetcher.build_index(self.instance, events=bool(self.config.get("_cw_history_rewatches")), review=self._review()))
+        cw_log("FETCHER", feature, "info", "index_done", count=len(out))
         return out
 
     def add(self, feature: str, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:

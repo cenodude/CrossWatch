@@ -1,6 +1,6 @@
 # services/fetcher_match.py
 # CrossWatch - Title and episode matching for CrossWatch Fetcher
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -275,14 +275,14 @@ def _save_mapping(conn: Any, mapped: Mapping[int, dict[str, Any] | None]) -> Non
 
 
 _PENDING_ENTRIES = ("SELECT id, season, number, title, show_title, season_label, m_state FROM rows WHERE instance=? AND service=? AND title_id=? "
-                    "AND detail_at>0 AND status NOT IN ('unfinished','extra')")
+                    "AND detail_at>0 AND status<>'extra' AND (status<>'unfinished' OR resume>=?)")
 
 
 def match_title(cfg: Mapping[str, Any], instance: str, service: str, title_id: str) -> None:
     key = (instance, service, title_id)
     with store.reading() as conn:
         title = conn.execute("SELECT * FROM titles WHERE instance=? AND service=? AND title_id=?", key).fetchone()
-        entries = conn.execute(_PENDING_ENTRIES, key).fetchall()
+        entries = conn.execute(_PENDING_ENTRIES, (*key, store.RESUME_FROM_PERCENT)).fetchall()
     if title is None or not entries:
         return
     kind = title["kind"]
@@ -329,8 +329,9 @@ def match_title(cfg: Mapping[str, Any], instance: str, service: str, title_id: s
 
 def _next(skip: set[tuple[str, str, str]]) -> tuple[str, str, str] | None:
     with store.reading() as conn:
-        rows = conn.execute("SELECT DISTINCT instance, service, title_id FROM rows WHERE status='matching' OR (status='playing' AND "
-                            "(match_state='' OR (kind='episode' AND m_state='' AND match_state<>'unclear'))) ORDER BY open_until DESC, watched_at DESC")
+        rows = conn.execute("SELECT DISTINCT instance, service, title_id FROM rows WHERE status='matching' OR ((status='playing' OR (status='unfinished' AND resume>=?)) AND "
+                            "(match_state='' OR (kind='episode' AND m_state='' AND match_state<>'unclear'))) ORDER BY open_until DESC, watched_at DESC",
+                            (store.RESUME_FROM_PERCENT,))
         return next((tuple(row) for row in rows if tuple(row) not in skip), None)
 
 

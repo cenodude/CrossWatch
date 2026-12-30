@@ -1,6 +1,6 @@
 # cw_platform/orchestrator/_completed_watches.py
 # Progress rows older than the last completed watch of the same title are not written.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -237,6 +237,21 @@ def new_plays_after_finish(sides: Sequence[tuple[set[str], Mapping[str, Any], Ma
             found |= removed
             released |= marks
     return replayed, released
+
+
+def with_late_positions(items: Mapping[str, Any], sent: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(items)
+    for key, current in held.items():
+        item, before = items.get(key), sent.get(key)
+        if not (isinstance(item, Mapping) and isinstance(before, Mapping) and isinstance(current, Mapping)):
+            continue
+        played, earlier, stamped = progress_time(item), progress_time(before), progress_time(current)
+        first, second = _percent(before), _percent(current)
+        if played is None or earlier is None or stamped is None or first is None or second is None:
+            continue
+        if earlier <= played <= stamped and _percent(item) != first and abs(first - second) < 1:
+            out[key] = {**item, "progress_at": datetime.fromtimestamp(stamped + 1, timezone.utc).isoformat().replace("+00:00", "Z")}
+    return out
 
 
 def without_older(items: Iterable[Any], held: Mapping[str, Any]) -> list[Any]:

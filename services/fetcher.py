@@ -1,6 +1,6 @@
 # services/fetcher.py
 # CrossWatch - Streaming history from CrossWatch Fetcher
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -316,10 +316,11 @@ def _cards(conn: sqlite3.Connection, instance: str, where: str, limit: int) -> l
 def _wants(conn: sqlite3.Connection, instance: str, service: str, now: int) -> dict[str, list[str]]:
     wants: dict[str, list[str]] = {}
     for title_id, video_id in conn.execute(
-            "SELECT title_id, video_id FROM entries WHERE instance=? AND service=? AND source='history' "
-            "AND (detail_at=0 OR ((progress IS NULL OR progress<?) AND detail_at<started_at+? AND detail_at<?)) "
-            "ORDER BY started_at DESC LIMIT ?",
-            (instance, service, store.WATCHED_PERCENT, DETAIL_SETTLE_SECONDS, now - DETAIL_RETRY_SECONDS, WANTS_LIMIT)):
+            "SELECT title_id, video_id FROM entries e WHERE instance=? AND service=? AND source='history' "
+            "AND (detail_at=0 OR ((progress IS NULL OR progress<watched_percent(instance)) AND detail_at<started_at+? AND detail_at<? "
+            "AND NOT EXISTS (SELECT 1 FROM entries n WHERE n.instance=e.instance AND n.service=e.service AND n.profile=e.profile "
+            "AND n.video_id=e.video_id AND n.started_at>e.started_at))) ORDER BY started_at DESC LIMIT ?",
+            (instance, service, DETAIL_SETTLE_SECONDS, now - DETAIL_RETRY_SECONDS, WANTS_LIMIT)):
         wants.setdefault(title_id, []).append(video_id)
     return wants
 
@@ -392,14 +393,18 @@ def _entry_kind(conn: sqlite3.Connection, instance: str, service: str, item: Map
     return "movie" if row["kind"] == "movie" else "episode"
 
 
-def _finished(row: Mapping[str, Any]) -> bool:
-    return (row["progress"] or 0) >= store.WATCHED_PERCENT
+def _finished(conn: sqlite3.Connection, instance: str, row: Mapping[str, Any]) -> bool:
+    return (row["progress"] or 0) >= store.watched_percent(conn, instance)
 
 
-def _drop_replaced(conn: sqlite3.Connection, key: tuple[str, str, str, str], started: int) -> None:
+def _drop_replaced(conn: sqlite3.Connection, key: tuple[str, str, str, str], started: int, progress: float | None) -> None:
     conn.execute(
         "DELETE FROM entries WHERE instance=? AND service=? AND profile=? AND video_id=? AND started_at<? "
-        "AND (progress<? OR detail_at=0)", (*key, started, store.WATCHED_PERCENT))
+        "AND (detail_at=0 OR (? AND progress<watched_percent(instance)))", (*key, started, (progress or 0) >= store.RESUME_FROM_PERCENT))
+
+
+def _resume(percent: float | None, at: int, now: int) -> float | None:
+    return percent if (percent or 0) >= store.RESUME_FROM_PERCENT and at >= now - store.RESUME_SECONDS else None
 
 
 def _put_history(conn: sqlite3.Connection, instance: str, service: str, profile: str, item: dict[str, Any], details: bool, now: int) -> bool:
@@ -409,24 +414,28 @@ def _put_history(conn: sqlite3.Connection, instance: str, service: str, profile:
     for row in known:
         if started in (row["started_at"], row["history_at"]):
             better = item["progress"] is not None and item["progress"] > (row["progress"] or 0)
-            if better and not details and not _finished(row):
-                conn.execute("UPDATE entries SET progress=?, watched_at=MAX(watched_at, ?) WHERE id=?", (item["progress"], item["watched_at"], row["id"]))
+            if better and not details and not _finished(conn, instance, row):
+                conn.execute("UPDATE entries SET progress=?, resume=?, watched_at=MAX(watched_at, ?) WHERE id=?",
+                             (item["progress"], _resume(item["progress"], item["watched_at"], now), item["watched_at"], row["id"]))
+                _drop_replaced(conn, key, row["started_at"], item["progress"])
             return False
         if row["source"] == "live" and row["started_at"] - LIVE_MARGIN_SECONDS <= started <= row["watched_at"] + LIVE_MARGIN_SECONDS:
-            open_row = _finished(row) or row["open_until"] > now
+            open_row = _finished(conn, instance, row) or row["open_until"] > now
             if open_row or not (details or (item["progress"] or 0) > (row["progress"] or 0)):
                 conn.execute("UPDATE entries SET history_at=? WHERE id=?", (started, row["id"]))
             else:
-                conn.execute("UPDATE entries SET source='history', history_at=NULL, started_at=?, watched_at=?, progress=?, detail_at=? WHERE id=?",
-                             (started, item["watched_at"], None if details else item["progress"], 0 if details else now, row["id"]))
+                conn.execute("UPDATE entries SET source='history', history_at=NULL, started_at=?, watched_at=?, progress=?, resume=COALESCE(?, resume), detail_at=? WHERE id=?",
+                             (started, item["watched_at"], None if details else item["progress"],
+                              None if details else _resume(item["progress"], item["watched_at"], now), 0 if details else now, row["id"]))
             return False
-    _drop_replaced(conn, key, started)
+    _drop_replaced(conn, key, started, None if details else item["progress"])
     store.put_title(conn, instance, service, item["title_id"], "movie" if item["kind"] == "movie" else "show",
                     item["title"] if item["kind"] == "movie" else item["show_title"], None if details else item["year"])
     conn.execute(
-        "INSERT INTO entries (instance, service, profile, video_id, title_id, kind, started_at, watched_at, progress, season, number, title, "
-        "show_title, season_label, detail_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (*key, item["title_id"], _entry_kind(conn, instance, service, item), started, item["watched_at"], None if details else item["progress"], item["season"], item["number"],
+        "INSERT INTO entries (instance, service, profile, video_id, title_id, kind, started_at, watched_at, progress, resume, season, number, title, "
+        "show_title, season_label, detail_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (*key, item["title_id"], _entry_kind(conn, instance, service, item), started, item["watched_at"], None if details else item["progress"],
+         None if details else _resume(item["progress"], item["watched_at"], now), item["season"], item["number"],
          item["title"], item["show_title"], item["season_label"], 0 if details else now))
     return True
 
@@ -472,19 +481,19 @@ def ingest_history(cfg: Mapping[str, Any], instance: str, payload: Mapping[str, 
 
 
 def _seen_before(conn: sqlite3.Connection, key: tuple[str, str, str, str], entry_id: int) -> bool:
-    return conn.execute("SELECT 1 FROM entries WHERE instance=? AND service=? AND profile=? AND video_id=? AND id<>? AND progress>=?",
-                        (*key, entry_id, store.WATCHED_PERCENT)).fetchone() is not None
+    return conn.execute("SELECT 1 FROM entries WHERE instance=? AND service=? AND profile=? AND video_id=? AND id<>? "
+                        "AND progress>=watched_percent(instance)", (*key, entry_id)).fetchone() is not None
 
 
-def _detail_progress(row: sqlite3.Row, found: Mapping[str, Any], again: bool) -> tuple[float | None, int]:
+def _detail_progress(row: sqlite3.Row, found: Mapping[str, Any], again: bool) -> tuple[float | None, int, float | None, float | None]:
     started, saved = row["started_at"], _moment(found.get("saved_at"))
     offset, runtime = _float(found.get("offset"), 0, 10**6), _float(found.get("runtime"), 1, 10**6)
     if saved is None or saved < started or offset is None or runtime is None:
-        return None, started
-    progress = min(100.0, offset / runtime * 100.0)
+        return None, started, None, None
+    progress = position = min(100.0, offset / runtime * 100.0)
     if again and saved - started < runtime * 0.5:
         progress = min(progress, (saved - started) / runtime * 100.0)
-    return progress, saved
+    return progress, saved, position, runtime
 
 
 def ingest_details(cfg: Mapping[str, Any], instance: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -521,25 +530,32 @@ def _apply_details(conn: sqlite3.Connection, instance: str, service: str, profil
         conn.execute("UPDATE titles SET state=? WHERE instance=? AND service=? AND title_id=? AND state=''", (state, *key))
     rows = conn.execute("SELECT * FROM entries WHERE instance=? AND service=? AND title_id=? AND profile=? AND source='history' "
                         "ORDER BY started_at DESC", (*key, profile)).fetchall()
+    played = dict(conn.execute("SELECT video_id, MAX(started_at) FROM entries WHERE instance=? AND service=? AND title_id=? AND profile=? AND source='live' "
+                               "GROUP BY video_id", (*key, profile)).fetchall())
     seen: set[str] = set()
     for row in rows:
         found = videos.get(row["video_id"])
         if row["video_id"] in seen or (row["detail_at"] and found is None):
             continue
         seen.add(row["video_id"])
-        if row["detail_at"] and _finished(row):
+        later = played.get(row["video_id"], 0) > row["started_at"]
+        if row["detail_at"] and (later or _finished(conn, instance, row)):
             continue
         if found is None:
             conn.execute("UPDATE entries SET detail_at=? WHERE id=?", (now, row["id"]))
             continue
-        again = _seen_before(conn, (instance, service, profile, row["video_id"]), row["id"])
-        progress, watched = _detail_progress(row, found, again)
+        video = (instance, service, profile, row["video_id"])
+        progress, watched, position, runtime = _detail_progress(row, {} if later else found, _seen_before(conn, video, row["id"]))
+        if progress is None and row["resume"] is not None and row["resume"] < store.watched_percent(conn, instance):
+            progress = row["resume"]
         season, number = _int(found.get("season"), 0, 9999), _int(found.get("number"), 1, 99999)
         fresh = (season, number) != (row["season"], row["number"])
         conn.execute(
-            "UPDATE entries SET detail_at=?, progress=?, watched_at=?, season=?, number=?, title=?, m_state=? WHERE id=?",
-            (now, progress, watched, season, number, (_text(found.get("title"), 300) if row["kind"] == "episode" else "") or row["title"],
+            "UPDATE entries SET detail_at=?, progress=?, resume=COALESCE(?, resume), duration=COALESCE(?, duration), watched_at=?, season=?, number=?, title=?, "
+            "m_state=? WHERE id=?",
+            (now, progress, _resume(position, watched, now), runtime, watched, season, number, (_text(found.get("title"), 300) if row["kind"] == "episode" else "") or row["title"],
              "" if fresh else row["m_state"], row["id"]))
+        _drop_replaced(conn, video, row["started_at"], progress)
 
 
 def report(cfg: Mapping[str, Any], instance: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -588,6 +604,7 @@ def ingest_live(cfg: Mapping[str, Any], instance: str, payload: Mapping[str, Any
     if state not in LIVE_STATES or item is None:
         raise FetcherError(400, "invalid_request", "This playback could not be read.")
     progress = item["progress"] if item["progress"] is not None else min(100.0, position / duration * 100.0) if position is not None and duration else None
+    reached = progress
     key, started = (instance, service, profile, item["video_id"]), item["started_at"]
     watched = max(min(_moment(payload.get("at")) or now, now), started)
     with store.writing() as conn:
@@ -604,19 +621,21 @@ def ingest_live(cfg: Mapping[str, Any], instance: str, payload: Mapping[str, Any
             progress = min(progress, (watched - started) / duration * 100.0)
         open_until = 0 if state == "stopped" else now + LIVE_OPEN_SECONDS
         if row is None:
-            _drop_replaced(conn, key, started)
             entry_id = conn.execute(
-                "INSERT INTO entries (instance, service, profile, video_id, title_id, kind, started_at, watched_at, progress, season, number, title, "
-                "show_title, season_label, source, detail_at, open_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'live',?,?)",
-                (*key, item["title_id"], _entry_kind(conn, instance, service, item), started, watched, progress, item["season"], item["number"], item["title"], item["show_title"],
+                "INSERT INTO entries (instance, service, profile, video_id, title_id, kind, started_at, watched_at, progress, resume, duration, season, number, title, "
+                "show_title, season_label, source, detail_at, open_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'live',?,?)",
+                (*key, item["title_id"], _entry_kind(conn, instance, service, item), started, watched, progress, _resume(reached, watched, now), duration, item["season"], item["number"],
+                 item["title"], item["show_title"],
                  item["season_label"], now, open_until)).lastrowid
         else:
             entry_id = row["id"]
-            if _finished(row) and row["open_until"] <= now:
+            if _finished(conn, instance, row) and row["open_until"] <= now:
                 conn.execute("UPDATE entries SET open_until=? WHERE id=?", (open_until, entry_id))
             else:
-                conn.execute("UPDATE entries SET source='live', progress=COALESCE(?, progress), watched_at=?, detail_at=?, open_until=? WHERE id=?",
-                             (progress, watched, now, open_until, entry_id))
+                conn.execute("UPDATE entries SET source='live', progress=COALESCE(?, progress), resume=COALESCE(?, resume), duration=COALESCE(?, duration), "
+                             "watched_at=?, detail_at=?, open_until=? WHERE id=?",
+                             (progress, _resume(reached, watched, now), duration, watched, now, open_until, entry_id))
+        _drop_replaced(conn, key, started, progress)
         if state == "stopped" and (progress or 0) < LIVE_MIN_PERCENT:
             conn.execute("DELETE FROM entries WHERE id=? AND source='live' AND history_at IS NULL", (entry_id,))
         full = conn.execute("SELECT * FROM rows WHERE id=?", (entry_id,)).fetchone()
@@ -684,6 +703,41 @@ def build_index(instance: str, *, events: bool, review: bool = False) -> dict[st
     return out
 
 
+def build_progress(instance: str) -> dict[str, dict[str, Any]]:
+    from cw_platform.run_control import raise_if_cancelled
+
+    if not store.path().exists():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    with store.reading() as conn:
+        limit = store.watched_percent(conn, instance)
+        for row in conn.execute("SELECT * FROM rows WHERE instance=? AND t_state<>'extra' AND (status='ready' OR progress>=? OR resume>=?) ORDER BY watched_at, id",
+                                (instance, limit, store.RESUME_FROM_PERCENT)):
+            raise_if_cancelled()
+            item = _identity(row)
+            if item is None:
+                continue
+            name = canonical_key(item)
+            if row["status"] == "ready" or (row["progress"] or 0) >= limit:
+                out.pop(name, None)
+            elif row["resume"] < limit:
+                item.update(progress_percent=round(row["resume"], 3), progress_at=iso(row["watched_at"]))
+                if row["duration"]:
+                    item.update(progress_ms=int(row["resume"] * row["duration"] * 10), duration_ms=int(row["duration"] * 1000))
+                out[name] = item
+    return out
+
+
+def set_watched_percent(instance: str, value: Any) -> int:
+    low, high = store.WATCHED_RANGE
+    percent = _int(value, low, high)
+    if percent is None:
+        raise FetcherError(400, "invalid_request", f"Choose a percentage from {low} to {high}.")
+    _change(instance, lambda block: block.__setitem__("watched_percent", percent))
+    wake()
+    return percent
+
+
 def confirm(instance: str, items: Iterable[Mapping[str, Any]]) -> int:
     chosen = {(canonical_key(item), item.get("watched_at")) for item in items}
     with store.writing() as conn:
@@ -712,6 +766,7 @@ def forget(instance: str, service: str = "") -> None:
     _change(instance, lambda block: block.__setitem__("services", {}))
 
 
-__all__ = ["FORMAT", "FetcherError", "MIN_VERSION", "PROVIDER", "SERVICES", "ask_check", "block_of", "browser_for_token", "build_index", "confirm", "connect_decide",
+__all__ = ["FORMAT", "FetcherError", "MIN_VERSION", "PROVIDER", "SERVICES", "ask_check", "block_of", "browser_for_token", "build_index", "build_progress", "confirm", "connect_decide",
            "connect_info", "connect_poll", "connect_start", "forget", "ingest_details", "ingest_history", "ingest_live", "is_configured", "item_of",
-           "last_asked", "plan", "remove_browser", "report", "seen", "service_settings", "set_service", "turn_off", "wake"]
+           "last_asked", "plan", "remove_browser", "report", "seen", "service_settings", "set_service",
+           "set_watched_percent", "turn_off", "wake"]

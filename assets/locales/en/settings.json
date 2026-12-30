@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "Counts as watched from",
       "chooseServices": "Your browser is connected. Turn on your services in the extension.",
       "check": "Check now",
       "turnOff": "Turn off",

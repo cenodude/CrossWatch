@@ -11,13 +11,13 @@ const instances=[{id:'default',label:'Default'},{id:'second',label:'Second'}];
 const none={ready:0,unclear_title:0,unclear_episode:0,no_progress:0,unfinished:0,reading:0,matching:0,playing:0,extra:0,total:0};
 
 function library(connected=true) {
-  const state={calls:[],decided:null,fail:false,service:{}};
+  const state={calls:[],decided:null,fail:false,service:{},percent:80};
   const services=()=>connected||state.kept?[
     {id:'netflix',label:'Netflix',history:true,live:true,tested:true,enabled:true,profile:'Sam',counts:{...none,ready:70,total:70},total:70,checked_at:1798489931,read_at:1798489931,full_done:1798489931,problem:null,...state.service},
     {id:'viaplay',label:'Viaplay',history:true,live:true,tested:false,enabled:true,profile:'Sam',counts:none,total:null,problem:'login'},
     {id:'crunchyroll',label:'Crunchyroll',history:true,live:true,tested:false,enabled:false,profile:'',counts:none,total:null,problem:null}]:[];
   const api=(path,body)=>{
-    if(path==='/status')return {instance:'default',connected,browsers:[],matching:false,services:services()};
+    if(path==='/status')return {instance:'default',connected,browsers:[],matching:false,services:services(),watched_percent:state.percent,watched_range:[50,95]};
     if(path==='/connect/abc'){
       if(body===null)return {name:'Chrome on Windows',code:'JULH9D',state:'waiting',instances};
       state.decided=body||'cancelled';
@@ -25,6 +25,7 @@ function library(connected=true) {
     }
     state.calls.push([path,body]);
     if(body?.enabled===false)state.service={enabled:false};
+    if(body?.watched_percent)state.percent=body.watched_percent;
     return {ok:true};
   };
   return {state,api};
@@ -75,6 +76,21 @@ for(const theme of ['original','flat-dark','flat-light'])for(const width of [110
   await rows.nth(0).locator('[data-do="off"]').click();
   await page.waitForFunction(()=>document.querySelectorAll('.fw-services li:first-child button').length===1);
   assert.deepEqual(state.calls,[['/service/netflix',{check:true}],['/service/netflix',{enabled:false}]]);
+});
+
+test('the percentage from which something counts as watched is saved',async t=>{
+  const {page,state}=await open(t),choice=page.getByLabel('Counts as watched from');
+  await choice.waitFor();
+  assert.equal(await choice.inputValue(),'80');
+  assert.deepEqual(await choice.locator('option').allTextContents(),['50%','55%','60%','65%','70%','75%','80%','85%','90%','95%']);
+  await choice.selectOption('90');
+  await page.waitForFunction(()=>!document.querySelector('.fw-services button[disabled]'));
+  assert.deepEqual(state.calls,[['/settings',{watched_percent:90}]]);
+  assert.equal(await choice.inputValue(),'90');
+  state.fail=true;
+  await choice.selectOption('60');
+  await page.locator('.fw-message:not([hidden])').waitFor();
+  assert.equal(await choice.inputValue(),'90');
 });
 
 test('removing asks first and a failed action is shown',async t=>{

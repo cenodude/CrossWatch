@@ -40,7 +40,7 @@ def app(config_base, tmp_path, monkeypatch):
             result = mutator(cfg)
         return cfg, result
 
-    for module in (fetcherAPI, match):
+    for module in (fetcherAPI, match, store):
         monkeypatch.setattr(module, "load_config", lambda: cfg)
     monkeypatch.setattr(fetcher, "update_config", update)
     monkeypatch.setattr(store, "CONFIG_BASE", lambda: config_base)
@@ -544,7 +544,7 @@ def test_normal_and_interactive_runs_take_turns_without_removing_anything(app):
 def test_import_from_provider_offers_the_connection_and_adds_its_history(app):
     fill(app)
     source = next(row for row in tracker_import.sources(app.cfg) if row["id"] == "FETCHER")
-    assert (source["label"], source["features"], [row["id"] for row in source["instances"]]) == ("Fetcher", ["history"], ["default"])
+    assert (source["label"], source["features"], [row["id"] for row in source["instances"]]) == ("Fetcher", ["history", "progress"], ["default"])
     chosen, _ = tracker_import.prepare(app.cfg, source="FETCHER", source_instance="default", instance="default", features=["history"])
     sync(app, chosen)
     assert len(tracker(app)) == 2
@@ -565,6 +565,215 @@ def test_a_file_from_the_first_version_keeps_its_entries(app):
     match.run_once()
     assert statuses(app)["Heat"] == "ready"
     assert send(app, [episode("e9", "Truth", at=NOW - DAY)], mode="recent").json()["added"] == 1
+
+
+def heat(offset, saved, title="Heat", runtime=10000):
+    return dict(id="m1", state="ok", title=title, year=1995, videos=[video("m1", offset=offset, runtime=runtime, saved=saved)])
+
+
+def start_heat(app, offset, at=NOW - DAY):
+    send(app, [film("m1", "Heat", at)], mode="recent")
+    details(app, heat(offset, at + offset))
+    match.run_once()
+
+
+def positions(app):
+    view = {**app.cfg, "_cw_readonly": True, "_cw_current_state_only": True}
+    return {item["title"]: item.get("progress_percent") for item in load_sync_ops("CROSSWATCH").build_index(view, feature="progress").values()}
+
+
+def both(remove=True):
+    chosen = pair(rewatches=False)
+    chosen["features"]["progress"] = {"enable": True, "add": True, "remove": remove}
+    return chosen
+
+
+def play(app, state="playing", position=4000.0, started=NOW, at=None, video="m1", title="Heat", duration=10000.0):
+    return app.post("live", {"service": "netflix", "profile": {"id": "p1"}, "state": state, "position": position, "duration": duration,
+                             "at": (at or app.clock.now) * 1000, **film(video, title, started)})
+
+
+def test_an_unfinished_title_is_progress_and_moves_to_history_when_finished(app):
+    start_heat(app, 4000)
+    found = list(fetcher.build_progress("default").values())
+    assert len(found) == 1 and "watched_at" not in found[0]
+    assert {key: found[0][key] for key in ("type", "ids", "progress_ms", "duration_ms", "progress_percent", "progress_at")} == {
+        "type": "movie", "ids": {"tmdb": "949"}, "progress_ms": 4_000_000, "duration_ms": 10_000_000, "progress_percent": 40.0, "progress_at": fetcher.iso(NOW - DAY + 4000)}
+    sync(app, both())
+    assert positions(app) == {"Heat": 40.0} and not tracker(app)
+    app.clock.now += DAY
+    send(app, [film("m1", "Heat", NOW)], mode="recent")
+    sync(app, both())
+    assert positions(app) == {"Heat": 40.0}
+    details(app, heat(6000, NOW + 2000))
+    sync(app, both())
+    assert positions(app) == {"Heat": 60.0} and len(rows(app)) == 1
+    send(app, [film("m1", "Heat", NOW + 7200)], mode="recent")
+    details(app, heat(9500, NOW + 9000))
+    sync(app, both())
+    assert positions(app) == {} and [item["title"] for item in tracker(app).values()] == ["Heat"]
+
+
+@pytest.mark.parametrize("elsewhere, expected", [(None, 60.0), (50.0, 50.0)])
+def test_a_position_read_late_is_sent_unless_someone_continued_elsewhere(app, elsewhere, expected):
+    start_heat(app, 4000)
+    sync(app, both())
+    view = {**app.cfg, "_cw_history_rewatches": False}
+    ops = load_sync_ops("CROSSWATCH")
+    held = next(iter(ops.build_index({**view, "_cw_readonly": True, "_cw_current_state_only": True}, feature="progress").values()))
+    changed = {} if elsewhere is None else {"progress_percent": elsewhere, "progress_ms": int(elsewhere * 100_000)}
+    ops.add(view, [{**held, **changed, "progress_at": fetcher.iso(NOW + 9000)}], feature="progress")
+    send(app, [film("m1", "Heat", NOW)], mode="recent")
+    details(app, heat(6000, NOW + 6000))
+    for _ in range(2):
+        sync(app, both())
+        assert positions(app) == {"Heat": expected}
+
+
+def test_progress_and_history_never_hold_the_same_watch(app):
+    fill(app)
+    done, going = fetcher.build_index("default", events=False), fetcher.build_progress("default")
+    assert {item["title"] for item in done.values()} == {"Secrets", "Heat"} and {item["title"] for item in going.values()} == {"Lies"}
+    lies = next(iter(going.values()))
+    assert (lies["show_ids"], lies["season"], lies["episode"], lies["ids"]) == ({"tmdb": "70523"}, 1, 2, {})
+
+
+def test_a_title_without_a_position_is_never_progress(app):
+    unknown(app, (1, 1, 0), (1, 3, 4000))
+    assert {row["status"] for row in rows(app)} == {"no_progress"} and fetcher.build_progress("default") == {}
+
+
+@pytest.mark.parametrize("days, sent", [(29, True), (31, False)])
+def test_only_recent_positions_are_sent_and_they_stay(app, days, sent):
+    searches = len(app.searches)
+    start_heat(app, 4000, NOW - days * DAY)
+    assert bool(fetcher.build_progress("default")) is sent and (len(app.searches) > searches) is sent
+    app.clock.now += 60 * DAY
+    assert bool(fetcher.build_progress("default")) is sent
+
+
+def test_opening_a_title_for_a_moment_keeps_its_position(app):
+    start_heat(app, 4000)
+    app.clock.now += 60
+    play(app, position=20.0, started=app.clock.now)
+    assert [item["progress_percent"] for item in fetcher.build_progress("default").values()] == [40.0]
+    app.clock.now += 30
+    play(app, "stopped", position=50.0, started=NOW + 60)
+    assert [item["progress_percent"] for item in fetcher.build_progress("default").values()] == [40.0] and len(rows(app)) == 1
+
+
+def test_a_player_that_starts_at_zero_keeps_the_known_position(app):
+    send(app, [film("m1", "Heat", NOW - 1500)], mode="recent")
+    details(app, heat(4000, NOW - 100))
+    match.run_once()
+    app.clock.now += 60
+    play(app, position=1.0, started=app.clock.now)
+    assert [item["progress_percent"] for item in fetcher.build_progress("default").values()] == [40.0] and len(rows(app)) == 1
+    app.clock.now += 60
+    play(app, position=4500.0, started=NOW + 60)
+    assert [item["progress_percent"] for item in fetcher.build_progress("default").values()] == [45.0]
+
+
+@pytest.mark.parametrize("percent, raised", [(60, True), (40, False)])
+def test_a_moved_position_with_the_same_date_is_not_older(percent, raised):
+    from cw_platform.orchestrator._completed_watches import with_late_positions
+
+    row = lambda value, at: {"type": "movie", "ids": {"tmdb": "949"}, "progress_percent": value, "progress_at": fetcher.iso(at)}
+    found = with_late_positions({"k": row(percent, NOW)}, {"k": row(40, NOW)}, {"k": row(40.4, NOW + 900)})
+    assert found["k"]["progress_at"] == fetcher.iso(NOW + 901 if raised else NOW)
+
+
+def test_live_playback_moves_the_position_and_never_finishes_the_older_row(app):
+    start_heat(app, 4000)
+    before = list(fetcher.build_progress("default"))
+    app.clock.now += DAY
+    started = app.clock.now
+    play(app, position=None, started=started)
+    details(app, heat(9900, started + 100))
+    assert [row["status"] for row in rows(app)] == ["playing", "unfinished"] and list(fetcher.build_progress("default")) == before
+    app.clock.now += 1000
+    play(app, position=5000.0, started=started)
+    assert [item["progress_ms"] for item in fetcher.build_progress("default").values()] == [5_000_000] and len(rows(app)) == 1
+    app.clock.now += 5000
+    play(app, "stopped", position=9900.0, started=started)
+    assert fetcher.build_progress("default") == {} and [row["status"] for row in rows(app)] == ["ready"]
+
+
+def test_an_older_position_is_not_asked_again_when_a_newer_watch_is_known(app):
+    start_heat(app, 4000, NOW - 7200)
+    app.clock.now += 2 * 3600
+    send(app, [film("m1", "Heat", NOW)], mode="recent")
+    assert app.post("plan").json()["services"]["netflix"]["wants"] == {"m1": ["m1"]}
+    details(app, heat(4000, NOW - 3600))
+    app.clock.now += 11 * 3600
+    details(app, heat(4000, NOW - 3600))
+    app.clock.now += 2 * 3600
+    assert len(rows(app)) == 2
+    assert app.post("plan").json()["services"]["netflix"]["wants"] == {}
+
+
+def test_a_finished_title_opened_again_is_not_progress(app):
+    fill(app)
+    app.clock.now += DAY
+    send(app, [film("m1", "Heat", NOW)], mode="recent")
+    details(app, heat(10100, NOW + 60, runtime=10200))
+    assert "Heat" not in {item["title"] for item in fetcher.build_progress("default").values()}
+
+
+def test_a_service_that_only_gives_a_percentage_has_progress(app):
+    assert app.turn_on("crunchyroll").status_code == 200
+    send(app, [{**film("m1", "Heat", NOW - DAY), "progress": 40}], service="crunchyroll")
+    match.run_once()
+    sync(app, both())
+    assert positions(app) == {"Heat": 40.0}
+
+
+@pytest.mark.parametrize("percent, status, progress, history", [(70, "ready", 0, 1), (80, "unfinished", 1, 0), (95, "unfinished", 1, 0)])
+def test_the_chosen_percentage_decides_without_reading_again(app, percent, status, progress, history):
+    start_heat(app, 7500)
+    changed = app.client.post("/api/import/fetcher/settings", json={"watched_percent": percent})
+    assert changed.json() == {"ok": True, "watched_percent": percent}
+    assert app.client.get("/api/import/fetcher/status").json()["watched_percent"] == percent
+    match.run_once()
+    assert rows(app)[0]["status"] == status
+    assert (len(fetcher.build_progress("default")), len(fetcher.build_index("default", events=False))) == (progress, history)
+
+
+def test_the_percentage_belongs_to_one_connection_and_has_limits(app):
+    assert app.client.get("/api/import/fetcher/status").json()["watched_percent"] == 80
+    for value in (49, 96, "x", None, True):
+        assert app.client.post("/api/import/fetcher/settings", json={"watched_percent": value}).status_code == 400
+    assert "watched_percent" not in app.cfg["fetcher"]
+    app.cfg["fetcher"]["instances"] = {"FETCHER-P01": {"label": "Other"}}
+    assert app.client.post("/api/import/fetcher/settings?instance=FETCHER-P01", json={"watched_percent": 60}).status_code == 200
+    with store.reading() as conn:
+        assert (store.watched_percent(conn, "default"), store.watched_percent(conn, "FETCHER-P01")) == (80, 60)
+
+
+def test_a_higher_percentage_keeps_synced_watches(app):
+    start_heat(app, 8500)
+    sync(app, pair(rewatches=False))
+    assert len(tracker(app)) == 1
+    app.client.post("/api/import/fetcher/settings", json={"watched_percent": 90})
+    result = sync(app, pair(rewatches=False))
+    assert result["removed"] == 0 and len(tracker(app)) == 1
+
+
+def test_a_file_without_positions_gets_them_from_the_known_percentages(app):
+    start_heat(app, 4000)
+    send(app, [film("m2", "Twin", NOW - 40 * DAY)], mode="recent")
+    details(app, dict(id="m2", state="ok", title="Twin", year=2001, videos=[video("m2", offset=50, saved=NOW - 40 * DAY + 50)]))
+    with store.writing() as conn:
+        conn.execute("UPDATE titles SET match_state='unclear', match='', reason='no_title' WHERE title='Twin'")
+        conn.execute("DROP VIEW rows")
+        conn.execute("ALTER TABLE entries DROP COLUMN resume")
+        conn.execute("ALTER TABLE entries DROP COLUMN duration")
+        conn.execute("PRAGMA user_version=3")
+    found = list(fetcher.build_progress("default").values())
+    assert [(item["title"], item["progress_percent"], "duration_ms" in item) for item in found] == [("Heat", 40.0, False)]
+    with store.reading() as conn:
+        assert conn.execute("SELECT match_state FROM titles WHERE title='Twin'").fetchone()[0] == "unclear"
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA
 
 
 def test_unreadable_file_is_an_error_and_never_an_empty_history(app):

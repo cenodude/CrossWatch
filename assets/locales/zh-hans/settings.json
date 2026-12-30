@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "视为已看完的最低进度",
       "chooseServices": "浏览器已连接。请在扩展中开启你的服务。",
       "check": "立即检查",
       "turnOff": "关闭",

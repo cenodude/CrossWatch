@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "Gilt als gesehen ab",
       "chooseServices": "Dein Browser ist verbunden. Schalte deine Dienste in der Erweiterung ein.",
       "check": "Jetzt prüfen",
       "turnOff": "Ausschalten",
