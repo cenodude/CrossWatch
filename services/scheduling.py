@@ -1,6 +1,6 @@
 # services/scheduling.py
 # CrossWatch - Scheduling module for automated sync tasks
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import random
@@ -14,6 +14,7 @@ from cw_platform.local_db import get_conn
 from cw_platform.run_control import consume_queue_stop_requested_at
 from services.scheduler_webhooks import (
     DEFAULT_WEBHOOKS,
+    keep_reported_failures,
     normalize_scheduler_webhooks,
     notify_scheduler_webhook,
     payload_format_label,
@@ -1334,6 +1335,7 @@ class SyncScheduler:
         self._log_webhook_state()
 
     def stop(self) -> None:
+        self._drop_inactive_failures()
         t = self._thread
         if not t or not t.is_alive():
             self._thread = None
@@ -1346,7 +1348,14 @@ class SyncScheduler:
             self._thread = None
         self._log("scheduler thread stopped", level="INFO")
 
+    def _drop_inactive_failures(self) -> None:
+        try:
+            keep_reported_failures(set(_task_targets(self._get_sched_cfg())))
+        except Exception:
+            pass
+
     def refresh(self) -> None:
+        self._drop_inactive_failures()
         self._poke.set()
         self._log_webhook_state()
         if not self._thread or not self._thread.is_alive():

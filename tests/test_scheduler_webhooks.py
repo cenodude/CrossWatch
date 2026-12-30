@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("config_base")
+
 
 def _mock_scheduler_webhook_dns(monkeypatch: pytest.MonkeyPatch, webhooks: Any, *addresses: str) -> None:
     resolved = addresses or ("93.184.216.34",)

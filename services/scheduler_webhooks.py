@@ -1,8 +1,10 @@
 # services/scheduler_webhooks.py
 # CrossWatch - outbound callbacks for scheduled sync runs
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -11,10 +13,14 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 
 from _logging import log as BASE_LOG
+from cw_platform.local_db.db import get_conn
 from cw_platform.public_url import public_url_allowed
 
 SCHEDULED_SYNC_MODES = {"standard", "advanced", "advanced_workflow"}
 EVENTS = {"start", "success", "failure"}
+REPORTED_FAILURES_KEY = "scheduler_webhook_failures"
+REPORTED_FAILURES_LIMIT = 500
+_REPORTED_FAILURES_LOCK = threading.Lock()
 PAYLOAD_FORMAT_LABELS = {
     "crosswatch": "CrossWatch JSON",
     "notifiarr": "Notifiarr Passthrough",
@@ -75,6 +81,11 @@ DEFAULT_WEBHOOKS: dict[str, Any] = {
     "alert_on_unresolved": False,
     "alert_on_watcher": False,
     "alert_on_provider_auth": False,
+    "notify_start": True,
+    "notify_success": True,
+    "notify_failure": True,
+    "success_only_changes": False,
+    "failure_once": False,
 }
 
 
@@ -85,6 +96,8 @@ def normalize_scheduler_webhooks(value: Any) -> dict[str, Any]:
     out["alert_on_unresolved"] = _as_bool(_first_set(src, "alert_on_unresolved", "alertOnUnresolved"), False)
     out["alert_on_watcher"] = _as_bool(_first_set(src, "alert_on_watcher", "alertOnWatcher"), False)
     out["alert_on_provider_auth"] = _as_bool(_first_set(src, "alert_on_provider_auth", "alertOnProviderAuth"), False)
+    for key in ("notify_start", "notify_success", "notify_failure", "success_only_changes", "failure_once"):
+        out[key] = _as_bool(src.get(key), DEFAULT_WEBHOOKS[key])
     out["url"] = _http_url_or_blank(src.get("url") or src.get("default_url"))
     out["base_url"] = _http_url_or_blank(src.get("base_url") or src.get("healthchecks_base_url"))
     for key in ("start_url", "success_url", "failure_url"):
@@ -158,6 +171,8 @@ def build_payload(
     context: dict[str, Any] | None,
     summary: dict[str, Any] | None,
     payload_format: str = "crosswatch",
+    *,
+    recovered: bool = False,
 ) -> dict[str, Any]:
     ctx = dict(context or {})
     snap = dict(summary or {})
@@ -183,6 +198,7 @@ def build_payload(
         "exit_code": exit_code,
         "summary": _summary_counts(snap),
         "notices": [str(note) for note in snap.get("notices") or [] if note][:10] or None,
+        "recovered": recovered or None,
     }
     payload = {k: v for k, v in payload.items() if v not in ("", None, {})}
     fmt = _payload_format(payload_format)
@@ -234,13 +250,85 @@ def resolve_completion_event(cfg: dict[str, Any] | None, summary: dict[str, Any]
 
     sch = (cfg or {}).get("scheduling") if isinstance(cfg, dict) else {}
     webhooks = normalize_scheduler_webhooks((sch if isinstance(sch, dict) else {}).get("webhooks"))
-    if not webhooks.get("alert_on_unresolved"):
+    if not webhooks["notify_failure"]:
         return "success"
+    unresolved = _as_int(snap.get("unresolved"), 0, minimum=0) > 0
+    errors = _as_int(snap.get("errors"), 0, minimum=0) > 0
+    if webhooks["alert_on_unresolved"]:
+        return "failure" if unresolved or errors else "success"
+    limited = webhooks["failure_once"] or webhooks["success_only_changes"] or not webhooks["notify_success"]
+    return "failure" if errors and limited else "success"
 
-    for key in ("unresolved", "errors"):
-        if _as_int(snap.get(key), 0, minimum=0) > 0:
-            return "failure"
-    return "success"
+
+def _run_key(context: dict[str, Any] | None) -> str:
+    ctx = context if isinstance(context, dict) else {}
+    mode = str(ctx.get("scheduler_mode") or "").strip().lower()
+    if mode == "advanced":
+        return f"job:{ctx.get('job_id') or ''}"
+    if mode == "advanced_workflow":
+        return f"step:{ctx.get('workflow_id') or ''}:{ctx.get('workflow_step_id') or ''}"
+    return mode
+
+
+def _failure_level(summary: dict[str, Any]) -> int:
+    if _as_int(summary.get("exit_code"), 0) != 0:
+        return 3
+    if _as_int(summary.get("errors"), 0) > 0:
+        return 2
+    return 1 if _as_int(summary.get("unresolved"), 0) > 0 else 3
+
+
+def _reported_failures() -> dict[str, int]:
+    try:
+        conn = get_conn()
+        if conn is None:
+            return {}
+        row = conn.execute("SELECT value_text FROM local_meta WHERE key=?", (REPORTED_FAILURES_KEY,)).fetchone()
+        saved = json.loads(row["value_text"]) if row is not None else {}
+    except Exception:
+        return {}
+    return {str(key): _as_int(value, 0) for key, value in saved.items()} if isinstance(saved, dict) else {}
+
+
+def _save_reported_failures(saved: dict[str, int]) -> None:
+    saved = dict(list(saved.items())[-REPORTED_FAILURES_LIMIT:])
+    try:
+        conn = get_conn()
+        if conn is None:
+            return
+        with conn:
+            conn.execute(
+                "INSERT INTO local_meta(key,value_text,value_type,updated_at) VALUES(?,?,'text',?) "
+                "ON CONFLICT(key) DO UPDATE SET value_text=excluded.value_text,updated_at=excluded.updated_at",
+                (REPORTED_FAILURES_KEY, json.dumps(saved, separators=(",", ":")), time.time_ns()),
+            )
+    except Exception as exc:
+        debug(f"Scheduler webhook: could not save the reported failure state, {type(exc).__name__}")
+
+
+def _remember_failure(run_key: str, level: int) -> None:
+    with _REPORTED_FAILURES_LOCK:
+        saved = _reported_failures()
+        if saved.get(run_key, 0) == level:
+            return
+        saved.pop(run_key, None)
+        if level:
+            saved[run_key] = level
+        _save_reported_failures(saved)
+
+
+def keep_reported_failures(active: set[str]) -> None:
+    with _REPORTED_FAILURES_LOCK:
+        saved = _reported_failures()
+        kept = {key: level for key, level in saved.items() if key in active}
+        if len(kept) < len(saved):
+            _save_reported_failures(kept)
+
+
+def _has_changes(summary: dict[str, Any]) -> bool:
+    totals = summary.get("run_totals")
+    counts = [_summary_counts(summary), totals if isinstance(totals, dict) else {}]
+    return any(_as_int(count.get(key), 0) > 0 for count in counts for key in ("added", "removed", "updated"))
 
 
 def notify_scheduler_webhook(
@@ -257,16 +345,46 @@ def notify_scheduler_webhook(
     sch = (cfg or {}).get("scheduling") if isinstance(cfg, dict) else {}
     sch = sch if isinstance(sch, dict) else {}
     webhooks = normalize_scheduler_webhooks(sch.get("webhooks"))
+    snap = summary if isinstance(summary, dict) else {}
+    run_key = _run_key(context)
+    once = bool(webhooks["enabled"] and webhooks["notify_failure"] and webhooks["failure_once"])
+    reported = 0
+    if event != "start":
+        if once:
+            reported = _reported_failures().get(run_key, 0)
+        else:
+            _remember_failure(run_key, 0)
+
     if not webhooks.get("enabled"):
         debug(f"Scheduler webhook {event}: not sent, webhooks are off")
         return False
 
+    recovered = event == "success" and reported > 0
+    if not recovered:
+        if not webhooks.get(f"notify_{event}", True):
+            debug(f"Scheduler webhook {event}: not sent, this message is off")
+            return False
+        if event == "success" and webhooks["success_only_changes"] and not _has_changes(snap):
+            debug("Scheduler webhook success: not sent, nothing changed")
+            return False
+
+    level = _failure_level(snap) if once and event == "failure" and not snap.get("cancelled") else 0
+    if level and level <= reported:
+        _remember_failure(run_key, level)
+        debug("Scheduler webhook failure: not sent, this failure was already reported")
+        return False
+
     url = callback_url(webhooks, event)
     if not url:
+        if recovered:
+            _remember_failure(run_key, 0)
         debug(f"Scheduler webhook {event}: not sent, no destination set for this event")
         return False
     fmt = str(webhooks.get("payload_format") or "crosswatch")
-    return _deliver(url, event, build_payload(event, context, summary, fmt), webhooks, log_fn)
+    sent = _deliver(url, event, build_payload(event, context, summary, fmt, recovered=recovered), webhooks, log_fn)
+    if sent and (level or recovered):
+        _remember_failure(run_key, level)
+    return sent
 
 
 def notify_health_webhook(
@@ -451,6 +569,9 @@ def _notification_text(payload: dict[str, Any]) -> tuple[str, str, list[tuple[st
         description = "Scheduled sync failed. Check the CrossWatch sync logs for details."
     elif event == "success":
         description = "Scheduled sync completed successfully."
+    if payload.get("recovered"):
+        title_event = "works again"
+        description = "Scheduled sync completed successfully after an earlier failure."
     return f"CrossWatch scheduled sync {title_event}", description, fields
 
 

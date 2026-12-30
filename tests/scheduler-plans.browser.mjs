@@ -1,6 +1,6 @@
 /* tests/scheduler-plans.browser.mjs */
 /* CrossWatch - Independent scheduler plan controls and save round trips */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
@@ -119,6 +119,46 @@ test("paused empty capture rows and workflow steps survive Save", async t => {
   for (const toggle of await captures.all()) assert.equal(await toggle.isChecked(), false);
   assert.equal(await step.isChecked(), false);
 });
+
+for (const width of [390, 1400]) {
+  test(`${width}px: webhook messages can be chosen and are saved`, async t => {
+    const {page, saved} = await fixture(t, width, {
+      enabled: true, mode: "daily_time", daily_time: "11:00", advanced: {enabled: false, jobs: []},
+      webhooks: {enabled: true, payload_format: "ntfy", url: "https://ntfy.sh/topic"}
+    });
+    const input = id => page.locator(`#schWebhook${id}`);
+    const row = id => page.locator(".sch-hook-events label", {has: input(id)});
+    const names = ["NotifyStart", "NotifySuccess", "SuccessOnlyChanges", "NotifyFailure", "AlertUnresolved", "FailureOnce"];
+    const state = () => Promise.all(names.map(name => input(name).isChecked()));
+    await page.waitForFunction(() => document.querySelector("#schWebhookUrl")?.value);
+    await page.evaluate(() => document.querySelector("#schWebhooks").classList.remove("hidden"));
+    assert.deepEqual(await state(), [true, true, false, true, false, false]);
+    assert.equal(await page.locator(".sch-hook-event").count(), 5);
+    const step = page.locator(".sch-adv-section", {has: page.locator(".sch-hook-events")});
+    assert.equal(await step.locator(".sch-help").count(), 1);
+    assert.match(await step.locator(".sch-help").getAttribute("title"), /Healthchecks/);
+    assert.deepEqual(await page.locator(".sch-hook-events input").evaluateAll(nodes => nodes.map(node => node.id.replace("schWebhook", ""))),
+      ["NotifySuccess", "SuccessOnlyChanges", "NotifyFailure", "AlertUnresolved", "FailureOnce", "NotifyStart", "AlertWatcher", "AlertProviderAuth"]);
+
+    await input("NotifySuccess").focus();
+    await page.keyboard.press("Space");
+    await row("SuccessOnlyChanges").waitFor({state: "hidden"});
+    await row("NotifyFailure").click({position: {x: 12, y: 12}});
+    await row("AlertUnresolved").waitFor({state: "hidden"});
+    await row("FailureOnce").waitFor({state: "hidden"});
+    await row("NotifyFailure").click({position: {x: 12, y: 12}});
+    await row("FailureOnce").click({position: {x: 12, y: 12}});
+    await row("NotifyStart").click({position: {x: 12, y: 12}});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+    await persist(page);
+    await page.waitForFunction(() => document.querySelector("#schWebhookUrl")?.value);
+    const hooks = saved().webhooks;
+    assert.deepEqual([hooks.notify_start, hooks.notify_success, hooks.success_only_changes, hooks.notify_failure, hooks.failure_once],
+      [false, false, false, true, true]);
+    assert.deepEqual(await state(), [false, false, false, true, false, true]);
+  });
+}
 
 for (const width of [390, 1400]) {
   for (const first of ["standard", "advanced"]) {

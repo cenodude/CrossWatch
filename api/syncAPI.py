@@ -882,7 +882,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
     scheduler_context = dict(overrides)
     scheduler_context["run_id"] = str(run_id)
     scheduler_webhook_cfg: dict[str, Any] | None = None
-    scheduler_start_sent = False
+    scheduler_started = False
     was_cancelled = False
     from cw_platform.log_context import log_run_id
     from cw_platform.event_archive.recorder import run_trigger
@@ -989,8 +989,9 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                 cfg = {**cfg, "sync": {**(cfg.get("sync") or {}), "dry_run": False}}
         scheduler_webhook_cfg = cfg if isinstance(cfg, dict) else {}
 
+        scheduler_started = True
         try:
-            scheduler_start_sent = notify_scheduler_webhook(
+            notify_scheduler_webhook(
                 scheduler_webhook_cfg,
                 "start",
                 scheduler_context,
@@ -998,7 +999,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                 log_fn=lambda msg: _append_log("SYNC", msg),
             )
         except Exception:
-            scheduler_start_sent = False
+            pass
 
         req_pair_id = ""
         try:
@@ -1180,7 +1181,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         _sync_progress_ui("[SYNC] exit code: 1")
     finally:
         try:
-            snap = _summary_snapshot()
+            snap = {**_summary_snapshot(), "run_totals": dict(run_totals)}
             exit_code = snap.get("exit_code")
             if exit_code is not None:
                 event = resolve_completion_event(scheduler_webhook_cfg, snap)
@@ -1191,7 +1192,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                     snap,
                     log_fn=lambda msg: _append_log("SYNC", msg),
                 )
-            elif scheduler_start_sent:
+            elif scheduler_started:
                 notify_scheduler_webhook(
                     scheduler_webhook_cfg,
                     "failure",
