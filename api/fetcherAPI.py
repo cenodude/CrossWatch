@@ -1,6 +1,6 @@
 # /api/fetcherAPI.py
 # CrossWatch - CrossWatch Fetcher endpoints for the browser extension and the review
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -267,7 +267,8 @@ def status(request: Request, instance: str = Query("default")) -> dict[str, Any]
             totals = store.counts(conn, inst)
     except store.StoreUnreadable as exc:
         raise _fail(exc) from exc
-    return {"instance": inst, "connected": bool(browsers), "browsers": browsers, "services": services, "counts": totals, "matching": busy()}
+    return {"instance": inst, "connected": bool(browsers), "browsers": browsers, "services": services, "counts": totals, "matching": busy(),
+            "watched_percent": store.percent_of(block), "watched_range": store.WATCHED_RANGE}
 
 
 @router.post(f"{APP_PATH}/service/{{service}}")
@@ -285,6 +286,15 @@ def service_change(service: str, request: Request, payload: dict[str, Any] = Bod
     except (FetcherError, store.StoreUnreadable) as exc:
         raise _fail(exc) from exc
     return {"ok": True}
+
+
+@router.post(f"{APP_PATH}/settings")
+def settings_change(request: Request, payload: dict[str, Any] = Body(...), instance: str = Query("default")) -> dict[str, Any]:
+    _, inst = _own(request, instance)
+    try:
+        return {"ok": True, "watched_percent": fetcher.set_watched_percent(inst, payload.get("watched_percent"))}
+    except FetcherError as exc:
+        raise _fail(exc) from exc
 
 
 @router.delete(f"{APP_PATH}/browser/{{browser}}")

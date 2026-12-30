@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "Tính là đã xem từ",
       "chooseServices": "Trình duyệt đã được kết nối. Hãy bật các dịch vụ trong tiện ích.",
       "check": "Kiểm tra ngay",
       "turnOff": "Tắt",

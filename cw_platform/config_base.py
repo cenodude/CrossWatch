@@ -583,7 +583,8 @@ DEFAULT_CFG: dict[str, Any] = {
 
     "fetcher": {
         "browsers": [],                                 # Approved browsers with CrossWatch Fetcher (token hashes only)
-        "services": {}                                  # Streaming services turned on in the extension
+        "services": {},                                 # Streaming services turned on in the extension
+        "watched_percent": 80                           # Watched from this percentage on (50-95)
     },
 
     "tracearr": {

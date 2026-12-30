@@ -177,6 +177,7 @@ html[data-cw-theme="flat-dark"] body #page-settings #auth-providers>.section,htm
 .fw-text small{color:var(--cw-theme-muted);font-size:13px}
 .fw-text small.fw-warn{color:var(--cw-theme-danger)}
 .fw-text progress{width:100%;height:4px;margin-top:4px;accent-color:var(--cw-theme-accent)}
+.fw-watched{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 .fw-buttons{display:flex;justify-content:flex-end;gap:8px}
 .fetcher-window .fw-icon{display:inline-flex;align-items:center;justify-content:center;width:38px;min-height:36px;margin:0;padding:0}
 .fetcher-window .fw-icon .material-symbols-rounded{font-size:18px}

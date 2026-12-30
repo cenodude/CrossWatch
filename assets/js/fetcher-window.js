@@ -45,7 +45,9 @@ function serviceState(service, seconds = Date.now() / 1000) {
 }
 
 export function mountFetcherWindow(host) {
-  host.innerHTML = `<p class="fw-message" role="alert" hidden></p><p class="fw-none" hidden></p><ul class="fw-services"></ul>`;
+  host.innerHTML = `<p class="fw-message" role="alert" hidden></p><p class="fw-none" hidden></p><ul class="fw-services"></ul>
+    <div class="fw-watched" hidden><label for="fetcher_watched">${FH("watchedFrom")}</label><select id="fetcher_watched"></select></div>`;
+  const watched = host.querySelector(".fw-watched"), percent = watched.querySelector("select");
   const message = host.querySelector(".fw-message"), none = host.querySelector(".fw-none"), list = host.querySelector(".fw-services");
   let instance = "default", status = null, busy = false, timer = 0, turn = 0, life = new AbortController();
 
@@ -62,6 +64,18 @@ export function mountFetcherWindow(host) {
     message.textContent = text;
   }
 
+  function renderPercent(shown) {
+    const [low, high] = status.watched_range, chosen = status.watched_percent;
+    const values = Array.from({length:Math.floor((high - low) / 5) + 1}, (_, index) => low + index * 5);
+    const options = [...new Set([...values, chosen])].sort((left, right) => left - right).map(value => `<option value="${value}">${value}%</option>`).join("");
+    watched.hidden = !shown;
+    if (percent.options.length && percent.value === String(chosen) && percent.disabled === busy) return;
+    percent.innerHTML = options;
+    percent.value = String(chosen);
+    percent.disabled = busy;
+    window.CW?.IconSelect?.enhance?.(percent, {className:"cw-plain-select"});
+  }
+
   function render() {
     const shown = status.services.filter(row => row.enabled || row.counts.total);
     list.innerHTML = shown.map(row => {
@@ -73,6 +87,7 @@ export function mountFetcherWindow(host) {
         ${state.busy ? `<progress${state.percent == null ? "" : ` max="100" value="${Math.round(state.percent)}"`}></progress>` : ""}</div>
         <span class="fw-buttons">${status.connected && row.enabled && row.history ? button("check", "refresh", "check") : ""}${row.enabled ? button("off", "power_settings_new", "turnOff") : ""}${button("forget", "delete", "forget")}</span></li>`;
     }).join("");
+    renderPercent(shown.length > 0);
     none.hidden = shown.length > 0;
     none.textContent = shown.length ? "" : status.connected ? F("chooseServices") : T("connections.auth.notConnected");
   }
@@ -114,20 +129,30 @@ export function mountFetcherWindow(host) {
     if (logos.length && status) render();
   }
 
+  async function change(path, body) {
+    say();
+    busy = true;
+    render();
+    let problem = "";
+    try { await request(path, body); }
+    catch (error) { problem = error.name === "AbortError" ? "" : error.message; }
+    busy = false;
+    await refresh();
+    if (problem) say(problem);
+  }
+
+  percent.addEventListener("change", () => {
+    if (busy || !status || Number(percent.value) === status.watched_percent) return;
+    status.watched_percent = Number(percent.value);
+    void change("/settings", {watched_percent:status.watched_percent});
+  });
+
   list.addEventListener("click", async event => {
     const button = event.target.closest("[data-service]");
     if (!button || busy) return;
     const {service, do:what} = button.dataset, name = status.services.find(row => row.id === service).label;
     if (what === "forget" && !(await (window.CW?.MobileUI?.ask || window.confirm)(F("forgetAsk", {name})))) return;
-    say();
-    busy = true;
-    render();
-    let problem = "";
-    try { await request(`/service/${encodeURIComponent(service)}`, {check:{check:true}, off:{enabled:false}, forget:{forget:true}}[what]); }
-    catch (error) { problem = error.name === "AbortError" ? "" : error.message; }
-    busy = false;
-    await refresh();
-    if (problem) say(problem);
+    await change(`/service/${encodeURIComponent(service)}`, {check:{check:true}, off:{enabled:false}, forget:{forget:true}}[what]);
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
@@ -139,6 +164,7 @@ export function mountFetcherWindow(host) {
         instance = next;
         status = null;
         list.innerHTML = "";
+        watched.hidden = true;
       }
       say();
       await refresh();

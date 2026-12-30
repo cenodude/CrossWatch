@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "視為已看完的最低進度",
       "chooseServices": "瀏覽器已連線。請在擴充功能中開啟你的服務。",
       "check": "立即檢查",
       "turnOff": "關閉",

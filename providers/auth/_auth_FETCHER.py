@@ -32,7 +32,7 @@ class FetcherAuth(AuthProvider):
         )
 
     def capabilities(self) -> dict[str, Any]:
-        return {"watchlist": False, "ratings": False, "history": True}
+        return {"watchlist": False, "ratings": False, "history": True, "progress": True}
 
     def get_status(self, cfg: Mapping[str, Any], *, instance_id: Any = None) -> AuthStatus:
         inst = normalize_instance_id(instance_id)

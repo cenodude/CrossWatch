@@ -16,7 +16,7 @@ import os
 import re
 import datetime as _dt
 
-from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
+from ._progress_completion import fcfg_for_progress_target, progress_caps_from_ops, resume_moved_keys, single_resume_per_show
 from ..run_control import cancel_requested
 from ..interactive_reads import read_once
 from ..matching_details import match_details
@@ -350,7 +350,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
-from ._completed_watches import load_completed, split_completed, without_older
+from ._completed_watches import load_completed, split_completed, with_late_positions, without_older
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
 from ._ignored_titles import IgnoredRun
@@ -1557,7 +1557,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dst_for_src = dict(dst_full or {})
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
-        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
+        late = progress_caps_from_ops(src_ops).get("late_positions") is True
+        adds, mirror_removes = diff_progress(with_late_positions(src_idx, prev_src, dst_for_src) if late else src_idx, dst_for_src,
+                                             fcfg=dst_progress_fcfg, target_idx=dst_full)
         if dst == "CROSSWATCH":
             adds = without_older(adds, dst_for_src)
         

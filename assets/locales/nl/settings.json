@@ -2066,6 +2066,7 @@
       }
     },
     "fetcher": {
+      "watchedFrom": "Telt als bekeken vanaf",
       "chooseServices": "Je browser is gekoppeld. Zet je diensten aan in de extensie.",
       "check": "Nu controleren",
       "turnOff": "Uitzetten",
