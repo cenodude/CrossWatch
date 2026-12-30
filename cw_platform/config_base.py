@@ -84,6 +84,11 @@ DEFAULT_SCHEDULER_WEBHOOKS: dict[str, Any] = {
     "alert_on_unresolved": False,
     "alert_on_watcher": False,
     "alert_on_provider_auth": False,
+    "notify_start": True,
+    "notify_success": True,
+    "notify_failure": True,
+    "success_only_changes": False,
+    "failure_once": False,
 }
 
 _ENC_PREFIX = "enc:v1:"
@@ -1467,6 +1472,9 @@ def _normalize_scheduler_webhooks(value: Any) -> dict[str, Any]:
     out["alert_on_provider_auth"] = _scheduler_webhook_flag(
         src.get("alert_on_provider_auth") if src.get("alert_on_provider_auth") is not None else src.get("alertOnProviderAuth")
     )
+    for key in ("notify_start", "notify_success", "notify_failure", "success_only_changes", "failure_once"):
+        if src.get(key) is not None:
+            out[key] = _scheduler_webhook_flag(src[key])
     out["url"] = _http_url_or_blank(src.get("url") or src.get("default_url"))
     out["base_url"] = _http_url_or_blank(src.get("base_url") or src.get("healthchecks_base_url"))
     for key in ("start_url", "success_url", "failure_url"):
