@@ -1,6 +1,6 @@
 /* assets/js/logs.js */
 /* CrossWatch - Raw diagnostic log reader and issue exports */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import {pageBackLink} from './page-return.js';
 
@@ -222,7 +222,7 @@ const LogsPage = {
           if(!sid)return;const full=button.hasAttribute('data-copy-full')||button.hasAttribute('data-download-full'),target=sid;
           const downloadUrl=url(`/${encodeURIComponent(target)}/download`,{raw:'true',header:String($('[data-report-header]').checked),...(full?{}:{q:query,level,provider,...scope()})});
           const load=fetch(downloadUrl,{cache:'no-store'}).then(res=>{if(!res.ok)throw new Error(T("logs.exportFailed"));return res.text();});
-          if(button.hasAttribute('data-copy')||button.hasAttribute('data-copy-full')){const ok=window.cwCopyTextFrom?await window.cwCopyTextFrom(load):await load.then(text=>navigator.clipboard.writeText(text).then(()=>true));if(alive){if(ok)copied(button,full);else notice(T("logs.copyFailed"));}}
+          if(button.hasAttribute('data-copy')||button.hasAttribute('data-copy-full')){const ok=await window.cwCopyTextFrom?.(load);if(alive){if(ok)copied(button,full);else notice(T("logs.copyFailed"));}}
           else{const text=await load;if(!alive)return;const object=URL.createObjectURL(new Blob([text],{type:'text/plain'})),link=document.createElement('a');link.href=object;link.download=`crosswatch-${channel}-${target}.log`;link.click();setTimeout(()=>URL.revokeObjectURL(object),1000);}
         }
       }catch(error){if(alive)notice(error.message);}

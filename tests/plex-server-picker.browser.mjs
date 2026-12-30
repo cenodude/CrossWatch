@@ -1,6 +1,6 @@
 /* tests/plex-server-picker.browser.mjs */
-/* CrossWatch - Plex server addresses are shown as text and never as HTML. */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* CrossWatch - Plex server addresses stay text and Plex warnings stay in the Plex window. */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
@@ -55,4 +55,40 @@ test("normal servers keep their address, label and order", async t => {
     {value: "https://192.168.1.5:32400", label: "https://192.168.1.5:32400 \u2014 local, direct, https, private"},
     {value: "http://192.168.1.5:32400", label: "http://192.168.1.5:32400 \u2014 local, direct, http, private"},
   ]);
+});
+
+test("a late Plex server check only changes the Plex window", async t => {
+  const browser = await chromium.launch({headless: true});
+  t.after(() => browser.close());
+  const tab = await browser.newPage();
+  let reachable = false;
+  await tab.route("**/*", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/assets/")) {
+      try { return route.fulfill({body: await readFile(new URL(".." + path, import.meta.url)), contentType: "text/javascript"}); }
+      catch { return route.fulfill({status: 404, body: ""}); }
+    }
+    if (path === "/api/config") return route.fulfill({json: {plex: {account_token: "token", server_url: "http://plex.test:32400"}}});
+    if (path === "/api/plex/pms/probe") return route.fulfill({json: {reachable, server_url: "http://plex.test:32400"}});
+    if (path.startsWith("/api/")) return route.fulfill({json: {}});
+    return route.fulfill({contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><style>.hidden{display:none}</style></head><body>
+      <div hidden class="cw-connection-modal-panel" data-cw-connection-provider="plex"><span class="cw-connection-footer-warn hidden"></span></div>
+      <div class="cw-connection-modal-panel" data-cw-connection-provider="simkl"><span>SIMKL</span><span class="cw-connection-footer-warn"></span></div>
+      <script>window.CW={};window.registerSettingsCollector=()=>{};</script>
+      <script src="/assets/auth/auth.shared.js"></script><script src="/assets/auth/auth.plex.js"></script></body></html>`});
+  });
+  await tab.goto("https://picker.test/");
+  await tab.waitForTimeout(1200);
+  const probe = () => tab.evaluate(async () => {
+    await window.plexProbePmsReachability();
+    return Object.fromEntries([...document.querySelectorAll(".cw-connection-modal-panel")].map(panel => [panel.dataset.cwConnectionProvider, panel.querySelector(".cw-connection-footer-warn").textContent]));
+  });
+  const failed = await probe();
+  assert.equal(failed.simkl, "");
+  assert.match(failed.plex, /PMS is not reachable/);
+  await tab.evaluate(() => window.CW.AuthShared.showConnectionWarning("SIMKL problem", document.querySelector("[data-cw-connection-provider=simkl]")));
+  reachable = true;
+  const passed = await probe();
+  assert.equal(passed.plex, "");
+  assert.match(passed.simkl, /SIMKL problem/);
 });

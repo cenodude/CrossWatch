@@ -1,6 +1,6 @@
 /* assets/css/user-profile-wizard.css */
 /* CrossWatch - User profile wizard */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 html.cw-upw-lock{overflow:hidden}
 .cw-upw-overlay{--upw-accent:var(--cw-theme-accent,#7c5cff);--upw-good:var(--cw-theme-good,#4dcc96);--upw-danger:var(--cw-theme-danger,#ff6b81);--upw-warn:var(--cw-theme-warning,#ffb84d);--upw-text:var(--cw-theme-text,#f1f3f5);--upw-muted:var(--cw-theme-muted,#9299a6);--upw-border:var(--cw-theme-border,rgba(255,255,255,.1));--upw-border-strong:var(--cw-theme-border-strong,rgba(255,255,255,.2));--upw-surface:var(--cw-theme-surface,#0b0e13);--upw-raised:var(--cw-theme-surface-raised,#12161d);--upw-input:var(--cw-theme-input,#0d1016);--upw-tint:color-mix(in srgb,var(--upw-accent) 12%,transparent);--upw-ring:color-mix(in srgb,var(--upw-accent) 55%,transparent);--upw-good-tint:color-mix(in srgb,var(--upw-good) 12%,transparent);--upw-selected-bg:var(--cw-page-selected-bg,var(--upw-tint));--upw-selected-border:var(--cw-page-selected-border,color-mix(in srgb,var(--upw-accent) 50%,transparent));--upw-control:var(--cw-page-control-bg,var(--upw-input));--upw-hover:var(--cw-page-hover-bg,color-mix(in srgb,var(--upw-text) 6%,transparent));--upw-control-radius:var(--cw-page-control-radius,10px);--upw-radius:12px;--upw-ease:cubic-bezier(.2,.8,.2,1);position:fixed;inset:0;z-index:10045;display:grid;place-items:center;padding:24px;background:var(--cw-page-overlay-dim,#0009);color:var(--upw-text);font-family:inherit;text-align:left}
 .cw-upw-overlay *,.cw-upw-overlay *::before,.cw-upw-overlay *::after{box-sizing:border-box}
@@ -39,6 +39,7 @@ html.cw-upw-lock{overflow:hidden}
 .cw-upw-step-text{display:grid;gap:1px;min-width:0}
 .cw-upw-step-text strong{color:inherit;font-size:14px;font-weight:500}
 .cw-upw-step-text small{overflow:hidden;color:var(--upw-muted);font-size:12px;font-weight:400;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:761px) and (max-width:1180px){.cw-upw-step-text small{white-space:normal}}
 .cw-upw-step.is-current{background:color-mix(in srgb,var(--upw-text) 7%,transparent);color:var(--upw-text)}
 .cw-upw-step.is-current .cw-upw-step-dot{border-color:var(--upw-accent);color:var(--upw-accent)}
 .cw-upw-steps.is-tabs .cw-upw-step.is-current .cw-upw-step-dot{color:var(--upw-text)}

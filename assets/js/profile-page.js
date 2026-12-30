@@ -9610,7 +9610,7 @@
       }
       renderNowPlaying(nowPlayingPayload);
       renderHubSummary();
-      if (mobilePaging.matches && tabs) {
+      if (tabs) {
         const box = tabs.getBoundingClientRect();
         const spot = btn.getBoundingClientRect();
         tabs.scrollLeft = Math.max(0, tabs.scrollLeft + spot.left - box.left - (box.width - spot.width) / 2);

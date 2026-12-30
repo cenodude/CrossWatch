@@ -1,6 +1,6 @@
 // tests/main-actions.browser.mjs
 // CrossWatch - Sync Hub action alignment across available widths
-// Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+// Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +47,7 @@ for(const theme of ['original','flat-dark','flat-light']) test(`Sync Hub actions
     await page.setViewportSize({width,height:900});
     const boxes=await page.locator('.action-buttons').evaluate(el=>({row:el.getBoundingClientRect().toJSON(),buttons:[...el.children].map(b=>({text:b.textContent.trim(),box:b.getBoundingClientRect().toJSON(),margin:getComputedStyle(b).marginInlineStart}))}));
     const [sync,details,analyzer,events,exporter]=boxes.buttons.map(button=>button.box);
-    if(width>=1000){
+    if(width>760){
       const row=await page.locator('.action-row').evaluate(el=>{
         const box=el.getBoundingClientRect(),style=getComputedStyle(el);
         return {left:box.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft),right:box.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight)};

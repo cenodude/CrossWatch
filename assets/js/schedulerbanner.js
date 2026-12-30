@@ -1,5 +1,5 @@
 /* assets/js/schedulerbanner.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (()=>{
   if (window.__SCHED_BANNER_INIT__) return;
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
@@ -60,6 +60,8 @@
 #ops-card .cw-split-run .btn{min-height:44px!important;height:44px!important;}
 #ops-card .cw-split-run .cw-split-main{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;min-width:146px!important;white-space:nowrap!important;line-height:1!important;}
 #ops-card .action-buttons :is(.cw-hub-action,.cw-split-main,.cw-split-edge){box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;height:46px!important;min-height:46px!important;line-height:1!important;vertical-align:middle!important;font-family:inherit!important;font-size:14px!important;font-weight:600!important;letter-spacing:0!important;}
+@media(min-width:761px) and (max-width:1180px){#ops-card .action-row{padding-inline:0!important;}@container sync-actions (max-width:849px){html body #ops-card .action-buttons .btn.cw-hub-action{min-width:0!important;gap:7px!important;padding:0 10px!important;}#ops-card .action-buttons .cw-split-run .cw-split-main{min-width:0!important;}}
+@container sync-actions (max-width:780px){#ops-card .action-buttons{gap:4px!important;}html body #ops-card .action-buttons .btn.cw-hub-action{padding:0 8px!important;}#ops-card .action-buttons :is(.cw-hub-tools-start,.cw-hub-tools-start~.cw-hub-action)>.cw-action-icon{display:none!important;}}}
 #ops-card .action-buttons .cw-split-edge{width:46px!important;min-width:46px!important;padding:0!important;}
 #ops-card .action-buttons :is(.cw-hub-action,.cw-split-main,.cw-split-edge)>span{display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1!important;margin:0!important;position:static!important;transform:none!important;}
 #ops-card .action-buttons .material-symbols-rounded{width:24px!important;min-width:24px!important;height:24px!important;font-size:22px!important;line-height:24px!important;text-align:center!important;overflow:hidden!important;font-variation-settings:"FILL" 0,"wght" 450,"GRAD" 0,"opsz" 24!important;}

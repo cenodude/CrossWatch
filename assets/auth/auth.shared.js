@@ -139,8 +139,8 @@
   const CONNECTION_WARN_VISIBLE_MS = 10000;
   const CONNECTION_WARN_FADE_MS = 700;
 
-  function connectionWarnNodes() {
-    const all = [...d.querySelectorAll(".cw-connection-footer-warn")];
+  function connectionWarnNodes(root = d) {
+    const all = [...root.querySelectorAll(".cw-connection-footer-warn")];
     const visible = all.filter((node) => node.offsetParent !== null);
     return visible.length ? visible : all;
   }
@@ -156,14 +156,14 @@
     node.textContent = "";
   }
 
-  function clearConnectionWarnings() {
-    d.querySelectorAll(".cw-connection-footer-warn").forEach(clearConnectionWarning);
+  function clearConnectionWarnings(root = d) {
+    root?.querySelectorAll(".cw-connection-footer-warn").forEach(clearConnectionWarning);
   }
 
-  function showConnectionWarning(message) {
+  function showConnectionWarning(message, root = d) {
     const text = txt(message);
-    if (!text) return false;
-    const nodes = connectionWarnNodes();
+    if (!text || !root) return false;
+    const nodes = connectionWarnNodes(root);
     if (!nodes.length) return false;
     nodes.forEach((node) => {
       clearTimeout(node.__cwWarnFade);

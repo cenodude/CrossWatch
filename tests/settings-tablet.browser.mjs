@@ -1,6 +1,6 @@
 /* tests/settings-tablet.browser.mjs */
 /* CrossWatch - Settings card layouts on tablets and narrow screens */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
 import test from "node:test";
@@ -93,7 +93,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) {
     const page = await open(t, theme);
     await select(page, "app", "ui");
     const switches = page.getByRole("switch");
-    assert.equal(await switches.count(), 10);
+    assert.equal(await switches.count(), 8);
     assert.equal(await page.locator('.cw-app-ui-layout input:checked').count(), 8);
     const watchlist = page.getByRole("switch", {name: "Watchlist widget", exact: true});
     await page.evaluate(() => {

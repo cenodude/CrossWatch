@@ -296,6 +296,7 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 @media (max-width:980px){#sec-scheduling .sch-std-head{grid-template-columns:1fr;padding-bottom:4px}#sec-scheduling .sch-std-head .cx-toggle{justify-self:start}#sec-scheduling .sch-std-inline{grid-template-columns:1fr}.sch-adv .cw-panel-head{grid-template-columns:1fr}.sch-adv .cw-panel-head .cx-toggle{justify-self:start}}
 @media (max-width:760px){#schAdv button:not(.sch-remove-btn):not(.sch-help){min-width:44px;min-height:44px}#schAdv .btn.ghost.sch-remove-btn{width:32px;min-width:32px;height:32px;min-height:32px}.sch-adv td[data-label="Days"]{min-width:0}.sch-adv .chipdays{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}.sch-adv .chipdays label{width:100%;min-height:44px}.sch-adv *{min-width:0;box-sizing:border-box}.sch-adv :is(.sch-adv-section,.sch-workflow-card){margin-inline:0!important;padding:12px}.sch-adv :is(.sch-adv-section-head,.sch-plan-summary){flex-wrap:wrap}.sch-adv :is(.cw-panel-head,.sch-adv-section,.sch-workflow-card,.sch-workflow-steps,.sch-card-head-copy){grid-template-columns:minmax(0,1fr)}.sch-adv :is(input,select,.cw-icon-select){max-width:100%}.sch-adv .sch-workflow-step{grid-template-columns:24px minmax(0,1fr) auto auto}.sch-adv .sch-workflow-step .cw-icon-select{grid-column:1/-1}.sch-adv .sch-adv-section-copy{overflow-wrap:anywhere}#sec-scheduling .sch-std-title{font-size:22px}#sec-scheduling .sch-std-wizard{padding:0 16px 16px}.sch-adv .cw-panel-head{padding:16px}.sch-adv-head-title{font-size:22px}.sch-adv .cw-panel-head .cx-toggle{margin-top:10px}.sch-workflow-top{grid-template-columns:1fr}.sch-workflow-actions{justify-content:flex-start}.sch-workflow-controls{justify-content:flex-start}.sch-workflow-controls select,.sch-workflow-controls input{width:100%!important}.sch-workflow-step{grid-template-columns:24px 30px minmax(0,1fr) auto auto;width:auto}}
 .sch-webhooks .sch-adv-head-copy p{max-width:none}
+.sch-adv .sch-cell-head{display:none}
 .sch-adv .sch-event-cell-head{display:none;align-items:center;min-height:24px}
 .sch-adv .sch-event-cell-head .sch-help{width:22px;height:22px;min-width:22px}
 .sch-adv .sch-event-cell-head .sch-help::before{font-size:17px}
@@ -320,6 +321,43 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 .sch-adv .sch-event-table td[data-label="Guardrails"] .field-mini{gap:2px}
 .sch-adv .sch-event-table td[data-label="Guardrails"] .field-mini .subnote{min-height:0;font-size:9px;letter-spacing:.04em;white-space:nowrap}
 .sch-adv .sch-event-table td[data-label="Guardrails"] input{padding:0 8px}
+}
+@media (min-width:761px) and (max-width:980px){
+.sch-adv table:not(.sch-event-table),.sch-adv table:not(.sch-event-table) tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.sch-adv table:not(.sch-event-table) thead{display:none}
+.sch-adv table:not(.sch-event-table) tbody tr:not(.capture-detail-row){display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border:1px solid var(--sch-border-soft);border-radius:16px}
+.sch-adv table:not(.sch-event-table) tr:not(.capture-detail-row)>td{display:grid;align-content:space-between;gap:6px;width:auto;min-width:0;padding:8px;border:none;border-radius:0}
+.sch-adv .sch-cell-head{display:flex;align-items:center;min-height:24px}
+.sch-adv .sch-cell-head .sch-help{width:22px;height:22px;min-width:22px}
+.sch-adv .sch-cell-head .sch-help::before{font-size:17px}
+.sch-adv .field-mini.control-align .subnote{display:none}
+.sch-adv .capture-provider-stack .subnote{min-height:24px}
+.sch-adv .capture-provider-stack>:first-child .subnote{visibility:hidden}
+.sch-adv td[data-label="Provider"]>.sch-cell-head{position:absolute;top:8px;left:8px}
+.sch-adv table:not(.sch-event-table) td[data-label="Sync pair"]{grid-column:span 6}
+.sch-adv table:not(.sch-event-table) td:is([data-label="Time"],[data-label="After"]){grid-column:span 3}
+.sch-adv table:not(.sch-event-table) td[data-label="After"]{order:1}
+.sch-adv table:not(.sch-event-table) td[data-label="Days"]{grid-column:span 9;order:2}
+.sch-adv table:not(.sch-event-table) td[data-label="Active"]{grid-column:span 2;order:3;justify-items:start}
+.sch-adv table:not(.sch-event-table) td:is([data-label="Remove"],[data-label="Actions"]){order:4;align-content:end;justify-items:end}
+.sch-adv table:not(.sch-event-table) td[data-label="Provider"]{grid-column:span 9}
+.sch-adv table:not(.sch-event-table) td[data-label="Provider"] .stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]{grid-column:span 3}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]~td[data-label="Days"]{grid-column:span 6}
+.sch-adv table:not(.sch-event-table) td[data-label="Feature"]~td[data-label="Active"]{grid-column:span 1}
+.sch-adv table:not(.sch-event-table) td[data-label="Actions"]{grid-column:span 2}
+.sch-adv .chipdays{flex-wrap:nowrap;gap:6px;width:100%}
+.sch-adv .chipdays label{flex:1 1 0;width:auto;min-width:0;padding:0 2px}
+.sch-adv .sch-event-table td[data-label="Source"]{grid-column:span 8}
+.sch-adv .sch-event-table td[data-label="Source"] .stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sch-adv .sch-event-table td[data-label="Event"]{grid-column:span 4}
+.sch-adv .sch-event-table td[data-label="Filters"]{grid-column:span 5}
+.sch-adv .sch-event-table td[data-label="Action"]{grid-column:span 7}
+.sch-adv .sch-event-table td[data-label="Guardrails"]{grid-column:span 9}
+.sch-adv .sch-event-table td[data-label="Active"]{grid-column:span 2}
+.sch-adv :is(.sch-workflow-card,.sch-workflow-steps){grid-template-columns:minmax(0,1fr)}
+.sch-adv .sch-workflow-top{grid-template-columns:minmax(0,1fr) auto}
+.sch-adv .sch-workflow-step{grid-template-columns:26px 32px minmax(0,1fr) auto auto;width:100%;box-sizing:border-box}
 }
 .sch-hook-services{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .sch-hook-service{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;min-height:76px;padding:12px 14px;border:1px solid var(--sch-border);border-radius:14px;background:var(--sch-card-bg);color:var(--sch-fg);font:inherit;text-align:left;cursor:pointer;transition:border-color .14s ease,box-shadow .14s ease}
@@ -1158,11 +1196,13 @@ const ensureStdEnabledToggle = () => {
     return head;
   };
   const fieldMiniHelp = (label, control, helpKey) => stackWrap("field-mini", helpHead(label, helpKey), control);
-  const eventCell = (label, helpKey, ...children) => {
+  const headedCell = (headClass) => (label, helpKey, ...children) => {
     const head = helpHead(colCaption(label), helpKey);
-    head.classList.add("sch-event-cell-head");
+    head.classList.add(headClass);
     return tdCell(label, head, ...children);
   };
+  const eventCell = headedCell("sch-event-cell-head");
+  const planCell = headedCell("sch-cell-head");
   const setWebhookToggleState = (input, on) => {
     const toggle = input?.closest(".cx-toggle");
     if (!toggle) return;
@@ -1938,16 +1978,16 @@ const ensureStdEnabledToggle = () => {
     del.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">close</span>`;
     del.onclick = () => { _jobs = _jobs.filter(x => x !== j); renderJobs(); };
 
-    const tdDays = tdCell("Days", wrap);
+    const tdDays = planCell("Days", "time_days", wrap);
     tr.append(
-      tdCell("Sync pair", ...withLastRun(`job:${j.id}`, true, enhanceIconSelect(sel, (value, option) => {
+      planCell("Sync pair", "time_pair", ...withLastRun(`job:${j.id}`, true, enhanceIconSelect(sel, (value, option) => {
         const data = pairOptionData(value);
         return data ? { ...data, disabled: !!option?.disabled } : null;
       }))),
-      tdCell("Time", t),
+      planCell("Time", "time_time", t),
       tdDays,
-      tdCell("After", sa),
-      tdCell("Active", c),
+      planCell("After", "time_after", sa),
+      planCell("Active", "", c),
       tdCell("Remove", del)
     );
     return tr;
@@ -2097,17 +2137,17 @@ const ensureStdEnabledToggle = () => {
     };
 
     tr.append(
-      tdCell("Provider", ...withLastRun(`capture:${job.id}`, false, stackWrap("stack two capture-provider-stack",
+      planCell("Provider", "capture_target", ...withLastRun(`capture:${job.id}`, false, stackWrap("stack two capture-provider-stack",
         fieldMini(T("scheduler.provider"), enhanceIconSelect(providerSel, (value) => {
           const meta = captureProviderById(value);
           return meta ? { label: meta.label || meta.id, icons: [iconMeta(String(meta.id || "").toLowerCase())].filter(Boolean) } : null;
         })),
         fieldMini(T("scheduler.profile"), instanceSel)
       ))),
-      tdCell("Feature", alignedField(featureSel)),
-      tdCell("Time", alignedField(timeInput)),
-      tdCell("Days", daysWrap),
-      tdCell("Active", activeChk),
+      planCell("Feature", "capture_feature", alignedField(featureSel)),
+      planCell("Time", "time_time", alignedField(timeInput)),
+      planCell("Days", "time_days", daysWrap),
+      planCell("Active", "", activeChk),
       tdCell("Actions", stackWrap("capture-row-actions", toggleAdv, del))
     );
     syncAdvancedState();
