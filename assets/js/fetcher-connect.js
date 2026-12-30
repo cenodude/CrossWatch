@@ -1,6 +1,6 @@
 /* assets/js/fetcher-connect.js */
 /* CrossWatch - Approve a browser for CrossWatch Fetcher */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const T = (key, vars) => window.CW?.I18n?.t?.(key, vars) ?? key;
 const TH = (key, vars) => window.CW?.I18n?.html?.(key, vars) ?? key;
@@ -47,7 +47,7 @@ function marked() {
 
 function ask(info, own) {
   if (!info.instances.length) {
-    show(TH("connections.fetcher.connect.title"), `<p>${TH("connections.fetcher.connect.notAllowed")}</p>`);
+    show(TH("connections.fetcher.connect.cancelled"), `<p>${TH("connections.fetcher.connect.notAllowed")}</p>`);
     return;
   }
   const start = info.instances.find(row => row.id === "default") || info.instances[0];
@@ -75,5 +75,5 @@ try {
   if (info.state === "waiting") ask(info, await marked());
   else finished(info.state === "approved" ? "done" : "cancelled");
 } catch (error) {
-  show(TH("connections.fetcher.connect.title"), `<p>${esc(error.message)}</p>`);
+  show(TH("connections.fetcher.connect.cancelled"), `<p>${esc(error.message)}</p>`);
 }

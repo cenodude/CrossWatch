@@ -1,6 +1,6 @@
 /* tests/streaming-services.browser.mjs */
 /* CrossWatch - Streaming services window and browser approval */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const none={ready:0,unclear_title:0,unclear_episode:0,no_progress:0,unfinished:0
 
 function library(connected=true) {
   const state={calls:[],decided:null,fail:false,service:{}};
-  const services=()=>connected?[
+  const services=()=>connected||state.kept?[
     {id:'netflix',label:'Netflix',history:true,live:true,tested:true,enabled:true,profile:'Sam',counts:{...none,ready:70,total:70},total:70,checked_at:1798489931,read_at:1798489931,full_done:1798489931,problem:null,...state.service},
     {id:'viaplay',label:'Viaplay',history:true,live:true,tested:false,enabled:true,profile:'Sam',counts:none,total:null,problem:'login'},
     {id:'crunchyroll',label:'Crunchyroll',history:true,live:true,tested:false,enabled:false,profile:'',counts:none,total:null,problem:null}]:[];
@@ -48,6 +48,7 @@ async function open(t,{theme='flat-dark',width=1100,path='/',connected=true,mark
     }
     if(url.pathname.startsWith('/api/import/fetcher')) {
       const body=request.method()==='GET'?null:request.method()==='DELETE'?undefined:JSON.parse(request.postData()||'{}');
+      if(url.pathname.endsWith('/connect/old'))return route.fulfill({status:404,json:{detail:'This connection request has expired. Start again in the extension.'}});
       if(data.state.fail&&body)return route.fulfill({status:500,json:{detail:'It went wrong.'}});
       return route.fulfill({json:data.api(url.pathname.slice('/api/import/fetcher'.length),body)});
     }
@@ -102,6 +103,23 @@ test('a bar moves only while something is read, not while it waits',async t=>{
   state.service={full_done:null,total:140};
   await bar.waitFor({timeout:9000});
   assert.equal(await bar.getAttribute('value'),'50');
+});
+
+test('stored entries without a browser can be removed, not checked',async t=>{
+  const {page,state}=await open(t,{connected:false}),row=page.locator('.fw-services li').first();
+  await page.locator('.fw-none:not([hidden])').waitFor();
+  state.kept=true;
+  await page.evaluate(()=>window.shown.show('default'));
+  await row.waitFor();
+  assert.deepEqual(await row.locator('button').evaluateAll(nodes=>nodes.map(node=>node.dataset.do)),['off','forget']);
+});
+
+test('an expired request does not ask to connect',async t=>{
+  const {page}=await open(t,{path:'/fetcher/connect?id=old'});
+  await page.locator('#fetcher-connect h1').waitFor();
+  assert.equal(await page.locator('#fetcher-connect h1').textContent(),'Not connected');
+  assert.match(await page.locator('#fetcher-connect').innerText(),/This connection request has expired/);
+  assert.equal(await page.locator('#fetcher-connect button').count(),0);
 });
 
 test('without a browser it says so',async t=>{

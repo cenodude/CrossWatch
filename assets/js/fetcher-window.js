@@ -1,6 +1,6 @@
 /* assets/js/fetcher-window.js */
 /* CrossWatch - Streaming services in the CrossWatch Fetcher window */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
@@ -71,7 +71,7 @@ export function mountFetcherWindow(host) {
         <div class="fw-text"><strong>${esc(row.label)}${row.tested ? "" : `<em>${TH("connections.beta")}</em>`}</strong>
         <small${state.warn ? ' class="fw-warn"' : ""}>${esc([row.profile, state.text].filter(Boolean).join(" · "))}</small>
         ${state.busy ? `<progress${state.percent == null ? "" : ` max="100" value="${Math.round(state.percent)}"`}></progress>` : ""}</div>
-        <span class="fw-buttons">${row.enabled && row.history ? button("check", "refresh", "check") : ""}${row.enabled ? button("off", "power_settings_new", "turnOff") : ""}${button("forget", "delete", "forget")}</span></li>`;
+        <span class="fw-buttons">${status.connected && row.enabled && row.history ? button("check", "refresh", "check") : ""}${row.enabled ? button("off", "power_settings_new", "turnOff") : ""}${button("forget", "delete", "forget")}</span></li>`;
     }).join("");
     none.hidden = shown.length > 0;
     none.textContent = shown.length ? "" : status.connected ? F("chooseServices") : T("connections.auth.notConnected");

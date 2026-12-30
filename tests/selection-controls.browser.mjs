@@ -44,7 +44,6 @@ for(const theme of ['original','flat-dark','flat-light'])for(const width of [110
   const folder=new URL('../build/selection-controls/',import.meta.url);
   await mkdir(folder,{recursive:true});
   const screenshot=async name=>page.screenshot({path:new URL(`${name}-${theme}-${width}.png`,folder).pathname.replace(/^\/(?=[A-Za-z]:)/,'')});
-  if(width<760)await page.locator('#ie-options').click();
   const history=page.getByLabel('History',{exact:true});
   await history.uncheck();
   assert.equal(await history.isChecked(),false);
@@ -59,7 +58,7 @@ for(const theme of ['original','flat-dark','flat-light'])for(const width of [110
   assert.equal(await history.isDisabled(),true);
   await history.evaluate(node=>node.disabled=false);
   await page.mouse.move(0,0);
-  assert.equal(await page.locator('.ie-inclusions').evaluate(node=>node.scrollWidth<=node.clientWidth),true);
+  assert.equal(await page.locator('#ie-inclusions').evaluate(node=>node.scrollWidth<=node.clientWidth),true);
   await screenshot('import');
   await page.evaluate(()=>{
     document.querySelector('#layout').style.setProperty('display','none','important');

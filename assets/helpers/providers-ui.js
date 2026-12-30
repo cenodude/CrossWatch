@@ -1,6 +1,6 @@
 /* assets/helpers/providers-ui.js */
 /* Extracted provider/auth/metadata UI from core.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function(){
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -560,7 +560,7 @@
       const items = group.keys
         .filter(key => mode === "metadata" || supported.has(key))
         .map(key => mode === "metadata" ? metadataProviderInfo(key) : authProviderInfo(key))
-        .filter(info => `${info.label} ${info.key}`.toLowerCase().includes(search.trim().toLowerCase()))
+        .filter(info => [info.label, info.key, ...(providerMeta().aliases?.(info.key) || [])].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
         .sort((a, b) => (mode === "metadata" ? 0 : providerTierRank(a.key) - providerTierRank(b.key)) || String(a.label).localeCompare(String(b.label), undefined, {sensitivity:"base"}))
         .map(info => {
           total++;

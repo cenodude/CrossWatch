@@ -1,6 +1,8 @@
 /* assets/js/import-export/plex-recovery.js */
 /* CrossWatch - Plex History Recovery */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+
+import { guideButton, guideDialog, instanceName, openGuide, pickChip, renderChips, route, setLogo, side, trackerSide } from "./transfer.js";
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
@@ -10,6 +12,7 @@ const number = value => Number(value || 0).toLocaleString(I18N()?.locale);
 const labels = {ready:T("importExport.plexRecovery.status.ready"),needs_review:T("importExport.plexRecovery.status.review"),exists:T("importExport.plexRecovery.status.exists"),same_watch:T("importExport.plexRecovery.status.sameWatch"),missing_identity:T("importExport.plexRecovery.status.missing"),invalid:T("importExport.plexRecovery.status.invalid"),duplicate:T("importExport.plexRecovery.status.duplicate"),unsupported:T("importExport.plexRecovery.status.unsupported")};
 const selectable = row => ["ready","needs_review","same_watch"].includes(row.status);
 const bulkStatus = status => status === "same_watch" ? "same_watch" : "ready";
+const icon = name => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
 const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
 const field = (id, title) => `<label class="ie-field" for="${id}"><span id="${id}-label">${title}</span><select id="${id}" data-cw-native-select="true"></select></label>`;
 const watchDate = value => value ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value)) : T("importExport.plexRecovery.missingDate");
@@ -23,39 +26,35 @@ function watchDetails(row) {
 }
 
 export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOptions }) {
-  host.innerHTML = `<section class="ie-panel cw-page-panel">
-    <div class="ie-section-heading"><div><h2>${TH("importExport.plexRecovery.title")}</h2><p>${TH("importExport.plexRecovery.intro")}</p></div></div>
-    <div class="ie-fields">${field("pr-kind",T("importExport.plexRecovery.source"))}${field("pr-db",T("importExport.plexRecovery.database"))}${field("pr-tautulli",T("importExport.plexRecovery.tautulli"))}${field("pr-tracearr",T("importExport.plexRecovery.tracearr"))}${field("pr-source",T("importExport.plexRecovery.plexInstance"))}${field("pr-db-account",T("importExport.plexRecovery.dbAccount"))}${field("pr-target",T("importExport.plexRecovery.target"))}<label class="ie-field" for="pr-new-name" id="pr-new-name-wrap" hidden><span>${TH("importExport.plexRecovery.newName")}</span><input id="pr-new-name" type="text" maxlength="24" autocomplete="off" placeholder="${TH("importExport.plexRecovery.defaultName")}"></label></div>
-    <div class="ie-export-extras"><label id="pr-live-wrap" hidden><input id="pr-live" type="checkbox" checked>${TH("importExport.plexRecovery.ignoreLive")}</label></div>
-    <p id="pr-access">${TH("importExport.plexRecovery.ownerRequired")}</p>
-    <div class="pr-actions"><button class="ie-button" id="pr-browse" hidden>${TH("importExport.plexRecovery.chooseFile")}</button><input id="pr-file" type="file" hidden><button class="ie-button ie-primary" id="pr-start">${TH("importExport.plexRecovery.scan")}</button><button class="ie-button" id="pr-cancel" hidden>${TH("importExport.plexRecovery.cancelScan")}</button><button class="ie-button" id="pr-close" hidden>${TH("importExport.plexRecovery.close")}</button></div>
-    <details class="ie-guide"><summary>${TH("importExport.plexRecovery.how")}</summary>
-      <p id="pr-scope"></p>
+  host.innerHTML = `<div id="pr-message" class="ie-notice" role="status" hidden></div>
+  <section class="ie-panel ie-card cw-page-panel">
+    <div class="ie-route">${route(side({id:"pr-logo", title:TH("importExport.page.fromPlex"), logo:icon("history"), body:`<div class="ie-fields">${field("pr-kind",T("importExport.plexRecovery.source"))}${field("pr-db",T("importExport.plexRecovery.database"))}${field("pr-tautulli",T("importExport.plexRecovery.tautulli"))}${field("pr-tracearr",T("importExport.plexRecovery.tracearr"))}${field("pr-source",T("importExport.plexRecovery.plexInstance"))}${field("pr-db-account",T("importExport.plexRecovery.dbAccount"))}</div>`}), trackerSide(`<div class="ie-fields">${field("pr-target",T("importExport.page.target"))}<label class="ie-field" for="pr-new-name" id="pr-new-name-wrap" hidden><span>${TH("importExport.page.newName")}</span><input id="pr-new-name" type="text" maxlength="24" autocomplete="off" placeholder="${TH("importExport.plexRecovery.defaultName")}"></label></div>`))}</div>
+    <div id="pr-live-wrap" class="ie-options" hidden><div class="ie-checks"><label><input id="pr-live" type="checkbox" checked><span>${TH("importExport.plexRecovery.ignoreLive")}</span></label></div></div>
+    <div class="ie-foot"><div class="ie-foot-text"><p id="pr-access"></p>${guideButton("pr-how", TH("importExport.plexRecovery.how"))}</div><div class="ie-foot-actions"><button type="button" class="ie-button" id="pr-browse" hidden></button><input id="pr-file" type="file" hidden><button type="button" class="ie-button" id="pr-cancel" hidden>${icon("stop_circle")}${TH("importExport.plexRecovery.cancelScan")}</button><button type="button" class="ie-button" id="pr-close" hidden>${icon("close")}${TH("importExport.plexRecovery.close")}</button><button type="button" class="ie-button ie-primary" id="pr-start">${icon("manage_search")}${TH("importExport.plexRecovery.scan")}</button></div></div>
+  </section>
+  ${guideDialog("pr-guide", TH("importExport.plexRecovery.how"), `<p id="pr-scope"></p>
       <ol>
         <li>${TH("importExport.plexRecovery.how1")}</li>
         <li>${TH("importExport.plexRecovery.how2")}</li>
         <li>${TH("importExport.plexRecovery.how3")}</li>
       </ol>
+      <p>${TH("importExport.plexRecovery.recoveredHint")}</p>
       <p>${TH("importExport.plexRecovery.shared")}</p>
       <p>${TH("importExport.plexRecovery.cloud")}</p>
-      <p>${TH("importExport.plexRecovery.expiry")}</p>
-    </details>
-    <div id="pr-message" class="ie-notice" role="status" hidden></div>
-    <div id="pr-progress" class="ie-progress" role="status" hidden>
+      <p>${TH("importExport.plexRecovery.expiry")}</p>`)}
+  <div id="pr-progress" class="ie-progress" role="status" hidden>
       <div class="ie-progress-copy"><strong id="pr-stage"></strong></div><div id="pr-bar" class="ie-progress-track" role="progressbar" aria-label="${TH("importExport.plexRecovery.progress")}" aria-valuemin="0" aria-valuemax="100"><span></span></div><p id="pr-count"></p>
       <div id="pr-activity" hidden><p><strong id="pr-current"></strong></p><p id="pr-live-counts"></p><p>${TH("importExport.plexRecovery.candidates")}</p>
         <div id="pr-recent-wrap" class="ie-table-wrap" hidden><table><thead><tr><th>${TH("importExport.plexRecovery.recentItem")}</th><th>${TH("importExport.plexRecovery.result")}</th></tr></thead><tbody id="pr-recent"></tbody></table></div>
       </div>
-    </div>
-  </section>
-  <section id="pr-review" class="ie-panel cw-page-panel" hidden>
-    <div class="ie-review-heading"><div><h2>${TH("importExport.plexRecovery.recovered")}</h2><p>${TH("importExport.plexRecovery.recoveredHint")}</p></div><button class="ie-button" id="pr-editor" hidden>${TH("importExport.plexRecovery.openEditor")}</button></div>
-    <div id="pr-metrics" class="ie-metrics"></div>
-    <div class="ie-filters"><label class="ie-search"><input id="pr-search" type="search" maxlength="1000" placeholder="${TH("importExport.plexRecovery.search")}" aria-label="${TH("importExport.plexRecovery.search")}"></label>${field("pr-result",T("importExport.plexRecovery.result"))}</div>
+  </div>
+  <section id="pr-review" hidden>
+    <div class="ie-review-heading"><h2>${TH("importExport.plexRecovery.recovered")}</h2><button type="button" class="ie-button" id="pr-editor" hidden>${icon("edit")}${TH("importExport.plexRecovery.openEditor")}</button></div>
+    <div class="cw-hub-records ie-filters"><label class="cw-hub-records-search">${icon("search")}<input id="pr-search" type="search" maxlength="1000" placeholder="${TH("importExport.plexRecovery.search")}" aria-label="${TH("importExport.plexRecovery.search")}"></label><div id="pr-chips" class="cw-hub-records-chips" role="group" aria-label="${TH("importExport.plexRecovery.result")}"></div><select id="pr-result" hidden></select></div>
     <div class="ie-list-bar"><span id="pr-range"></span><div class="ie-list-actions"><button class="ie-button" id="pr-bulk-match">${TH("importExport.plexRecovery.matchUnresolved")}</button><button class="ie-button" id="pr-accept-titles" title="${TH("importExport.plexRecovery.acceptHint")}" hidden>${TH("importExport.plexRecovery.acceptAll")}</button><button class="ie-link" id="pr-all">${TH("importExport.plexRecovery.selectAll")}</button><button class="ie-link" id="pr-none">${TH("importExport.plexRecovery.clearSelection")}</button></div></div>
     <div class="ie-table-wrap"><table><thead><tr><th>${TH("importExport.plexRecovery.select")}</th><th>${TH("importExport.plexRecovery.historyMatch")}</th><th>${TH("importExport.plexRecovery.watched")}</th><th>${TH("importExport.plexRecovery.result")}</th><th>${TH("importExport.plexRecovery.match")}</th></tr></thead><tbody id="pr-rows"></tbody></table></div>
-    <div class="ie-pagination"><button class="ie-button" id="pr-prev">${TH("importExport.plexRecovery.previous")}</button><span id="pr-page"></span><button class="ie-button" id="pr-next">${TH("importExport.plexRecovery.next")}</button></div>
-    <div class="ie-apply"><div><strong id="pr-selected"></strong><p>${TH("importExport.plexRecovery.onlySelected")}</p></div><button class="ie-button ie-primary" id="pr-import">${TH("importExport.plexRecovery.import")}</button></div>
+    <div id="pr-pagination" class="ie-pagination"><button class="ie-button" id="pr-prev">${TH("importExport.plexRecovery.previous")}</button><span id="pr-page"></span><button class="ie-button" id="pr-next">${TH("importExport.plexRecovery.next")}</button></div>
+    <div class="ie-apply cw-page-panel"><div><strong id="pr-selected"></strong><p>${TH("importExport.plexRecovery.onlySelected")}</p></div><button class="ie-button ie-primary" id="pr-import">${icon("upload")}${TH("importExport.plexRecovery.import")}</button></div>
   </section>
   <dialog id="pr-match" class="cw-page-panel pr-match"><form method="dialog">
     <h2>${TH("importExport.plexRecovery.matchTitle")}</h2><p id="pr-match-original"></p><p>${TH("importExport.plexRecovery.matchHint")}</p>
@@ -101,10 +100,11 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     window.dispatchEvent(new CustomEvent("cw:plex-recovery-changed"));
     render();
   }
-  function message(text, error = false) {
+  function message(text, error = false, show = false) {
     $("#pr-message").hidden = !text;
     $("#pr-message").dataset.kind = error ? "error" : "info";
     $("#pr-message").textContent = text;
+    if (show) $("#pr-message").scrollIntoView({behavior:"smooth",block:"center"});
   }
   function filters() { return {q:$("#pr-search").value.trim(),status:$("#pr-result").value}; }
   function count() {
@@ -116,9 +116,10 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     const locked = busy || reading || loading;
     if (busy || reading) window.CW?.IconSelect?.closeAll();
     host.querySelectorAll("button,input,select").forEach(el => { if (!el.closest("dialog")) el.disabled = busy || reading || (loading && !el.closest(".ie-filters")); });
-    $("#pr-cancel").disabled = false;
+    $("#pr-cancel").disabled = $("#pr-how").disabled = false;
     $("#pr-cancel").hidden = !reading;
     $("#pr-start").disabled = locked || !!job || otherRecovery || !$("#pr-source").value || ($("#pr-kind").value === "tautulli" && !(options?.tautulli?.find(t=>t.id === $("#pr-tautulli").value)?.user)) || ($("#pr-kind").value === "tracearr" && !(options?.tracearr?.find(t=>t.id === $("#pr-tracearr").value)?.user)) || ($("#pr-kind").value === "plex_db" && $("#pr-db").value === "upload" && !(upload && $("#pr-db-account").value)) || !($("#pr-target").value === NEW_TRACKER || options?.targets?.find(t => t.id === $("#pr-target").value)?.connected);
+    $("#pr-start").hidden = !!job;
     $("#pr-close").hidden = !job || reading;
     for (const id of ["pr-kind","pr-db","pr-tautulli","pr-tracearr","pr-source","pr-db-account","pr-target","pr-new-name","pr-browse","pr-live"]) $(`#${id}`).disabled = locked || !!job;
     $("#pr-new-name-wrap").hidden = !!job || $("#pr-target").value !== NEW_TRACKER;
@@ -135,7 +136,7 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
   function render() {
     const stats = data?.summary || {};
     $("#pr-review").hidden = !data;
-    $("#pr-metrics").innerHTML = [[stats.total,T("importExport.plexRecovery.items")],[stats.ready,T("importExport.plexRecovery.status.ready")],[(stats.exists || 0)+(stats.by_status?.same_watch || 0),T("importExport.plexRecovery.status.exists")],[(stats.by_status?.missing_identity || 0)+(stats.by_status?.needs_review || 0),T("importExport.plexRecovery.needReview")]].map(([n,label]) => `<div><strong>${number(n)}</strong><span>${label}</span></div>`).join("");
+    if (data) renderChips($("#pr-chips"), $("#pr-result"), {...stats.by_status, all:stats.total});
     $("#pr-rows").innerHTML = rows.map(row => {
       const selected = selectable(row) && (all && row.status === bulkStatus(filters().status) ? !excluded.has(row.id) : chosen.has(row.id));
       const ids = row.media_type === "episode" ? row.show_ids : row.ids;
@@ -147,6 +148,7 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     }).join("") || '<tr><td colspan="5" class="ie-empty">' + TH("importExport.plexRecovery.noMatches") + '</td></tr>';
     const total = data?.filtered_total || 0;
     $("#pr-range").textContent = `${number(total ? offset+1 : 0)}–${number(Math.min(offset+50,total))} of ${number(total)}`;
+    $("#pr-pagination").hidden = total <= 50;
     $("#pr-page").textContent = T("importExport.plexRecovery.pageOf", {page: Math.floor(offset/50)+1, pages: Math.max(1,Math.ceil(total/50))});
     controls();
   }
@@ -320,12 +322,12 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
       if(lifetime.signal.aborted || job?.id !== id || result.revision < job.revision)return;
       job.revision=result.revision;
       receipt={provider:"CROSSWATCH",instance:job.target_instance,feature:"history",keys:result.imported_keys};
-      message(T(result.ok ? "importExport.plexRecovery.importDone" : "importExport.plexRecovery.importIssues", {count: Number(result.applied || 0)}),!result.ok);
+      message(T(result.ok ? "importExport.plexRecovery.importDone" : "importExport.plexRecovery.importIssues", {count: Number(result.applied || 0)}),!result.ok,true);
       chosen.clear();excluded.clear();all=false;await page();
     } catch(error) {
       if(!lifetime.signal.aborted && job?.id === id) {
         if(job && (!error.status || [409,429].includes(error.status) || error.status >= 500)) await poll();
-        if(!lifetime.signal.aborted && job?.id === id)message(`${error.message} ${T("importExport.plexRecovery.checkTracker")}`,true);
+        if(!lifetime.signal.aborted && job?.id === id)message(`${error.message} ${T("importExport.plexRecovery.checkTracker")}`,true,true);
       }
     }
     finally {if(!lifetime.signal.aborted && job?.id === id){busy=false;controls();}}
@@ -476,8 +478,11 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
   on(host,"click",async event=>{
     const button=event.target.closest("button");if(!button || button.disabled || button.closest("dialog")) return;
     try {
+      if(button.id === "pr-how") return openGuide($("#pr-guide"));
       if(button.id === "pr-cancel") {await request(`/${job.id}`,null,"DELETE");message(T("importExport.plexRecovery.cancelling"));return;}
-      if(busy || reading || loading) return;
+      if(busy || reading) return;
+      if(button.dataset.filter) return pickChip(button, $("#pr-result"));
+      if(loading) return;
       if(button.id === "pr-start") return start();
       if(button.id === "pr-browse") return $("#pr-file").click();
       if(button.id === "pr-close") return closeRecovery();
@@ -537,23 +542,25 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     $("#pr-db-account").closest(".ie-field").hidden=!uploading() || !upload;
     $("#pr-browse").hidden=!uploading();
     $("#pr-live-wrap").hidden=["plex","tracearr"].includes(kind());
-    $("#pr-browse").textContent=upload ? T("importExport.plexRecovery.chooseAnother") : T("importExport.plexRecovery.chooseFile");
+    $("#pr-browse").innerHTML=icon("upload_file")+(upload ? TH("importExport.plexRecovery.chooseAnother") : TH("importExport.plexRecovery.chooseFile"));
+    setLogo($("#pr-logo"),kind() === "plex_db" ? "plex" : kind(),"history");
     if(!options || filledKind === mode) return;
     filledKind=mode;
     const lookup=kind() === "tautulli" || uploading(), list=(kind() === "tracearr" ? accounts() : lookup ? options?.lookups : sources) || [], current=job?.source_instance || $("#pr-source").value;
-    $("#pr-source").innerHTML=list.map(s=>`<option value="${esc(s.id)}">${esc(s.label)} · ${esc(s.user)}</option>`).join("");
+    $("#pr-source").innerHTML=list.map(s=>`<option value="${esc(s.id)}">${esc(instanceName(s.id,s.label))} · ${esc(s.user)}</option>`).join("");
     if(list.some(s=>s.id === current)) $("#pr-source").value=current;
     $("#pr-source-label").textContent=kind() === "tracearr" ? T("importExport.plexRecovery.plexAccount") : lookup ? T("importExport.plexRecovery.plexLookup") : T("importExport.plexRecovery.plexInstance");
     $("#pr-tautulli").closest(".ie-field").hidden=kind() !== "tautulli";
     $("#pr-tracearr").closest(".ie-field").hidden=kind() !== "tracearr";
-    $("#pr-access").textContent=kind() === "tracearr" ? T("importExport.plexRecovery.tracearrAccess")
-      : kind() === "tautulli" ? T("importExport.plexRecovery.tautulliAccess")
-      : uploading() ? T("importExport.plexRecovery.uploadAccess")
-      : kind() === "plex_db" ? T("importExport.plexRecovery.dbAccess")
-      : T("importExport.plexRecovery.ownerRequired");
+  }
+  function accessText() {
+    if(kind() === "tracearr") return T(options?.tracearr?.find(t=>t.id === $("#pr-tracearr").value)?.user ? "importExport.plexRecovery.tracearrAccess" : "importExport.plexRecovery.tracearrChoose");
+    if(kind() === "tautulli") return T(options?.tautulli?.find(t=>t.id === $("#pr-tautulli").value)?.user ? "importExport.plexRecovery.tautulliAccess" : "importExport.plexRecovery.tautulliChoose");
+    return T(uploading() ? "importExport.plexRecovery.uploadAccess" : kind() === "plex_db" ? "importExport.plexRecovery.dbAccess" : "importExport.plexRecovery.ownerRequired");
   }
   function updateScope() {
     fillSources();
+    $("#pr-access").textContent=accessText();
     if(uploading()) {
       $("#pr-scope").textContent=upload ? T("importExport.plexRecovery.scopeFile", {name: upload.filename}) : T("importExport.plexRecovery.chooseDbFile");
       return;
@@ -577,7 +584,7 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     $("#pr-scope").textContent=source ? `${T("importExport.plexRecovery.plexUser", {user: source.user})} ${T(source.libraries.length ? "importExport.plexRecovery.usesSelection" : "importExport.plexRecovery.allLibraries")}` : "";
   }
   on(window,"cw:open-plex-recovery",openRequestedSource);
-  host.querySelectorAll("select").forEach(input=>{
+  host.querySelectorAll("select:not([hidden])").forEach(input=>{
     const wrap=window.CW?.IconSelect?.enhance(input,{className:"ie-select",menuClassName:"ie-select-menu",sortAlphabetically:["pr-source","pr-target","pr-tautulli","pr-tracearr"].includes(input.id),sortFirstValues:[NEW_TRACKER]});
     wrap?.querySelector("button")?.setAttribute("aria-labelledby",`${input.id}-label`);
     wrap?.__cwMenu?.setAttribute("aria-labelledby",`${input.id}-label`);

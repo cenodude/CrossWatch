@@ -1,6 +1,6 @@
 # services/tracker_import.py
 # CrossWatch - Import a connected service into a CrossWatch tracker instance
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import logging
@@ -82,7 +82,7 @@ def pair_for(source: str, source_instance: str, instance: str, features: Iterabl
     picked = list(features)
     pair: dict[str, Any] = {
         "id": f"tracker-import-{source}-{source_instance}-{instance}".lower(),
-        "name": f"Import {source} into CrossWatch",
+        "name": f"Import {provider_display_label(source)} into CrossWatch",
         "enabled": True,
         "mode": "one-way",
         "source": source,

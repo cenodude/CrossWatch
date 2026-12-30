@@ -5,6 +5,7 @@
 import { mountPlexRecovery } from "./plex-recovery.js";
 import { mountProviderImport } from "./provider-import.js";
 import { pageBackLink } from "../page-return.js";
+import { dateText, guideButton, guideDialog, instanceName, openGuide, pickChip, providerName, renderChips, route, setLogo, side, trackerSide } from "./transfer.js";
 import { NEW_TRACKER, createTracker, trackerOptions } from "./tracker-instance.js";
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
@@ -33,43 +34,34 @@ async function json(url, options) {
 }
 
 const template = `
-<div class="ie-page" hidden>
+<div class="ie-page cw-themed-page" hidden>
   <a class="ie-back cw-page-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
   <header class="ie-header"><div><span class="ie-eyebrow">${TH("importExport.page.kicker")}</span><h1>${TH("importExport.page.title")}</h1></div></header>
-  <nav class="ie-tabs" aria-label="${TH("importExport.page.direction")}"><button type="button" data-mode="import" aria-pressed="true">${icon("upload_file")}${TH("importExport.page.importFile")}</button><button type="button" data-mode="provider" aria-pressed="false">${icon("cloud_download")}${TH("importExport.page.importProvider")}</button><button type="button" data-mode="export" aria-pressed="false">${icon("download")}${TH("importExport.page.export")}</button><button type="button" data-mode="recovery" aria-pressed="false">${icon("history")}${TH("importExport.page.recover")}</button></nav>
-  <label class="ie-mobile-view ie-field"><span>${TH("importExport.page.action")}</span><select id="ie-mobile-mode" data-cw-native-select="true"><option value="import">${TH("importExport.page.importFile")}</option><option value="provider">${TH("importExport.page.importProvider")}</option><option value="export">${TH("importExport.page.export")}</option><option value="recovery">${TH("importExport.page.recover")}</option></select></label>
+  <nav class="ie-tabs" aria-label="${TH("importExport.page.direction")}">${[["import","upload_file","importFile","tabFile"],["provider","cloud_download","importProvider","provider"],["export","download","export","tabExport"],["recovery","history","recover",""]].map(([mode,name,long,short]) => `<button type="button" data-mode="${mode}" aria-pressed="${mode === "import"}">${icon(name)}<span class="ie-tab-long">${T(`importExport.page.${long}`)}</span><span class="ie-tab-short">${short ? T(`importExport.page.${short}`) : "Plex"}</span></button>`).join("")}</nav>
   <div id="ie-notice" class="ie-notice" role="status" hidden></div>
   <div id="ie-progress" class="ie-progress" role="status" hidden><div class="ie-progress-copy"><strong id="ie-activity"></strong><span id="ie-elapsed"></span></div><div class="ie-progress-track" role="progressbar" aria-label="${TH("importExport.page.inProgress")}"><span></span></div><p id="ie-progress-note"></p></div>
   <div id="ie-recovery" hidden></div>
   <div id="ie-provider-import" hidden></div>
   <fieldset id="ie-controls">
-    <section id="ie-import-setup" class="ie-setup">
-      <div id="ie-drop" class="ie-drop">
-        <div class="ie-drop-icon">${icon("drive_folder_upload")}</div><h2>${TH("importExport.page.drop")}</h2><p>ZIP, JSON, CSV ${TH("importExport.page.or")} TXT · <span id="ie-limit">25 MB</span> ${TH("importExport.page.max")}</p>
-        <button type="button" class="ie-button ie-primary" id="ie-browse">${icon("add")}${TH("importExport.page.chooseFile")}</button><input id="ie-file" type="file" accept=".zip,.json,.csv,.txt" hidden>
-        <span class="ie-drop-hint">${TH("importExport.page.dropHint")}</span>
-        <div id="ie-file-info" class="ie-file-info" hidden></div>
-      </div>
-      <div class="ie-panel ie-destination"><span class="ie-eyebrow">${TH("importExport.page.destKicker")}</span><h2>${TH("importExport.page.destTitle")}</h2><p>${TH("importExport.page.destHint")}</p>
-        <div class="ie-fields">${select("ie-target", T("importExport.page.target"))}${select("ie-source", T("importExport.page.fileSource"))}<label class="ie-field" for="ie-new-name" id="ie-new-name-wrap" hidden><span>${TH("importExport.page.newName")}</span><input id="ie-new-name" type="text" maxlength="24" autocomplete="off" placeholder="${TH("importExport.page.fileImport")}"></label></div>
-        <details class="ie-guide"><summary>${TH("importExport.page.howExport")}</summary><div id="ie-guide"></div></details>
-      </div>
+    <section id="ie-setup" class="ie-panel ie-card cw-page-panel">
+      <div id="ie-import-setup" class="ie-route">${route(side({title:TH("importExport.page.fromFile"), logo:icon("upload_file"), body:`
+        <div id="ie-drop" class="ie-drop"><div id="ie-drop-empty">${icon("drive_folder_upload")}<span><strong class="ie-drop-desktop">${TH("importExport.page.drop")}</strong><strong class="ie-drop-phone">${TH("importExport.page.chooseExportFile")}</strong><small>ZIP, JSON, CSV ${TH("importExport.page.or")} TXT · <span id="ie-limit">25 MB</span> ${TH("importExport.page.max")}</small></span></div><div id="ie-file-info" class="ie-file-info" hidden></div></div>
+        <input id="ie-file" type="file" accept=".zip,.json,.csv,.txt" hidden>
+        <div class="ie-fields">${select("ie-source", T("importExport.page.fileSource"))}</div>`}), trackerSide(`<div class="ie-fields">${select("ie-target", T("importExport.page.target"))}<label class="ie-field" for="ie-new-name" id="ie-new-name-wrap" hidden><span>${TH("importExport.page.newName")}</span><input id="ie-new-name" type="text" maxlength="24" autocomplete="off" placeholder="${TH("importExport.page.fileImport")}"></label></div>`))}</div>
+      <div id="ie-export-setup" class="ie-route" hidden>${route(side({id:"ie-provider-logo", title:TH("importExport.page.fromProvider"), logo:icon("hub"), body:`<div class="ie-fields">${select("ie-provider", T("importExport.page.provider"))}${select("ie-instance", T("importExport.page.instance"))}</div>`}), side({title:TH("importExport.page.toFile"), logo:icon("description"), body:`<div class="ie-fields">${select("ie-feature", T("importExport.page.feature"), ["watchlist", "history", "ratings", "combined"].map(value => option(value, value === "combined" ? T("importExport.page.historyRatings") : human(value))).join(""))}${select("ie-format", T("importExport.page.format"))}</div>`}))}</div>
+      <div id="ie-inclusions" class="ie-options"><div id="ie-features-wrap"><h3>${TH("importExport.page.features")}</h3>${checks("features", {history:T("importExport.page.history"),ratings:T("importExport.page.ratings"),watchlist:T("importExport.page.watchlist")})}</div><div><h3>${TH("importExport.page.mediaTypes")}</h3>${checks("media", media)}</div>
+        <div class="ie-checks ie-extras"><label id="ie-date-wrap" hidden><input id="ie-date" type="checkbox" checked><span>${TH("importExport.page.dates")}</span></label><label id="ie-rewatch-wrap" hidden><input id="ie-rewatch" type="checkbox" checked><span>${TH("importExport.page.repeats")}</span></label></div></div>
+      <div id="ie-import-foot" class="ie-foot">${guideButton("ie-how", TH("importExport.page.howExport"))}<div class="ie-foot-actions"><button type="button" class="ie-button ie-primary" id="ie-browse"></button><button type="button" class="ie-button ie-primary" id="ie-preview-file" hidden>${icon("preview")}${TH("importExport.page.previewFile")}</button></div></div>
     </section>
-    <section id="ie-export-setup" class="ie-panel" hidden><div class="ie-section-heading"><div><h2>${TH("importExport.page.chooseExport")}</h2><p>${TH("importExport.page.chooseExportHint")}</p></div><button type="button" id="ie-download" class="ie-button ie-primary" aria-label="${TH("importExport.page.downloadSelected")}" title="${TH("importExport.page.downloadSelected")}" disabled>${icon("download")}</button></div>
-      <div class="ie-fields ie-export-fields">${select("ie-provider", T("importExport.page.provider"))}${select("ie-instance", T("importExport.page.instance"))}${select("ie-feature", T("importExport.page.feature"), ["watchlist", "history", "ratings", "combined"].map(value => option(value, value === "combined" ? T("importExport.page.historyRatings") : human(value))).join(""))}${select("ie-format", T("importExport.page.format"))}</div>
-      <div class="ie-export-extras"><label id="ie-date-wrap"><input id="ie-date" type="checkbox" checked>${TH("importExport.page.dates")}</label><label id="ie-rewatch-wrap"><input id="ie-rewatch" type="checkbox" checked>${TH("importExport.page.repeats")}</label></div>
-    </section>
-    <button type="button" id="ie-options" class="ie-button ie-mobile-options" aria-expanded="false" aria-controls="ie-inclusions">${icon("tune")}${TH("importExport.page.featuresMedia")}</button>
-    <section id="ie-inclusions" class="ie-panel ie-inclusions"><div id="ie-features-wrap"><h3>${TH("importExport.page.features")}</h3>${checks("features", {history:T("importExport.page.history"),ratings:T("importExport.page.ratings"),watchlist:T("importExport.page.watchlist")})}</div><div><h3>${TH("importExport.page.mediaTypes")}</h3>${checks("media", media)}</div></section>
+    ${guideDialog("ie-guide-dialog", TH("importExport.page.howExport"), '<div id="ie-guide"></div>')}
     <section id="ie-review" hidden>
-      <div class="ie-review-heading"><div><span class="ie-eyebrow">${TH("importExport.page.reviewKicker")}</span><h2 id="ie-review-title">${TH("importExport.page.filePreview")}</h2></div><button type="button" class="ie-button" id="ie-refresh">${icon("refresh")}${TH("importExport.page.refreshPreview")}</button></div>
-      <div id="ie-metrics" class="ie-metrics"></div>
+      <div class="ie-review-heading"><h2 id="ie-review-title">${TH("importExport.page.filePreview")}</h2><button type="button" class="ie-button" id="ie-refresh">${icon("refresh")}${TH("importExport.page.refreshPreview")}</button></div>
       <div id="ie-warnings" class="ie-warning" hidden></div>
-      <div class="ie-filters"><label class="ie-search">${icon("search")}<input id="ie-search" type="search" maxlength="1000" placeholder="${TH("importExport.page.searchPlaceholder")}" aria-label="${TH("importExport.page.searchLabel")}"></label>${select("ie-status", T("importExport.page.result"), Object.entries(statuses).map(([value,label]) => option(value,label)).join(""))}</div>
-      <div class="ie-list-bar"><span id="ie-range"></span><button type="button" id="ie-selection-options" class="ie-button ie-mobile-options" aria-expanded="false" aria-controls="ie-selection-actions">${icon("checklist")}${TH("importExport.page.selection")}</button><div id="ie-selection-actions" class="ie-list-actions"><button type="button" class="ie-link" id="ie-select-all">${TH("importExport.page.selectAll")}</button><button type="button" class="ie-link" id="ie-select-none">${TH("importExport.page.clearSelection")}</button><label id="ie-existing-wrap"><input type="checkbox" id="ie-existing">${TH("importExport.page.includeExisting")}</label>${select("ie-page-size", T("importExport.page.perPage"), [25,50,100,200].map(value => option(value,value)).join(""))}</div></div>
+      <div class="cw-hub-records ie-filters"><label class="cw-hub-records-search">${icon("search")}<input id="ie-search" type="search" maxlength="1000" placeholder="${TH("importExport.page.searchPlaceholder")}" aria-label="${TH("importExport.page.searchLabel")}"></label><div id="ie-chips" class="cw-hub-records-chips" role="group" aria-label="${TH("importExport.page.result")}"></div><select id="ie-status" hidden>${Object.entries(statuses).map(([value,label]) => option(value,label)).join("")}</select></div>
+      <div class="ie-list-bar"><span id="ie-range"></span><div id="ie-selection-actions" class="ie-list-actions"><button type="button" class="ie-link" id="ie-select-all">${TH("importExport.page.selectAll")}</button><button type="button" class="ie-link" id="ie-select-none">${TH("importExport.page.clearSelection")}</button><label id="ie-existing-wrap"><input type="checkbox" id="ie-existing">${TH("importExport.page.includeExisting")}</label>${select("ie-page-size", T("importExport.page.perPage"), [25,50,100,200].map(value => option(value,value)).join(""))}</div></div>
       <div class="ie-table-wrap"><table><thead><tr><th class="ie-check-cell"><span class="ie-sr">${TH("importExport.page.selectedCol")}</span></th><th>${TH("importExport.page.item")}</th><th id="ie-column-feature">${TH("importExport.page.feature")}</th><th>${TH("importExport.page.ids")}</th><th id="ie-column-status">${TH("importExport.page.result")}</th></tr></thead><tbody id="ie-rows"></tbody></table></div>
       <nav id="ie-pagination" class="ie-pagination" aria-label="${TH("importExport.page.previewPages")}"></nav>
-      <div class="ie-apply"><div><strong id="ie-selected"></strong><p id="ie-apply-note"></p></div><button type="button" id="ie-apply" class="ie-button ie-primary" disabled></button></div>
+      <div class="ie-apply cw-page-panel"><div><strong id="ie-selected"></strong><p id="ie-apply-note"></p></div><button type="button" id="ie-apply" class="ie-button ie-primary" disabled></button></div>
     </section>
   </fieldset>
 </div>`;
@@ -142,7 +134,7 @@ const ImportExport = {
     $("#ie-page-size").value = "50";
     function refreshSelects() {
       $$("select").forEach(input => {
-        if (input.id === "ie-mobile-mode") return;
+        if (input.hidden) return;
         const wrap = window.CW?.IconSelect?.enhance(input, {className:"ie-select",menuClassName:"ie-select-menu",sortAlphabetically:["ie-source","ie-target","ie-provider","ie-instance"].includes(input.id),sortFirstValues:["all",NEW_TRACKER]});
         const label = input.closest("label").querySelector("span");
         label.id = `${input.id}-label`;
@@ -175,7 +167,6 @@ const ImportExport = {
     function progress(title, note) {
       window.CW?.IconSelect?.closeAll();
       busy = true;
-      $("#ie-mobile-mode").disabled = true;
       $("#ie-controls").disabled = true;
       $$("[data-mode]").forEach(button => button.disabled = true);
       $("#ie-progress").hidden = false;
@@ -193,7 +184,6 @@ const ImportExport = {
     function finishProgress() {
       clearInterval(progressTimer);
       busy = false;
-      $("#ie-mobile-mode").disabled = false;
       $("#ie-controls").disabled = false;
       $$("[data-mode]").forEach(button => button.disabled = false);
       $("#ie-progress").hidden = true;
@@ -210,25 +200,23 @@ const ImportExport = {
       $("#ie-selected").textContent = T("importExport.page.selected", {count});
       $("#ie-apply").innerHTML = `${icon(isImport() ? "upload" : "download")}${TH(isImport() ? "importExport.page.importCount" : "importExport.page.downloadCount", {count})}`;
       $("#ie-apply").disabled = busy || loading || !data || !count;
-      $("#ie-download").disabled = mode !== "export" || $("#ie-apply").disabled;
-      $("#ie-apply-note").textContent = isImport() ? T("importExport.page.into", {name: $("#ie-target").selectedOptions[0]?.textContent || "CrossWatch"}) : T("importExport.page.downloadNote");
+      $("#ie-apply-note").textContent = isImport() ? [T("importExport.page.toTracker"), $("#ie-target").selectedOptions[0]?.textContent].filter(Boolean).join(" · ") : T("importExport.page.downloadNote");
       $("#ie-select-all").disabled = loading || !selectableTotal();
       $("#ie-select-none").disabled = loading || !count;
     }
     function render() {
       const importing = isImport();
-      const counts = data?.summary || {};
-      const known = (counts.exists || 0) + (counts.by_status?.same_watch || 0);
-      const metrics = importing ? [[counts.total,T("importExport.page.itemsInPreview")],[counts.ready,T("importExport.page.st.ready")],[known,T("importExport.page.st.exists")],[(counts.total || 0)-(counts.ready || 0)-known,T("importExport.page.notImportable")]] : [[data?.matched_total,T("importExport.page.matching")],[data?.total,T("importExport.page.readyExport")],[data?.dropped_total,T("importExport.page.notExportable")]];
-      $("#ie-metrics").innerHTML = metrics.map(([value,label]) => `<div><strong>${number(value)}</strong><span>${label}</span></div>`).join("");
-      $("#ie-range").textContent = loading ? T("importExport.page.loadingPreview") : T("importExport.page.range", {start: total() ? offset + 1 : 0, end: Math.min(offset + pageSize,total()), count: total()});
+      $("#ie-chips").hidden = !importing;
+      if (importing && !loading) renderChips($("#ie-chips"), $("#ie-status"), {...data?.summary?.by_status, all:data?.summary?.total});
+      $("#ie-range").textContent = loading ? T("importExport.page.loadingPreview") : T("importExport.page.range", {start: total() ? offset + 1 : 0, end: Math.min(offset + pageSize,total()), count: total()}) + (!importing && data?.dropped_total ? ` · ${T("importExport.page.notExportable", {count: number(data.dropped_total)})}` : "");
       $("#ie-rows").innerHTML = loading ? `<tr><td colspan="5" class="ie-empty">${TH("importExport.page.loadingPreview")}</td></tr>` : rows.map((row,index) => {
         const ids = Object.entries(row.ids || {}).filter(([,value]) => value != null && value !== "");
         const name = `${row.title || T("importExport.page.untitled")}${row.season != null && row.episode != null ? ` · S${String(row.season).padStart(2,"0")}E${String(row.episode).padStart(2,"0")}` : ""}`;
-        const result = importing ? statuses[row.status] || human(row.status) : [row.watched_at, row.rating != null ? T("importExport.page.rating", {value: String(row.rating)}) : ""].filter(Boolean).join(" · ") || T("importExport.page.ready");
-        return `<tr${isSelected(row) ? ' class="ie-row-selected"' : ""}><td class="ie-check-cell"><input type="checkbox" data-row="${index}" aria-label="${TH("importExport.plexRecovery.selectTitle", {title: name})}" ${isSelected(row) ? "checked" : ""} ${eligible(row) ? "" : "disabled"}></td><td><strong>${esc(name)}</strong><small>${esc([human(row.media_type || row.type),row.year].filter(Boolean).join(" · "))}</small></td><td>${esc(human(row.feature || $("#ie-feature").value))}</td><td class="ie-ids">${ids.slice(0,3).map(([key,value]) => `<span>${esc(key)}:${esc(value)}</span>`).join("")}${ids.length > 3 ? `<details><summary>${TH("importExport.page.more", {count: ids.length-3})}</summary>${ids.slice(3).map(([key,value]) => `<span>${esc(key)}:${esc(value)}</span>`).join("")}</details>` : ""}</td><td><span class="ie-status" data-status="${esc(row.status || "ready")}">${esc(result)}</span>${importing && row.reason ? `<small>${esc(human(row.reason))}</small>` : ""}</td></tr>`;
+        const result = importing ? statuses[row.status] || human(row.status) : [dateText(row.watched_at), row.rating != null ? T("importExport.page.rating", {value: String(row.rating)}) : ""].filter(Boolean).join(" · ") || T("importExport.page.ready");
+        return `<tr${isSelected(row) ? ' class="ie-row-selected"' : ""}><td class="ie-check-cell"><input type="checkbox" data-row="${index}" aria-label="${TH("importExport.plexRecovery.selectTitle", {title: name})}" ${isSelected(row) ? "checked" : ""} ${eligible(row) ? "" : "disabled"}></td><td><strong>${esc(name)}</strong><small>${esc([human(row.media_type || row.type),row.year].filter(Boolean).join(" · "))}<span class="ie-row-feature"> · ${esc(human(row.feature || $("#ie-feature").value))}</span>${importing && row.watched_at ? ` · ${esc(dateText(row.watched_at))}` : ""}</small></td><td>${esc(human(row.feature || $("#ie-feature").value))}</td><td class="ie-ids">${ids.slice(0,3).map(([key,value]) => `<span>${esc(key)}:${esc(value)}</span>`).join("")}${ids.length > 3 ? `<details><summary>${TH("importExport.page.more", {count: ids.length-3})}</summary>${ids.slice(3).map(([key,value]) => `<span>${esc(key)}:${esc(value)}</span>`).join("")}</details>` : ""}</td><td><span class="ie-status"${importing ? ` data-status="${esc(row.status || "ready")}"` : ""}>${esc(result)}</span>${importing && row.reason ? `<small>${esc(human(row.reason))}</small>` : ""}</td></tr>`;
       }).join("") || `<tr><td colspan="5" class="ie-empty">${TH(data ? "importExport.page.noMatch" : "importExport.page.previewUnavailable")}</td></tr>`;
       const pages = Math.max(1,Math.ceil(total()/pageSize)), current = Math.floor(offset/pageSize)+1;
+      $("#ie-pagination").hidden = pages < 2;
       $("#ie-pagination").innerHTML = `${[[0,"keyboard_double_arrow_left",T("importExport.page.first")],[Math.max(0,offset-pageSize),"chevron_left",T("importExport.page.previous")]].map(([start,ico,label]) => `<button type="button" class="ie-button" data-page="${start}" ${loading || current===1 ? "disabled" : ""}>${icon(ico)}${label}</button>`).join("")}<label>${TH("importExport.page.page")} <input id="ie-page" type="number" min="1" max="${pages}" value="${current}" ${loading ? "disabled" : ""}> ${TH("importExport.page.ofPages", {pages})}</label>${[[offset+pageSize,"chevron_right",T("importExport.page.next")],[(pages-1)*pageSize,"keyboard_double_arrow_right",T("importExport.page.last")]].map(([start,ico,label]) => `<button type="button" class="ie-button" data-page="${start}" ${loading || current>=pages ? "disabled" : ""}>${label}${icon(ico)}</button>`).join("")}`;
       const warnings = !importing ? data?.warnings || [] : [];
       $("#ie-warnings").hidden = !warnings.length;
@@ -275,10 +263,17 @@ const ImportExport = {
       const spec = importOptions?.source_guides?.[source];
       $("#ie-guide").innerHTML = spec ? `<strong>${esc(spec.title)}</strong><ol>${(spec.steps || []).map(step => `<li>${esc(step)}</li>`).join("")}</ol>` : T("importExport.page.guideDefault");
     }
-    function invalidatePreview() {
-      cancelRead(); preview=null; data=null; rows=[]; loading=false; resetSelection(); $("#ie-review").hidden=true;
-      $("#ie-file-info").innerHTML = file ? `${icon("description")}<span>${esc(file.name)}<small>${number(Math.ceil(file.size/1024))} KB</small></span><button type="button" class="ie-button" id="ie-preview-file">${TH("importExport.page.previewFile")}</button>` : "";
+    function fileState() {
+      $("#ie-drop-empty").hidden = !!file;
       $("#ie-file-info").hidden = !file;
+      $("#ie-file-info").innerHTML = file ? `${icon(preview ? "task" : "description")}<span><strong>${esc(file.name)}</strong><small>${preview ? `${esc(human(preview.source))} · ${TH("importExport.page.itemsFound", {count: Number(preview.total || 0)})}` : `${number(Math.ceil(file.size/1024))} KB`}</small></span>` : "";
+      $("#ie-browse").innerHTML = `${icon(file ? "swap_horiz" : "add")}${TH(file ? "importExport.page.anotherFile" : "importExport.page.chooseFile")}`;
+      $("#ie-browse").classList.toggle("ie-primary", !file);
+      $("#ie-preview-file").hidden = !file || !!preview;
+    }
+    function invalidatePreview() {
+      cancelRead(); preview=null; data=null; rows=[]; loading=false; resetSelection(); $("#ie-review").hidden=true; $("#ie-status").value="all";
+      fileState();
       updateSelection();
     }
     async function previewFile(chosen = file) {
@@ -310,8 +305,7 @@ const ImportExport = {
       try {
         preview = await json("/api/import/preview",{method:"POST",body,signal:lifetime.signal});
         $("#ie-review-title").textContent = file.name;
-        $("#ie-file-info").innerHTML = `${icon("task")}<span>${esc(file.name)}<small>${esc(human(preview.source))} · ${TH("importExport.page.itemsFound", {count: Number(preview.total || 0)})}</small></span>`;
-        notice(T("importExport.page.fileReady"),"success",T("importExport.page.fileReadyHint"));
+        fileState();
         await loadPage();
       } catch (error) {
         if (!lifetime.signal.aborted) notice(T("importExport.page.fileFailed"),"error",error.message);
@@ -326,7 +320,8 @@ const ImportExport = {
       if (!exportOptions) return;
       if (!changed || changed === "ie-provider") {
         const instances=exportOptions.instances[$("#ie-provider").value] || [];
-        $("#ie-instance").innerHTML = option("all",T("importExport.page.allInstances"))+instances.map(instance => option(instance.id,instance.label)).join("");
+        $("#ie-instance").innerHTML = option("all",T("importExport.page.allInstances"))+instances.map(instance => option(instance.id,instanceName(instance.id,instance.label))).join("");
+        setLogo($("#ie-provider-logo"), $("#ie-provider").value);
       }
       if (!changed || changed === "ie-feature") {
         const previous=$("#ie-format").value;
@@ -345,7 +340,6 @@ const ImportExport = {
       cancelRead();
       if (isImport()) importMedia=checked("media"); else if (mode === "export") exportMedia=checked("media");
       mode=next; data=null; rows=[]; resetSelection(); notice();
-      $("#ie-mobile-mode").value = mode;
       $("#ie-controls").hidden=["recovery","provider"].includes(mode);
       $("#ie-recovery").hidden=mode !== "recovery";
       $("#ie-provider-import").hidden=mode !== "provider";
@@ -360,18 +354,19 @@ const ImportExport = {
         void providerImport.open(routeParams().get("target"));
         return;
       }
-      $("#ie-search").value="";
+      $("#ie-search").value=""; $("#ie-status").value="all";
       $("#ie-import-setup").hidden=!isImport();
       $("#ie-export-setup").hidden=isImport();
+      $("#ie-import-foot").hidden=!isImport();
       $("#ie-features-wrap").hidden=!isImport();
+      if (isImport()) $("#ie-date-wrap").hidden=$("#ie-rewatch-wrap").hidden=true;
       $("#ie-existing-wrap").hidden=!isImport();
-      $("#ie-status").closest("label").hidden=!isImport();
       $("#ie-review-title").textContent=isImport() ? file?.name || T("importExport.page.filePreview") : T("importExport.page.exportPreview");
       $("#ie-column-status").textContent=isImport() ? T("importExport.page.result") : T("importExport.page.watchedRating");
       $$("[data-mode]").forEach(button => button.setAttribute("aria-pressed",String(button.dataset.mode===mode)));
       if (isImport()) $$('[data-group="media"]').forEach(input => { input.disabled=false; input.checked=importMedia.includes(input.value); });
       else exportConfiguration();
-      $("#ie-review").hidden=isImport() && !preview;
+      $("#ie-review").hidden=isImport() ? !preview : !exportOptions?.providers?.length;
       await loadPage();
       if (!isImport() && !exportOptions?.providers?.length) notice(T("importExport.page.noData"),"info",T("importExport.page.noDataHint"));
     }
@@ -385,7 +380,7 @@ const ImportExport = {
         if (importing) {
           const result=await json("/api/import/commit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...params,...selection,import_id:preview.import_id,target_instance:$("#ie-target").value,features:checked("features"),media_types:checked("media"),include_existing:$("#ie-existing").checked})});
           const details=Object.entries(result.results || {}).map(([feature,value]) => `${human(feature)}: ${T("importExport.page.applied", {count: Number(value.count || 0)})}${value.ok===false ? ` ${T("importExport.page.needsAttention")}` : ""}`).join(" · ");
-          notice(result.ok ? T("importExport.page.importComplete") : T("importExport.page.importIssues"),result.ok ? "success" : "error",`${T("importExport.page.resultSummary", {selected: count, applied: Number(result.applied || 0), skipped: Math.max(0,count-result.applied)})} ${details}${result.ok ? ` ${T("importExport.page.runPairs")}` : ` ${T("importExport.page.reviewTracker")}`}`);
+          notice(result.ok ? T("importExport.page.importComplete") : T("importExport.page.importIssues"),result.ok ? "success" : "error",`${T("importExport.page.resultSummary", {selected: count, applied: Number(result.applied || 0), skipped: Math.max(0,count-result.applied)})} ${details}\n${T(result.ok ? "importExport.page.runPairs" : "importExport.page.reviewTracker")}`);
           invalidatePreview();
         } else {
           const response=await fetch("/api/export/file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...params,...selection})});
@@ -405,21 +400,18 @@ const ImportExport = {
     on(host,"click",event=> {
       const button=event.target.closest("button");
       if (!button || button.disabled || busy) return;
-      if (["ie-options", "ie-selection-options"].includes(button.id)) {
-        button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
-        return;
-      }
-      if (button.dataset.mode) setMode(button.dataset.mode);
+      if (button.dataset.filter && button.closest("#ie-chips")) pickChip(button, $("#ie-status"));
+      else if (button.id==="ie-how") openGuide($("#ie-guide-dialog"));
+      else if (button.dataset.mode) setMode(button.dataset.mode);
       else if (button.dataset.page != null) loadPage(Number(button.dataset.page));
       else if (button.id==="ie-browse") $("#ie-file").click();
       else if (button.id==="ie-preview-file") previewFile();
       else if (button.id==="ie-refresh") isImport() ? previewFile() : refresh();
       else if (button.id==="ie-select-all" || button.id==="ie-select-none") { all=button.id==="ie-select-all"; selected.clear(); excluded.clear(); render(); }
-      else if (button.id==="ie-apply" || (button.id==="ie-download" && mode==="export")) apply();
+      else if (button.id==="ie-apply") apply();
     });
     on(host,"change",event=> {
       const input=event.target;
-      if (input.id === "ie-mobile-mode") { setMode(input.value); return; }
       if (busy || ["recovery","provider"].includes(mode) || input.id === "ie-search" || input.closest("#ie-recovery")) return;
       if (input.dataset.row != null) {
         if (loading) return;
@@ -443,6 +435,7 @@ const ImportExport = {
       cancelRead(); loading=true; data=null; resetSelection(); render();
       searchTimer=setTimeout(()=>loadPage(),250);
     });
+    on($("#ie-drop"),"click",()=> { if (!busy) $("#ie-file").click(); });
     let dragDepth=0;
     on($("#ie-drop"),"dragenter",event=> { event.preventDefault(); if (!busy) { dragDepth++; $("#ie-drop").classList.add("ie-dragging"); } });
     on($("#ie-drop"),"dragover",event=> { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect=busy ? "none" : "copy"; });
@@ -469,9 +462,10 @@ const ImportExport = {
       const wanted=routeParams().get("target");
       const connected=importOptions.targets.find(target=>target.id===wanted) || importOptions.targets.find(target=>target.connected);
       if (connected) $("#ie-target").value=connected.id;
-      $("#ie-provider").innerHTML=exportOptions.providers.map(provider=>option(provider,provider)).join("");
+      $("#ie-provider").innerHTML=exportOptions.providers.map(provider=>option(provider,providerName(provider))).join("");
       $("#ie-limit").textContent=`${number(importOptions.limits.upload_bytes/1024/1024)} MB`;
       guide();
+      fileState();
       refreshSelects();
     } catch (error) {
       if (!lifetime.signal.aborted) { notice(T("importExport.page.optionsFailed"),"error",`${error.message} ${T("importExport.page.refreshRetry")}`); $("#ie-controls").dataset.unavailable="true"; }
