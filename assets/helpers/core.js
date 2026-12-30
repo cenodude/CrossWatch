@@ -1,6 +1,6 @@
 /* assets/helpers/core.js */
 /* CrossWatch - Core UI orchestration and shared helpers */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
@@ -1576,18 +1576,18 @@
     return syncUserNamesLoad;
   }
 
-  function syncProfilePillHTML(provider, instance) {
+  function syncProfilePillHTML(provider, instance, label) {
     const brand = META.brandInfo?.(provider) || {};
     const name = brand.label || providerLabel(provider);
-    const profile = syncMenuInstanceLabel(provider, instance) || T("common.labels.default");
+    const profile = label || syncMenuInstanceLabel(provider, instance) || T("common.labels.default");
     return `<span class="cw-sync-provider" style="--sync-brand:${escapeHtml(brand.tone?.solid || "var(--accent)")}" title="${escapeHtml(`${name} · ${profile}`)}">${brand.icon ? `<img src="${escapeHtml(brand.icon)}" width="16" height="16" alt="${escapeHtml(name)}">` : `<span class="cw-sync-provider-name">${escapeHtml(name)}</span>`}<span class="cw-sync-provider-name">${escapeHtml(profile)}</span></span>`;
   }
 
   function syncPairRouteHTML(pair) {
-    const source = syncProfilePillHTML(pair?.source, pair?.source_instance);
+    const source = syncProfilePillHTML(pair?.source, pair?.source_instance, pair?.source_label);
     if (!pair?.target) return source;
     const two = String(pair.mode || "").trim().toLowerCase() === "two-way";
-    return `${source}<span class="cw-route-arrow${two ? " is-two" : ""} cw-sync-menu-arrow" aria-hidden="true"></span>${syncProfilePillHTML(pair.target, pair.target_instance)}`;
+    return `${source}<span class="cw-route-arrow${two ? " is-two" : ""} cw-sync-menu-arrow" aria-hidden="true"></span>${syncProfilePillHTML(pair.target, pair.target_instance, pair.target_label)}`;
   }
 
   function syncProfileRouteHTML(pair) {

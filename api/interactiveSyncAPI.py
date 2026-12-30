@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from cw_platform.access_policy import request_user, user_can_access_pair, pair_profile_id, profile_allows_pair, profile_instances_map
-from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, normalize_overview_scope
+from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, instance_display_label, normalize_overview_scope
 from cw_platform.config_base import load_config
 from cw_platform.id_map import canonical_key, coalesce_ids, typed_keys_for_item, ID_KEYS, REVIEW_FIELD
 from cw_platform.value_coercion import coerce_bool
@@ -172,6 +172,12 @@ def launch(session, task, *args, applying=False, prepare=None):
                                   preview_pair_id=session.pair_id)
 
 
+def _friendly_name(cfg, pair, side):
+    instance = str(pair.get(f"{side}_instance") or "default")
+    label = instance_display_label(cfg, str(pair.get(side) or ""), instance)
+    return "" if label.rpartition(" · ")[2] == instance.rpartition("~")[2] else label
+
+
 @router.get("")
 def reviews(request: Request, user_profile: str = Query(default="", max_length=64)):
     cfg = load_config()
@@ -195,9 +201,12 @@ def reviews(request: Request, user_profile: str = Query(default="", max_length=6
                 matches = assigned == profile if assigned and profile != DEFAULT_OVERVIEW_SCOPE else profile_allows_pair(instances, pair)
                 if not matches:
                     continue
+            labels = {f"{side}_label": _friendly_name(cfg, pair, side) for side in ("source", "target")}
+            if session.new_tracker is not None:
+                labels["target_label"] = session.pair.get("target_label") or labels["target_label"]
             available.append(dict(
                 id=session.id, pair_id=session.pair_id, status=session.status,
-                pair={k: pair.get(k) for k in ("source", "target", "source_instance", "target_instance", "mode", "name")},
+                pair={**{k: pair.get(k) for k in ("source", "target", "source_instance", "target_instance", "mode", "name")}, **labels},
                 planned_at=session.planned_at,
             ))
         # Listing must not extend the lifetime of unattended reviews.

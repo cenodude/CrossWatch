@@ -60,6 +60,7 @@ class Session:
 
     def public(self):
         return dict(ok=True, id=self.id, pair_id=self.pair_id, pair=self.pair, status=self.status, tracker_import=self.import_pair is not None,
+                    tracker_pending=self.new_tracker is not None,
                     revision=self.revision, message=self.message, progress=self.progress.public(),
                     counts=dict(self.store.counts) if self.store else dict(changes=0, conflicts=0, attention=0, selected=0, ignored=0),
                     features=list(self.store.features) if self.store else [], selection_version=self.selection_version,

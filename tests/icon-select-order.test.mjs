@@ -386,6 +386,7 @@ test("schedule pills show the provider icon with the profile name", () => {
   assert.deepEqual(names({ source: "plex", source_instance: "living", target: "trakt", target_instance: "default" }), ["Living room", "My main Trakt"]);
   assert.deepEqual(names({ source: "simkl", target: "mdblist", target_instance: "mdblist-P02" }), ["Default", "P02"]);
   assert.deepEqual(names({ source: "plex" }), ["Default"]);
+  assert.deepEqual(names({ source: "fetcher", target: "crosswatch", target_instance: "CW-P04", target_label: "Fetcher import" }), ["Default", "Fetcher import"]);
   assert.deepEqual(names({ source: "nope" }), ["Nope", "Default"]);
   context.pair = { source: "plex", target: "trakt", mode: "two-way" };
   const html = vm.runInContext("syncProfileRouteHTML(pair)", context);

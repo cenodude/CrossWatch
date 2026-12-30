@@ -35,6 +35,7 @@ async function open(t, {width = 1200, hash = '#import_export?provider=1&target=C
       if (url.pathname === '/api/tracker/import/sources') return route.fulfill({json:{...listed, busy:!!state.busy}});
       if (url.pathname === '/api/tracker/check/current') return route.fulfill({json:{ok:true,import:state.job}});
       if (url.pathname === '/api/tracker/import/preview') return state.refuse ? route.fulfill({status:400, json:{ok:false,error:state.refuse}}) : route.fulfill({json:{ok:true,session:{id:'s1'}}});
+      if (url.pathname === '/api/provider-instances/CROSSWATCH/next') return route.fulfill({json:{ok:true,id:'CW-P04'}});
       if (url.pathname === '/api/tracker/import/cancel') { state.job = {...state.job, state:'cancelled', added:3}; return route.fulfill({json:{ok:true,cancelled:true}}); }
       if (url.pathname === '/api/tracker/import' && route.request().method() === 'POST') { state.job = {id:'j1',state:'running',phase:'writing',done:5,total:10,progress:.5,source_label:'Trakt'}; return route.fulfill({json:{ok:true,job:state.job}}); }
       if (url.pathname === '/api/tracker/import') return route.fulfill({json:{ok:true,job:state.job}});
@@ -100,6 +101,21 @@ test('the other tabs still work after an import without review', async t => {
   await page.locator('[data-mode="import"]').click();
   assert.equal(await page.locator('#ie-import-setup').isVisible(), true);
   assert.equal(await page.locator('#ie-provider-import').isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('a tracker created by a direct import refreshes the settings that hold its name', async t => {
+  const {page, errors, posts} = await open(t);
+  await page.locator('#pi-form').waitFor();
+  await page.evaluate(() => { window.loads = []; ((window.CW ||= {}).API ||= {}).Config = {load:force => { window.loads.push(force); return new Promise(() => {}); }}; });
+  await page.locator('#pi-target').selectOption('new', {force:true});
+  await page.locator('#pi-new-name').fill('Fetcher import');
+  await page.locator('#pi-review').uncheck();
+  await page.locator('#pi-start').click();
+  await page.locator('#pi-progress').waitFor();
+  assert.deepEqual(posts.map(([path]) => path), ['/api/provider-instances/CROSSWATCH/next','/api/tracker/import']);
+  assert.equal(posts[1][1].provider_instance, 'CW-P04');
+  assert.deepEqual(await page.evaluate(() => window.loads), [true]);
   assert.deepEqual(errors, []);
 });
 

@@ -7,7 +7,7 @@ import test from "node:test";
 import {readFile, mkdir} from "node:fs/promises";
 import {chromium} from "playwright";
 
-async function fixture(t, theme) {
+async function fixture(t, theme, extra = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:1000}});
@@ -20,7 +20,8 @@ async function fixture(t, theme) {
     item:{type:"show",title:`${i < 12 ? "Target" : "Other"} show ${i}`,watch_status:"dropped",_cw_status_mapping:{from:"watching",to:"dropped"}},
     before:{watch_status:"watching",_cw_status_mapping:true}}));
   const state = {id:"test",revision:1,selection_version:0,status:"review",pair:{source:"WETRAKR",target:"SCROB"},
-    features:["history"],notices:[{feature:"history",provider:"SCROB",reason:"Status mapping",detail:"A provider entry needs attention."}]};
+    features:["history"],notices:[{feature:"history",provider:"SCROB",reason:"Status mapping",detail:"A provider entry needs attention."}], ...extra};
+  if (extra.pair) for (const row of rows) Object.assign(row, {provider:extra.pair.target, instance:extra.pair.target_instance});
   const counts = () => ({changes:rows.length,selected:rows.filter(row => row.selected).length,attention:rows.filter(row => !row.selectable).length,conflicts:0});
   const matches = (row, filters) => (!filters.q || row.item.title.toLowerCase().includes(filters.q.toLowerCase()))
     && (!filters.feature || filters.feature === row.feature) && (!filters.result || filters.result === row.result) && (!filters.reason || filters.reason === row.reason_label);
@@ -58,6 +59,31 @@ async function fixture(t, theme) {
   await page.waitForFunction(() => document.querySelector("[data-select-all]")?.disabled === false);
   return {page,rows,state,selections};
 }
+
+test("a review into a new tracker shows its name and refreshes the settings once it exists", async t => {
+  const {page,state} = await fixture(t, "flat-dark", {tracker_import:true,tracker_pending:true,
+    pair:{source:"FETCHER",source_instance:"default",target:"CROSSWATCH",target_instance:"CW-P04",target_label:"Fetcher import",mode:"one-way"}});
+  assert.match(await page.locator(".is-route").textContent(), /CROSSWATCH · Fetcher import/);
+  assert.equal(await page.locator(".is-destination").first().textContent(), "CROSSWATCH · Fetcher import");
+  assert.doesNotMatch(await page.locator("#page-interactive_sync").textContent(), /P04/);
+  await page.evaluate(() => { window.loads = []; ((window.CW ||= {}).API ||= {}).Config = {load:async force => { window.loads.push(force); }}; });
+  await page.evaluate(() => window.InteractiveSync.refresh());
+  assert.deepEqual(await page.evaluate(() => window.loads), []);
+  state.tracker_pending = false;
+  await page.evaluate(() => window.InteractiveSync.refresh());
+  await page.waitForFunction(() => window.loads.length === 1);
+  await page.evaluate(() => window.InteractiveSync.refresh());
+  assert.deepEqual(await page.evaluate(() => window.loads), [true]);
+  assert.match(await page.locator(".is-route").textContent(), /CROSSWATCH · Fetcher import/);
+  await page.evaluate(() => {
+    window.CW.ProviderMeta = {instanceLabel:(provider, id) => (provider === "CROSSWATCH" && id === "CW-P04" ? "Archive" : id)};
+    window.CW.syncProfileRouteHTML = pair => `<b>${pair.target_label}</b>`;
+  });
+  state.selection_version++;
+  await page.evaluate(() => window.InteractiveSync.refresh());
+  await page.waitForFunction(() => document.querySelector(".is-route b")?.textContent === "Archive");
+  assert.equal(await page.locator(".is-destination").first().textContent(), "CROSSWATCH · Archive");
+});
 
 for (const theme of ["original","flat-dark","flat-light"]) {
   test(`${theme}: bulk selection spans filtered pages and notices stay compact`, async t => {

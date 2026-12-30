@@ -18,7 +18,7 @@
     try { return ORIGINS[sessionStorage.getItem("cw.interactive_sync.origin")] || ORIGINS.settings; } catch { return ORIGINS.settings; }
   };
   const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary"), ignored: T("common.ignored.ignored") };
-  let session = null, busy = false, timer = null, page = 0, route = "", generation = 0, startError = null;
+  let session = null, busy = false, timer = null, page = 0, route = "", generation = 0, startError = null, namesFor = "";
   let feature = "", result = "", reason = "", query = "", mappingDirty = false, mappingWorkspace = null;
   let pageData = { items: [], total: 0 }, pageLoading = false, pageRequest = 0, pageController = null, searchTimer = null;
   let progressTimer = null, progressReceived = Date.now(), pollFailures = 0;
@@ -94,9 +94,11 @@
     return instance && instance !== "default" ? `${label} · ${instanceName(provider, instance)}` : label;
   }
   function instanceName(provider, instance) {
-    const inst = String(instance || "");
+    const inst = String(instance || ""), pair = session?.pair;
+    const created = pair?.target === provider && pair?.target_instance === inst ? pair.target_label : "";
+    if (created && session.tracker_pending) return created;
     const label = String(window.CW?.ProviderMeta?.instanceLabel?.(provider, inst) || "").trim();
-    return label && label !== inst ? label : syncUserName(provider, inst);
+    return label && label !== inst ? label : created || syncUserName(provider, inst);
   }
   function logoTileHTML(provider, instance) {
     if (!provider) return "";
@@ -207,6 +209,10 @@
       page = 0; feature = ""; result = ""; reason = ""; query = ""; pageData = {items: [], total: 0};
     }
     session = data;
+    if (data.pair?.target_label && !data.tracker_pending && namesFor !== data.id) {
+      namesFor = data.id;
+      window.CW?.API?.Config?.load?.(true)?.catch?.(() => {});
+    }
     progressReceived = Date.now();
     pollFailures = 0;
     if (!changed && ["reading", "applying"].includes(data.status) && host.querySelector(".is-progress-host")) host.querySelector(".is-progress-host").innerHTML = progressHTML();
@@ -436,7 +442,7 @@
       <a class="is-back cw-page-back" href="#${esc(origin()[0])}"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${origin()[1]}</a>
       <header class="is-header"><div><div class="is-eyebrow">${session?.tracker_import ? T("sync.review.trackerImport") : T("sync.review.interactiveSync")}</div><h1>${session?.tracker_import ? (session?.report ? T("sync.review.importReport") : T("sync.review.reviewImport")) : session?.report ? T("sync.review.syncReport") : failedPlan ? T("sync.review.partialPlan") : T("sync.review.reviewSync")}</h1></div><div class="is-header-actions">${aiButton()}${[pair.source,pair.target].includes("PLEX") ? `<button class="is-btn" data-action="recover-plex" title="${TH("sync.review.recoverHint")}" ${pending() ? "disabled" : ""}>${TH("sync.review.recoverPlex")}</button>` : ""}${session?.report ? "" : `<button class="is-btn" data-action="refresh" ${pending() || done || !session ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">refresh</span>${TH("sync.review.refreshPlan")}</button>`}${session?.report ? "" : `<button class="is-btn" data-action="toggle-download" aria-expanded="${downloadOpen}" aria-controls="is-download-options" ${locked ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("sync.review.downloadReview")}</button>`}${closeButtonHTML()}</div></header>
       ${downloadOpen && !done ? `<section id="is-download-options" class="is-notices" aria-label="${TH("sync.review.downloadReview")}"><div class="is-toolbar"><label>${TH("sync.review.scope")}<select data-download="scope" ${downloading ? "disabled" : ""}><option value="all" ${downloadScope === "all" ? "selected" : ""}>${TH("sync.review.entire")}</option><option value="filtered" ${downloadScope === "filtered" ? "selected" : ""}>${TH("sync.review.filtered")}</option></select></label><label>${TH("sync.review.format")}<select data-download="format" ${downloading ? "disabled" : ""}><option value="csv" ${downloadFormat === "csv" ? "selected" : ""}>CSV</option><option value="json" ${downloadFormat === "json" ? "selected" : ""}>JSON</option></select></label><button class="is-btn" data-action="download-review" ${locked || downloading ? "disabled" : ""}>${downloading ? T("sync.review.downloading") : T("sync.review.download")}</button></div><p>${TH("sync.review.downloadHint")}</p></section>` : ""}
-      <div class="is-route">${window.CW?.syncProfileRouteHTML?.(pair) || `<strong>${esc(endpoint(pair.source, pair.source_instance))}</strong><span class="cw-route-arrow${pair.mode === "two-way" ? " is-two" : ""}" aria-hidden="true"></span><strong>${esc(endpoint(pair.target, pair.target_instance))}</strong>`}<span class="is-route-mode">${pair.mode === "two-way" ? T("sync.review.twoWay") : T("sync.review.oneWay")}</span></div>
+      <div class="is-route">${window.CW?.syncProfileRouteHTML?.({...pair, target_label:pair.target_label && instanceName(pair.target, pair.target_instance)}) || `<strong>${esc(endpoint(pair.source, pair.source_instance))}</strong><span class="cw-route-arrow${pair.mode === "two-way" ? " is-two" : ""}" aria-hidden="true"></span><strong>${esc(endpoint(pair.target, pair.target_instance))}</strong>`}<span class="is-route-mode">${pair.mode === "two-way" ? T("sync.review.twoWay") : T("sync.review.oneWay")}</span></div>
       ${session?.report ? "" : `<div class="is-progress-host">${progressHTML()}</div>`}
       <div class="is-error" role="alert" hidden></div>
       ${session?.report ? reportHTML() : `<div class="is-review-content" ${["reading", "applying"].includes(session?.status) ? "hidden" : ""}>
@@ -522,7 +528,7 @@
       const shared = session.tracker_import ? {scope:"shared", scopes:[{id:"shared", label:T("sync.mapping.scopeShared")}], pairId:"shared"} : {};
       const {episodeGroupAction} = await import(`/assets/js/editor/episode-groups.js?v=${encodeURIComponent(window.APP_VERSION || "1")}`);
       let groupsChanged = false;
-      mappingWorkspace = openMappingWorkspace({rows:editable, total:data.total, session:{...session}, json, post, ...shared,
+      mappingWorkspace = openMappingWorkspace({rows:editable, total:data.total, session:{...session}, json, post, instanceName, ...shared,
         onEpisodeGroup: editable.length === 1 && !session.tracker_import ? episodeGroupAction(editable[0], session.pair_id, () => { groupsChanged = true; }) : undefined,
         onClose: () => {
           mappingWorkspace = null;

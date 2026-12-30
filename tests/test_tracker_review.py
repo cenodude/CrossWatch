@@ -109,6 +109,26 @@ def test_preview_api_creates_private_review_without_persisting_a_pair(cfg, fake_
         interactive_sync.SESSIONS.pop(session.id, None)
 
 
+def test_open_reviews_name_existing_accounts(cfg, fake_sources, monkeypatch):
+    cfg["trakt"] = {"instances": {"TRAKT-P01": {"label": "Ann", "access_token": "x"}}}
+    cfg["crosswatch"]["instances"]["CW-P01"]["label"] = "Living room"
+    monkeypatch.setattr(interactiveSyncAPI, "load_config", lambda: cfg)
+    pair = tracker_import.pair_for("TRAKT", "TRAKT-P01", "CW-P01", ["history"])
+    session = interactive_sync.Session(pair_id=pair["id"], owner="local", import_pair=pair)
+    monkeypatch.setattr(interactiveSyncAPI, "owner", lambda request: "local")
+    app = FastAPI()
+    app.include_router(interactiveSyncAPI.router)
+    interactive_sync.SESSIONS[session.id] = session
+    try:
+        [listed] = TestClient(app).get("/api/interactive-sync").json()["sessions"]
+        assert (listed["pair"]["source_label"], listed["pair"]["target_label"]) == ("Ann", "Living room")
+        cfg["trakt"]["instances"]["TRAKT-P01"].pop("label")
+        [unnamed] = TestClient(app).get("/api/interactive-sync").json()["sessions"]
+        assert unnamed["pair"]["source_label"] == ""
+    finally:
+        interactive_sync.SESSIONS.pop(session.id, None)
+
+
 def test_remembered_sources_merge_successful_features_and_stay_tracker_scoped(cfg):
     cfg["trakt"] = {"instances": {"TRAKT-P01": {}}}
     target = TrackerStore(cfg["crosswatch"]["instances"]["CW-P01"]["root_dir"])
@@ -220,10 +240,12 @@ def test_new_tracker_is_only_created_after_selection_recheck_and_apply(pending_i
     assert cfg == before and writes == [] and not root.exists()
     interactive_sync.recalculate(session, cfg, {})
     assert cfg == before and writes == [] and not root.exists()
+    assert session.public()["tracker_pending"] is True
     interactive_sync.apply(session, cfg, set(session.plan.rows))
     assert session.status == "complete", session.message
     assert len(writes) == 1
     assert session.new_tracker is None
+    assert session.public()["tracker_pending"] is False
     assert cfg["crosswatch"]["instances"][pending["id"]]["label"] == pending["block"]["label"]
     assert len(TrackerStore(root).read_current("watchlist")["items"]) == 1
     assert cfg["pairs"] == before["pairs"]
@@ -272,6 +294,17 @@ def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, f
         sid = response.json()["session"]["id"]
         session = interactive_sync.SESSIONS[sid]
         tracker = session.new_tracker
+        shown = response.json()["session"]
+        assert (shown["pair"]["target_instance"], shown["pair"]["target_label"]) == (tracker["id"], "Review me")
+        [listed] = client.get("/api/interactive-sync").json()["sessions"]
+        assert listed["pair"]["target_label"] == "Review me"
+        created = deepcopy(cfg)
+        created["crosswatch"]["instances"][tracker["id"]] = {**tracker["block"], "label": "Archive"}
+        with monkeypatch.context() as applied:
+            applied.setattr(interactiveSyncAPI, "load_config", lambda: created)
+            applied.setattr(session, "new_tracker", None)
+            [renamed] = client.get("/api/interactive-sync").json()["sessions"]
+            assert renamed["pair"]["target_label"] == "Archive"
         assert not crosswatch_profile_root(cfg["crosswatch"], tracker["id"], tracker["block"]).exists()
         assert client.delete(f"/api/interactive-sync/{sid}").status_code == 200
     assert cfg == before

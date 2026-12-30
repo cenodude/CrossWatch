@@ -5403,7 +5403,7 @@
       }
       return pending;
     };
-    const get = (provider, instance) => labels?.get(`${String(provider).toUpperCase()}:${instance}`) || (String(instance) === "default" ? T("common.labels.default") : String(instance));
+    const get = (provider, instance) => labels?.get(`${String(provider).toUpperCase()}:${instance}`) || (String(instance) === "default" ? T("common.labels.default") : window.CW?.ProviderMeta?.instanceLabel?.(provider, instance) || String(instance));
     return { load, get };
   })();
 
