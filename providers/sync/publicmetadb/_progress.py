@@ -1,15 +1,19 @@
 # /providers/sync/publicmetadb/_progress.py
 # PUBLICMETADB Module for progress functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
-from .._tmdb_lookup import tmdb_resolver
+from .._progress_policy import decide_progress_write, progress_ratio
+from .._tmdb_lookup import tmdb_resolver, tmdb_runtime
 from ._common import as_int, paged_items, read_json, state_file, tmdb_id_for_item, write_json
+
+
+WATCHED_FROM_PERCENT = 80
 
 
 def _dbg(event: str, **fields: Any) -> None:
@@ -138,6 +142,7 @@ def _to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
 
     if dur_ms is not None:
         out["duration_ms"] = int(dur_ms)
+        out["progress_percent"] = round(min(100.0, pos_ms / dur_ms * 100.0), 3)
 
     updated = row.get("updated") or row.get("updated_at") or row.get("progress_at") or row.get("last_played")
     if updated:
@@ -211,9 +216,43 @@ def _payload_for_item(item: Mapping[str, Any]) -> tuple[dict[str, Any] | None, s
     return {
         "tmdb_id": int(tmdb),
         "media_type": "movie",
+        "season": 0,
+        "episode": 0,
         "position_ms": int(pos_ms),
         "runtime_ms": int(dur_ms),
     }, None
+
+
+def _with_runtime(item: Mapping[str, Any], runtime: Callable[..., int | None], target: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    mini = id_minimal(item)
+    duration = _duration_ms(target or {})
+    if duration is None and str(mini.get("type") or item.get("type") or "").strip().lower() == "episode":
+        duration = runtime("tv", _show_tmdb_for_item(mini) or _show_tmdb_for_item(item), mini.get("season"), mini.get("episode"))
+    elif duration is None:
+        duration = runtime("movie", tmdb_id_for_item(mini) or tmdb_id_for_item(item))
+    position = _progress_ms_for_write(item, duration)
+    if duration is None or position is None or position * 100 >= duration * WATCHED_FROM_PERCENT:
+        return None
+    return {**item, "duration_ms": duration}
+
+
+def _held(item: Mapping[str, Any], payload: Mapping[str, Any], target: Mapping[str, Any] | None) -> bool:
+    if target is None:
+        return False
+    position, length, there, there_length = payload["position_ms"], payload["runtime_ms"], target.get("progress_ms"), target.get("duration_ms")
+    reason = decide_progress_write(
+        active_session=False,
+        source_timestamp=item.get("progress_at"),
+        target_timestamp=target.get("progress_at"),
+        source_progress_ms=position,
+        source_duration_ms=length,
+        target_progress_ms=there,
+        target_duration_ms=there_length,
+        target_watched=False,
+        same_origin=False,
+        replay_enabled=True,
+    ).reason
+    return reason == "progress_unchanged" or (reason == "target_newer" and (progress_ratio(position, length) or 0) < (progress_ratio(there, there_length) or 0))
 
 
 RESUME_BATCH_MAX = 50
@@ -238,14 +277,34 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     ok = 0
 
     resolve = tmdb_resolver(adapter)
+    runtime = tmdb_runtime(adapter)
+    held: dict[str, dict[str, Any]] | None = None
+    unreadable = False
+    skipped: list[str] = []
     pending: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
     for raw in items_list:
         it = raw if _payload_for_item(raw)[0] is not None else resolve(raw)
         payload, hint = _payload_for_item(it)
+        key = _item_key(id_minimal(it))
+        if hint == "missing_duration":
+            if held is None and not unreadable:
+                try:
+                    held = _fetch_all_items(adapter)[0]
+                except Exception as exc:
+                    unreadable = True
+                    _warn("target_read_failed", error=str(exc)[:200])
+            target = (held or {}).get(key)
+            if unreadable:
+                hint = "target_state_or_write_failed"
+            elif (filled := _with_runtime(it, runtime, target)) is not None:
+                payload, hint = _payload_for_item(filled)
+            if payload is not None and _held(it, payload, target):
+                skipped.append(_item_key(id_minimal(raw)))
+                continue
         if payload is None:
             unresolved.append({"item": id_minimal(raw), "hint": hint or "unsupported_progress_item"})
             continue
-        pending.append((id_minimal(raw), _item_key(id_minimal(it)), payload))
+        pending.append((id_minimal(raw), key, payload))
 
     single: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
     batched = False
@@ -294,7 +353,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         except Exception as exc:
             _warn("refresh_failed", error=str(exc)[:200])
     _shadow_save(remote_ids)
-    _info("write_done", op="add", applied=ok, unresolved=len(unresolved), batched=batched)
+    setattr(adapter, "_publicmetadb_progress_skipped_keys", skipped)
+    _info("write_done", op="add", applied=ok, unresolved=len(unresolved), skipped=len(skipped), batched=batched)
     return ok, unresolved
 
 

@@ -306,6 +306,7 @@ from ._tombstones import clear_items_for_feature, media_tombstone_tokens
 
 
 from ._pairs_utils import (
+    carried_fields,
     ratings_step_for,
     ratings_zero_for,
     collection_media_updates_for,
@@ -568,7 +569,7 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
             out[str(k)] = cv
             continue
 
-        merged: dict[str, Any] = dict(pv)
+        merged: dict[str, Any] = carried_fields(pv, cv, feature)
 
         sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
         sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None

@@ -1,6 +1,6 @@
 # /services/playback_progress/adapters/publicmetadb.py
 # CrossWatch - PublicMetaDB Playback Progress Adapter
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from typing import Any, Mapping, cast
@@ -185,6 +185,8 @@ def _progress_payload_from_record(record: Mapping[str, Any], progress_percent: f
     return {
         "tmdb_id": int(tmdb),
         "media_type": "movie",
+        "season": 0,
+        "episode": 0,
         "position_ms": int(position_ms),
         "runtime_ms": int(runtime_ms),
     }, ""

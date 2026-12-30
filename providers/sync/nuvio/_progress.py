@@ -1,18 +1,19 @@
 # providers/sync/nuvio/_progress.py
 # CrossWatch Nuvio progress functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from cw_platform.interactive_reads import accepted_result, replaying, replace_retained
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from cw_platform.id_map import minimal as id_minimal
 
 from providers.sync._log import log as cw_log
 from providers.sync._progress_policy import decide_progress_write, progress_materially_equal, select_progress_record
+from providers.sync._tmdb_lookup import TmdbLookupUnavailable, tmdb_id_for, tmdb_runtime
 from providers.sync.stremio._common import read_progress
 
 from ._common import (
@@ -22,6 +23,7 @@ from ._common import (
     canonical_item_key,
     enrich_external_ids,
     epoch_ms,
+    ids_for_content_id,
     iso_from_epoch_ms,
     make_item,
     metadata_title_for_content_id,
@@ -38,6 +40,7 @@ from ._common import (
 )
 
 MAX_SIGNED_64_BIT_INT = (2**63) - 1
+WATCHED_FROM_PERCENT = 90
 
 
 def _info(event: str, **fields: Any) -> None:
@@ -239,6 +242,26 @@ def _payload_for_item(adapter: Any, item: Mapping[str, Any], current_rows: Any =
     }, None
 
 
+def _with_runtime(adapter: Any, item: Mapping[str, Any], runtime: Callable[..., int | None], current: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
+    mini = id_minimal(item)
+    episode = str(mini.get("type") or item.get("type") or "").strip().lower() in {"episode", "episodes"}
+    entity = "tv" if episode else "movie"
+    content_id = resolve_content_id_for_item(adapter, item)
+    season, number = (mini.get("season"), mini.get("episode")) if episode else (None, None)
+    place = {"content_id": content_id, "content_type": "series" if episode else "movie", "season": season, "episode": number}
+    held = current.get(payload_item_key(place)) or current.get(canonical_item_key(item)) or {}
+    duration = positive_int(held.get("duration_ms"))
+    if duration is None:
+        try:
+            duration = runtime(entity, tmdb_id_for(adapter, ids_for_content_id(content_id), entity), season, number)
+        except TmdbLookupUnavailable:
+            return None
+    position = _progress_ms_for_write(item, duration)
+    if duration is None or position is None or position * 100 >= duration * WATCHED_FROM_PERCENT:
+        return None
+    return {**item, "duration_ms": duration}
+
+
 def _unresolved(item: Mapping[str, Any], reason: str, key: str | None = None) -> dict[str, Any]:
     out = {"status": "unresolved", "reason": reason, "item": id_minimal(item)}
     if key:
@@ -322,10 +345,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     presence_confirmed_keys: list[str] = []
     confirmed_destinations: dict[str, dict[str, Any]] = {}
     skipped = 0
+    runtime = tmdb_runtime(adapter)
 
     for item in src:
         key = canonical_item_key(item)
         payload, reason = _payload_for_item(adapter, item, current_rows=rows)
+        if reason == "nuvio_duration_missing" and (filled := _with_runtime(adapter, item, runtime, current)) is not None:
+            payload, reason = _payload_for_item(adapter, filled, current_rows=rows)
         if payload is None:
             entry = _unresolved(item, reason or "nuvio_progress_invalid", key)
             unresolved.append(entry)
