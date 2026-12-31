@@ -1232,6 +1232,7 @@
     "scrobbleOnly": "仅限播放记录上报（播放监控或事件回调）",
     "beta": "测试版",
     "slowWrites": "无批量 API：大量同步会逐个作品发送，可能较慢",
+    "notOfficiallySupported": "{{name}} 不受官方支持，因为它的 API 过于有限，无法实现良好的集成。仅尽力提供支持，不保证一切正常。",
     "tier": {
       "gold": "CrossWatch 金牌：成熟可靠的 API，功能支持完整，每个版本都经过测试",
       "silver": "CrossWatch 银牌：稳定且经过充分测试的 API，或开发者能快速响应问题，或两者兼具"

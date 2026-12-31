@@ -1092,12 +1092,13 @@ def crosswatch_tracker_export(
     provider_instance: str | None = Query("default"),
 ) -> StreamingResponse:
     from services.editor import export_tracker_zip
+    from services.interactive_sync_export import export_chunks
 
     _, CONFIG_DIR, *_ = _cw()
     inst, _ = _cw_tracker_context(CONFIG_DIR, provider_instance)
     data = export_tracker_zip(inst)
     return StreamingResponse(
-        io.BytesIO(data),
+        export_chunks(io.BytesIO(data)),
         media_type="application/zip",
         headers={"Content-Disposition": "attachment; filename=crosswatch-tracker.zip"},
     )
@@ -1552,6 +1553,7 @@ def support_scopes() -> dict[str, Any]:
 
 @router.get("/support/state")
 def support_state(pairs: list[str] | None = Query(None)) -> StreamingResponse:
+    from services.interactive_sync_export import export_chunks
     from services.support import build_state, state_filename
 
     result = build_state(_split_csv(pairs))
@@ -1559,7 +1561,7 @@ def support_state(pairs: list[str] | None = Query(None)) -> StreamingResponse:
     meta = result["meta"]
     body = json.dumps(result["payload"], ensure_ascii=False, indent=2, default=str).encode("utf-8")
     return StreamingResponse(
-        io.BytesIO(body),
+        export_chunks(io.BytesIO(body)),
         media_type="application/json",
         headers={
             "Content-Disposition": f'attachment; filename="{state_filename(meta)}"',
@@ -1574,11 +1576,12 @@ def support_bundle(
     pairs: list[str] | None = Query(None),
     include: list[str] | None = Query(None),
 ) -> StreamingResponse:
+    from services.interactive_sync_export import export_chunks
     from services.support import bundle_filename, build_bundle
 
     data = build_bundle(_split_csv(pairs), _split_csv(include) or None)
     return StreamingResponse(
-        io.BytesIO(data),
+        export_chunks(io.BytesIO(data)),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{bundle_filename()}"',

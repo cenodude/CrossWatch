@@ -1232,6 +1232,7 @@
     "scrobbleOnly": "Nur Scrobble (Watcher oder Webhook)",
     "beta": "Beta",
     "slowWrites": "Keine Bulk-API: Große Synchronisierungen werden Titel für Titel gesendet und können langsam sein",
+    "notOfficiallySupported": "{{name}} wird nicht offiziell unterstützt, weil die API für eine gute Anbindung zu eingeschränkt ist. Wir tun unser Bestes, aber ohne Garantie, dass alles funktioniert.",
     "tier": {
       "gold": "CrossWatch Gold: bewährte API mit voller Funktionsunterstützung, mit jedem Release getestet",
       "silver": "CrossWatch Silber: stabile, gut getestete API, ein Entwickler, der schnell auf Probleme reagiert, oder beides"

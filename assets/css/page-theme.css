@@ -492,6 +492,7 @@ html[data-cw-theme] #layout > .cw-main-card {
 .cw-tier-badge.is-gold{color:var(--cw-tier-gold);-webkit-text-fill-color:var(--cw-tier-gold)}
 .cw-tier-badge.is-silver{color:var(--cw-tier-silver);-webkit-text-fill-color:var(--cw-tier-silver)}
 .material-symbols-rounded.cw-auth-picker-slow{color:var(--cw-theme-muted);-webkit-text-fill-color:var(--cw-theme-muted);font-size:16px;font-weight:400;cursor:help}
+.material-symbols-rounded.cw-auth-picker-slow.is-best-effort{color:var(--cw-theme-danger);-webkit-text-fill-color:var(--cw-theme-danger)}
 .cw-auth-picker-copy small{font-size:12px;font-weight:400;color:var(--cw-theme-muted)}
 .cw-auth-picker-dot{border-radius:50%;background:var(--cw-theme-good)}
 .cw-auth-picker-instance{border:1px solid var(--cw-theme-border);border-radius:3px;background:var(--cw-theme-surface-raised);font-size:11px}
