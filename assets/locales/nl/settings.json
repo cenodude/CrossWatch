@@ -4096,7 +4096,7 @@
     "runningLabel": "Bezig: {{label}}...",
     "confirm": {
       "pairReset": "Synchronisatiestatus resetten voor paar {{pair}}?\n\nFuncties: {{features}}\n\nDe volgende synchronisatie leest verse providergegevens voor dit paar. Verwijderingen sinds de laatste synchronisatie worden niet doorgevoerd, en een tweezijdig paar voegt items terug die aan één kant ontbreken.\n\nAndere paren behouden hun status.",
-      "defaults": "WAARSCHUWING Alles terugzetten naar standaard\n\nDit verwijdert lokale status, providercache, trackerbestanden, rapporten, metadatacache en TLS-materiaal.\nHet verplaatst ook /config/config.json naar een back-upbestand met tijdstempel.\n\nCaptures worden NIET verwijderd ( /config/snapshots ).\n\nWeet je zeker dat je wilt doorgaan?",
+      "defaults": "WAARSCHUWING Alles terugzetten naar standaard\n\nDit verwijdert lokale status, providercache, trackerbestanden, captures van de tracker, rapporten, metadatacache en TLS-materiaal.\nHet verplaatst ook /config/config.json naar een back-upbestand met tijdstempel.\n\nCaptures van providers worden NIET verwijderd ( /config/snapshots ).\n\nWeet je zeker dat je wilt doorgaan?",
       "stateConfirm": "Alle synchronisatiebasislijnen resetten, inclusief verouderde paarbereiken?\n\nDe volgende synchronisatie begint opnieuw. Eerdere verwijderingen worden niet doorgevoerd en tweezijdige paren kunnen ontbrekende items terugzetten. Maak eerst een back-up.",
       "purgeConfirm": "Alle gebeurtenisgegevens wissen?\n\nDit leegt elke gebeurteniscategorie (synchronisatie, scrobble, audits) en de kalender met synchronisatieactiviteit.\n\nVerder wordt niets in de lokale database aangeraakt. Dit kan niet ongedaan worden gemaakt.",
       "rebuildEventsConfirm": "Het gebeurtenissenarchief wissen en leeg opnieuw beginnen?\n\nHistorische gebeurtenissen worden verwijderd. Runtimebasislijnen, configuratie en andere databasetabellen blijven behouden.",
@@ -5496,7 +5496,7 @@
       "backupCreated": "Back-up gemaakt:",
       "refreshHelp": "Ververs na het bijwerken van CrossWatch je browser met [[b]]Ctrl + F5[[/b]] als de interface de nieuwste bestanden niet laadt.",
       "olderUnsupported": "Configuraties ouder dan [[b]]v0.9.12[[/b]] worden niet meer ondersteund. CrossWatch moet alles opschonen via de onderhoudsreset, een back-up van [[code]]config.json[[/code]] maken en opnieuw opstarten.",
-      "cleanedDetail": "Dit komt overeen met de onderhoudsactie [[b]]Alles terugzetten naar standaard[[/b]]: lokale status, providercache, trackerbestanden, rapporten, metadatacache en TLS-materiaal worden verwijderd. Snapshots blijven bewaard.",
+      "cleanedDetail": "Dit komt overeen met de onderhoudsactie [[b]]Alles terugzetten naar standaard[[/b]]: lokale status, providercache, trackerbestanden, captures van de tracker, rapporten, metadatacache en TLS-materiaal worden verwijderd. Captures van providers blijven bewaard.",
       "cleanNext": "Klik op [[b]]Opschonen en herstarten[[/b]] om opnieuw te beginnen met een schone configuratie. Dit gebeurt vóór alle upgradecontroles voor gebruikersnaam en wachtwoord.",
       "credsNext": "Klik op [[b]]Volgende[[/b]], maak de beheerdersgegevens aan en CrossWatch slaat de bijgewerkte configuratie op de achtergrond op.",
       "continue": "Doorgaan",

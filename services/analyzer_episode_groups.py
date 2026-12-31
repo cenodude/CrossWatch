@@ -7,10 +7,10 @@ import importlib
 from types import SimpleNamespace
 
 from cw_platform.episode_groups import endpoint, tokens, watched
-from cw_platform.episode_identity import conflicts, label, summary
+from cw_platform.episode_identity import conflicts, label, not_ignored, summary
 from cw_platform.mapping_policy import effective_policy
 from cw_platform.modules_registry import get_sync_module_path_by_name
-from cw_platform.orchestrator._episode_groups import HistoryGroups
+from cw_platform.orchestrator._episode_groups import GROUP_IGNORED, HistoryGroups, group_ignored
 from cw_platform.orchestrator._history_rewatches import collapse_history_latest, filter_history_events, history_rewatch_pair_enabled
 from cw_platform.orchestrator._pairs_utils import manual_policy, merge_manual_adds
 from cw_platform.pair_scope import pair_feature_scope
@@ -43,7 +43,7 @@ def identity_problems(analysis):
                     and an._passes_pair_lib_filter(analysis.pair_libs, token, "history", peer, item)}
             views.append({key: item for key, item in merge_manual_adds(rows, adds).items()
                           if str(key).lower() not in blocked and not groups.contains(token, peer, item)})
-        found = conflicts(*views)
+        found = not_ignored(conflicts(*views), analysis.ignored and analysis.ignored.matcher_for_pair(pair_id, (src, dst), "history"))
         if found:
             shows = {}
             for _, item, _ in found:
@@ -83,6 +83,7 @@ class AnalyzerEpisodeGroups:
             buckets = [an._bucket(analysis.state, token, "history") for token in (src, dst)]
             reason = "A History snapshot is missing. Refresh this pair before comparing its episode groups." if any(bucket is None for bucket in buckets) else ""
             translate = False
+            ignored = analysis.ignored and analysis.ignored.matcher_for_pair(pair_id, (src, dst), "history")
             try:
                 if fcfg.get("rewatches") and history_rewatch_pair_enabled(
                     "history", fcfg, ends[0][0], provider_ops(ends[0][0]), ends[1][0], provider_ops(ends[1][0]), bidirectional=reverse,
@@ -102,7 +103,7 @@ class AnalyzerEpisodeGroups:
                     pair_scope=pair_feature_scope(analysis.cfg, pair, "history"), mapping_pair_id=pair_id),
                     emit=lambda _event, **row: reasons.update({row["episode_group"]: row["reason"]}))
                 groups = HistoryGroups(ctx, "history", ends, indexes, reverse=reverse, fcfg=fcfg, blocks=blocks, blocked=reason,
-                                       translate=translate and not reason, ignored=analysis.ignored and analysis.ignored.matcher_for(src, "history", dst))
+                                       translate=translate and not reason, ignored=ignored)
             except Exception as exc:
                 self.problems.append(dict(type="history_episode_group_invalid", severity="error", pair_id=pair_id,
                     feature="history", source=src, target=dst,
@@ -117,9 +118,9 @@ class AnalyzerEpisodeGroups:
                 for token, side in sides.items():
                     self.members.setdefault((token, dst if token == src else src), set()).update(
                         member for episode in group[side]["episodes"] for member in tokens(episode))
-                reported = False
+                reported = skipped = group_ignored(group, ignored)
                 for source, target in routes:
-                    held = reasons.get(group["id"], "").removeprefix(f"{group['name']}: ")
+                    held = GROUP_IGNORED if skipped else reasons.get(group["id"], "").removeprefix(f"{group['name']}: ")
                     status = "held" if held else "synced" if all(counts[target]) else "pending" if all(counts[source]) else "waiting"
                     message = f"{group['name']} — {summary}. " + (held or {
                         "synced": "The destination has every watched part represented by this group.",

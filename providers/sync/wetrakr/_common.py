@@ -40,6 +40,7 @@ DELTA_PAGE_SIZE = 100
 TRACKLOG_BATCH_SIZE = 100
 UNRELATED_STAMPS = frozenset({"last_rated_at", "last_added_to_library_at", "collected_at", "last_playback_at"})
 EPISODE_ID_SOURCES = ("tmdb", "imdb", "tvdb")
+SHARED_NUMBER = "_wetrakr_shared_number"
 ANIME_ID_SOURCES = (("mal", "myanimelist"), ("anilist", "anilist"), ("kitsu", "kitsu"), ("anidb", "anidb"))
 ALREADY_ADDED = "Already added!"
 ALREADY_WATCHED = "Already watched!"
@@ -352,6 +353,29 @@ def _merge_rows(previous: list[Mapping[str, Any]], changed: list[Mapping[str, An
     return list(merged.values())
 
 
+def numbering_conflicts(rows: Iterable[Mapping[str, Any]]) -> set[str]:
+    episodes: dict[tuple[int, int, int], int] = {}
+    places: dict[int, tuple[int, int, int]] = {}
+    shared: dict[tuple[int, int, int], set[int]] = {}
+    moved: dict[int, set[tuple[int, int, int]]] = {}
+    for row in rows:
+        nested = row.get("episode")
+        media = nested if isinstance(nested, Mapping) else row
+        show = media.get("show")
+        place = (int_value(show.get("id") if isinstance(show, Mapping) else None),
+                 int_value(media.get("season_number")), int_value(media.get("number")))
+        episode = int_value(media.get("id"))
+        if episode <= 0 or place[0] <= 0 or min(place) < 0:
+            continue
+        other, known = episodes.setdefault(place, episode), places.setdefault(episode, place)
+        if other != episode:
+            shared.setdefault(place, {other}).add(episode)
+        if known != place:
+            moved.setdefault(episode, set()).add(place)
+    return ({f"place:{place}:{sorted(found)}" for place, found in shared.items()}
+            | {f"episode:{episode}:{places[episode]}>{sorted(found)}" for episode, found in moved.items()})
+
+
 def activity_for(data: Mapping[str, Any], feature: str, section: str) -> dict[str, Any]:
     block = data.get("ratings" if feature == "ratings" else section)
     if isinstance(block, Mapping):
@@ -556,11 +580,22 @@ def tracking_rows(adapter: Any, feature: str, *, force: bool = False) -> dict[st
                     rows = read(endpoint)
                     checked = time.time()
                 refreshed = True
+            conflicts = old.get("conflicts")
+            conflicts = conflicts if isinstance(conflicts, list) else []
+            found: set[str] = set()
+            if kind == "episode" and strategy in ("delta", "journal"):
+                found = numbering_conflicts([*old["rows"], *rows])
+                if found - set(conflicts):
+                    log("WETRAKR", feature, "info", "episode_numbering_full_refresh", conflicts=len(found))
+                    strategy = "full"
+                    rows = read(endpoint)
+                    checked = time.time()
             if strategy == "full":
+                conflicts = sorted(found | numbering_conflicts(rows)) if kind == "episode" else []
                 stamp = _stamp(activity.get("all"))
                 journal_at = (stamp - timedelta(seconds=2)).isoformat().replace("+00:00", "Z") if stamp else None
             sections[section] = {"activity": activity, "rows": rows, "checked_at": checked, "journal_at": journal_at,
-                                 **({"dated": True} if dated else {})}
+                                 **({"dated": True} if dated else {}), **({"conflicts": conflicts} if conflicts else {})}
             result[kind] = rows
             completed += len(rows)
             if progress is not None:
@@ -666,7 +701,17 @@ def add_index_item(out: dict[str, dict[str, Any]], feature: str, key: str, item:
     ids = item.get("ids")
     ids = ids if isinstance(ids, Mapping) else {}
     log("WETRAKR", feature, "warn", "duplicate_media_identity", key=key, media_id=ids.get("wetrakr"))
+    if item.get("type") == "episode":
+        previous[SHARED_NUMBER] = True
     return False
+
+
+def _same_episode(item: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    native = _native_media(item)
+    if native and native == _native_media(row):
+        return True
+    theirs = episode_ids(row)
+    return any(str(theirs.get(source)) == str(value) for source, value in episode_ids(item).items())
 
 
 def episode_ids(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -1061,6 +1106,12 @@ def write_items(adapter: Any, feature: str, items: Iterable[Mapping[str, Any]], 
                 unresolved.append({"key": key, "reason": "ambiguous_media_identity"})
                 log("WETRAKR", feature, "warn", "item_unresolved_before_write", key=key, reason="ambiguous_media_identity")
             matches = matching(adapter, feature, selected, before)
+            for key in [key for key, peer in matches.items() if remove and before[peer].get(SHARED_NUMBER)
+                        and not _same_episode(selected[key], before[peer])]:
+                selected.pop(key)
+                matches.pop(key)
+                unresolved.append({"key": key, "reason": "ambiguous_media_identity"})
+                log("WETRAKR", feature, "warn", "item_unresolved_before_write", key=key, reason="ambiguous_media_identity")
         except WeTrakrSyncError as exc:
             return build_op_result(ok=False, unresolved_keys=list(selected) + [r["key"] for r in unresolved], unresolved=unresolved,
                                    error=exc.reason, retry_after=exc.retry_after)
@@ -1164,6 +1215,10 @@ def write_items(adapter: Any, feature: str, items: Iterable[Mapping[str, Any]], 
                 for key in batch:
                     removed_event = event_mode and remove and not any(
                         row.get("_wetrakr_history_id") == before[matches[key]].get("_wetrakr_history_id") for row in after.values())
+                    if remove and key in verified and pending[key].get("type") == "episode":
+                        removed, left = _native_media(before[matches[key]]), _native_media(after[verified[key]])
+                        if removed and left and removed != left:
+                            verified.pop(key)
                     matches_value = key in verified and write_matches(feature, pending[key], after[verified[key]])
                     if removed_event or (not (event_mode and remove) and (key not in verified if remove else matches_value)):
                         confirmed.append(key)

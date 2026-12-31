@@ -137,16 +137,29 @@ export function createResultFilter(providerName = String) {
     });
   };
 }
-const requestJSON = async (url, signal) => {
+export const requestJSON = async (url, signal, silence = 120000) => {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener("abort", abort, { once: true });
   if (signal.aborted) abort();
-  const timer = setTimeout(abort, 120000);
+  let timer = setTimeout(abort, silence);
   try {
     const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
     if (!response.ok) throw new Error(T("analyzer.requestFailed", {status: String(response.status)}));
-    return await response.json();
+    if (!response.body?.getReader) return await response.json();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parts = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      clearTimeout(timer);
+      timer = setTimeout(abort, silence);
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    const data = JSON.parse(parts.join("") + decoder.decode());
+    if (data?.ok === false && data.status >= 400) throw new Error(T("analyzer.requestFailed", {status: String(data.status)}));
+    return data;
   } catch (error) {
     if (controller.signal.aborted && !signal.aborted) throw new Error(T("analyzer.timeout"));
     throw error;

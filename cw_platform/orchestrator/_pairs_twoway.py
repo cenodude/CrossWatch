@@ -858,7 +858,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     A_cur, B_cur = groups.strip(0, A_cur), groups.strip(1, B_cur)
     prevA, prevB = groups.strip(0, prevA), groups.strip(1, prevB)
     note_identity_conflicts(ctx, feature, [A_eff, B_eff], [manual_adds_A, manual_adds_B], [manual_blocks_A, manual_blocks_B],
-                            announce=not dry_run_flag)
+                            announce=not dry_run_flag, ignored=ignored.rules)
 
     learn_anime_kinds(A_eff, B_eff, prevA, prevB, manual_adds_A, manual_adds_B)
     review = getattr(ctx, "interactive", None)
