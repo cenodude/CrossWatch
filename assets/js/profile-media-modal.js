@@ -1,6 +1,6 @@
 /* assets/js/profile-media-modal.js */
 /* CrossWatch - media details modal for the profile page */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -18,7 +18,7 @@
     ["scrobble", "sensors", T("profile.media.lives.scrobbled")],
   ];
   const HUB_ROUTES = { synced: "history/synced", scrobble: "history/scrobbles", watchlist: "watchlist", ratings: "ratings", collection: "collection" };
-  const state = { item: null, meta: null, presence: null, progress: undefined, loading: false, presenceLoading: false, tab: "overview", seq: 0, seasons: new Map(), season: null, episode: null, seasonView: null, trail: [], trailAt: -1, stepLayers: [], lastFocus: null, tracker: null, host: null, stacked: false };
+  const state = { item: null, meta: null, presence: null, progress: undefined, loading: false, presenceLoading: false, tab: "overview", seq: 0, seasons: new Map(), season: null, episode: null, seasonView: null, trail: [], trailAt: -1, stepLayers: [], lastFocus: null, tracker: null, host: null, stacked: false, over: false };
   let root = null;
   const extraMetadata = new Map();
   let personView = null;
@@ -489,6 +489,7 @@
       if (event.target.open) void loadCollection();
     }, true);
     document.addEventListener("keydown", (event) => {
+      if (state.over && event.key === "Tab") keepFocus(event);
       if (!root.hidden && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight") && root.contains(event.target) && !event.target?.closest?.("input,select,textarea")) {
         event.preventDefault();
         void step(event.key === "ArrowLeft" ? -1 : 1);
@@ -518,9 +519,9 @@
         menu.hidePopover();
         return;
       }
-      if (!state.stacked && document.querySelector(".cw-ia-pop:not([hidden]),.cw-ia-sheet-wrap:not([hidden]),.cx-backdrop")) return;
+      if (!state.stacked && document.querySelector(`.cw-ia-pop:not([hidden]),.cw-ia-sheet-wrap:not([hidden])${state.over ? "" : ",.cx-backdrop"}`)) return;
       event.preventDefault();
-      if (state.stacked) event.stopImmediatePropagation();
+      if (state.stacked || state.over) event.stopImmediatePropagation();
       close();
     }, true);
     window.addEventListener("cw:manual-watched-saved", () => {
@@ -546,6 +547,16 @@
       if (!root.hidden && !personView && state.item) void scheduleRender();
     });
     return root;
+  }
+
+  function keepFocus(event) {
+    const card = root.querySelector(".cw-mm-card");
+    if (event.target?.closest?.("[role=dialog]") !== card) return;
+    const items = [...card.querySelectorAll("a[href],button,select,input,textarea,summary,[tabindex='0']")].filter((node) => !node.disabled && node.getClientRects().length);
+    const at = items.indexOf(document.activeElement);
+    if (event.shiftKey ? at > 0 : at < items.length - 1) return;
+    event.preventDefault();
+    items.at(event.shiftKey ? -1 : 0)?.focus();
   }
 
   async function loadPresence(item) {
@@ -808,6 +819,8 @@
     state.host = options.host || null;
     state.stacked = !!(options.stacked || options.host);
     root.classList.toggle("is-stacked", state.stacked);
+    state.over = !!options.over;
+    document.documentElement.classList[state.over ? "add" : "remove"]("cw-mm-over");
     if (root.hidden) state.lastFocus = document.activeElement;
     const first = state.stepLayers[0];
     state.stepLayers = [];
@@ -997,7 +1010,8 @@
     state.cwNote = null;
     state.list = null;
     if (root.parentNode !== document.body) document.body.appendChild(root);
-    document.documentElement.classList.remove("cw-mm-open");
+    state.over = false;
+    document.documentElement.classList.remove("cw-mm-open", "cw-mm-over");
     const focus = state.lastFocus;
     state.lastFocus = null;
     if (focus && typeof focus.focus === "function") focus.focus({ preventScroll: true });
@@ -1291,9 +1305,11 @@
     const hash = hubHash(key);
     if (!hash) return;
     const layer = root.mobileLayer;
+    const over = state.over;
     root.mobileLayer = null;
     close();
     await layer?.dismiss();
+    if (over) await window.cxCloseModal?.();
     if (window.location.pathname === "/hub") window.location.hash = hash;
     else window.location.href = `/hub#${hash}`;
   }
@@ -2363,5 +2379,5 @@
     }
   }
 
-  (window.CW ||= {}).ProfileMediaModal = { open, close, canOpen, back: () => step(-1), forward: () => step(1), isOpen: () => !!root && !root.hidden, setStyle: setMediaCardStyle };
+  (window.CW ||= {}).ProfileMediaModal = { open, close, canOpen, back: () => step(-1), forward: () => step(1), isOpen: () => !!root && !root.hidden, isOver: () => state.over, setStyle: setMediaCardStyle };
 })();

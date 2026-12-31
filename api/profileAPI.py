@@ -2100,6 +2100,55 @@ def api_profile_title(
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
+def build_title_marks(cfg: dict[str, Any], profile_id: str, media: str, ids: list[int], *, watchlist: bool = True) -> dict[str, dict[str, Any]]:
+    tokens = {f"{media}:{tmdb}": str(tmdb) for tmdb in ids}
+    wanted = list(tokens)
+
+    def read(source: str) -> dict[str, Any]:
+        if source == "collection":
+            collection = _collection_ready(cfg, profile_id)
+            return dict.fromkeys(profile_history.held_tokens(collection.store, wanted), True) if collection is not None else {}
+        index = _search_history_index(cfg, profile_id, source)
+        if index is None:
+            return {}
+        if source == "watchlist":
+            return dict.fromkeys(profile_history.listed_titles(index, wanted), True)
+        return profile_history.rated_titles(index, wanted) if source == "ratings" else profile_history.watched_titles(index, wanted)
+
+    out: dict[str, dict[str, Any]] = {}
+    for source, name in (("synced", "history"), ("scrobble", "history"), ("watchlist", "watchlist"), ("ratings", "rating"), ("collection", "collection")):
+        if source == "watchlist" and not watchlist:
+            continue
+        try:
+            found = read(source)
+        except Exception:
+            continue
+        for token, value in found.items():
+            out.setdefault(tokens[token], {}).setdefault(name, value)
+    return out
+
+
+@router.get("/title-marks")
+def api_profile_title_marks(
+    request: Request,
+    media_type: str = Query("movie", alias="type"),
+    tmdb: str = Query(..., max_length=600),
+    user_profile: str = Query(""),
+) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    raw_ids = tmdb.split(",")
+    if len(raw_ids) > 50 or any(not value.isascii() or not value.isdigit() or int(value) <= 0 for value in raw_ids):
+        return JSONResponse({"ok": False, "error": "invalid_ids"}, status_code=400)
+    ids = list(dict.fromkeys(int(value) for value in raw_ids))
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    can_watchlist = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+    titles = build_title_marks(cfg, profile_id, "movie" if media_type == "movie" else "show", ids, watchlist=can_watchlist)
+    return JSONResponse({"ok": True, "titles": titles}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/title/plays")
 def api_profile_title_plays(
     request: Request,

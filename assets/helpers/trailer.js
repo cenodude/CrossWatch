@@ -1,6 +1,6 @@
 /* assets/helpers/trailer.js */
 /* Shared trailer modal used by the playing card variants */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -13,7 +13,7 @@
   let returnFocus = null;
 
   function ensureModal() {
-    if (modal?.isConnected) return modal;
+    if (modal) return modal;
     modal = document.createElement("div");
     modal.id = MODAL_ID;
     modal.setAttribute("role", "dialog");
@@ -32,8 +32,6 @@
           <div class="cw-trailer-stage"></div>
         </div>
       </div>`;
-    document.body.appendChild(modal);
-
     titleEl = modal.querySelector(".cw-trailer-title");
     stageEl = modal.querySelector(".cw-trailer-stage");
     closeBtn = modal.querySelector(".cw-trailer-close");
@@ -70,6 +68,9 @@
     if (!url) return;
     ensureModal();
     if (!modal.classList.contains("show")) returnFocus = document.activeElement;
+    const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+    if (modal.parentNode !== host) host.appendChild(modal);
+    if (host !== document.body) host.addEventListener("close", close, { once: true });
     titleEl.textContent = title || T("library.trailer.trailer");
     stageEl.querySelector("iframe")?.remove();
     const frame = document.createElement("iframe");

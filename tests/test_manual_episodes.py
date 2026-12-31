@@ -586,6 +586,22 @@ def test_quick_add_targets_report_rating_types_sync_pairs_and_undated_support(mo
     assert row["undated_write"] is True
 
 
+@pytest.mark.parametrize("typ,path", [("movie", "movie"), ("show", "tv")])
+def test_search_rows_keep_the_rating_and_genres_tmdb_already_sends(typ: str, path: str, monkeypatch) -> None:
+    from api import metaAPI
+
+    calls: list[str] = []
+    rows = [
+        {"id": 11, "title": "Rated", "release_date": "2020-01-01", "vote_average": 7.84, "vote_count": 900, "genre_ids": [878, 12]},
+        {"id": 12, "title": "Bare"},
+    ]
+    monkeypatch.setattr(metaAPI, "load_config", lambda: {"tmdb": {"api_key": "k"}})
+    monkeypatch.setattr(metaAPI, "_tmdb_get_json", lambda url, params=None, **kw: calls.append(url) or {"results": rows})
+    found = json.loads(metaAPI.api_metadata_search(q="rated", typ=typ, year=None, limit=10).body)["results"]
+    assert [(row["vote_average"], row["vote_count"], row["genre_ids"]) for row in found] == [(7.84, 900, [878, 12]), (None, 0, [])]
+    assert calls == [f"https://api.themoviedb.org/3/search/{path}"]
+
+
 def test_trending_needs_a_tmdb_key_and_returns_search_shaped_rows(monkeypatch) -> None:
     from api import metaAPI
 

@@ -3908,6 +3908,7 @@ __CW_I18N_HEAD__
 <script src="/assets/helpers/auth-state.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/pwa-install.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/mobile-experience.js?v=__CW_VERSION__" defer></script>
+<script src="/assets/helpers/dialog-focus.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/account-menu.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/mobile-settings.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/notifications.js?v=__CW_VERSION__" defer></script>
