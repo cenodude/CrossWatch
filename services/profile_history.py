@@ -1,6 +1,6 @@
 # /services/profile_history.py
 # CrossWatch - Profile history timeline
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 import gc
@@ -1528,6 +1528,40 @@ def search_ids(index: Mapping[str, Any], needles: Sequence[str], limit: int, *, 
         [*marks, int(limit)],
     )
     return _title_hits(index, found)
+
+
+def held_tokens(store: pstore.IndexStore, tokens: Sequence[str]) -> set[str]:
+    marks = ",".join("?" * len(tokens))
+    return {token for (token,) in store.query(f"SELECT DISTINCT token FROM lookup WHERE token IN ({marks})", list(tokens))}
+
+
+def listed_titles(index: Mapping[str, Any], tokens: Sequence[str]) -> set[str]:
+    return held_tokens(_store(index), tokens)
+
+
+def watched_titles(index: Mapping[str, Any], tokens: Sequence[str]) -> dict[str, dict[str, Any]]:
+    marks = ",".join("?" * len(tokens))
+    out: dict[str, dict[str, Any]] = {}
+    for token, typ, episodes in _store(index).query(
+        "SELECT lookup.token, rows.type, COUNT(DISTINCT rows.season0 || ':' || rows.episode0) FROM lookup JOIN rows ON rows.pos = lookup.pos"
+        f" WHERE lookup.token IN ({marks}) GROUP BY lookup.token, rows.type",
+        list(tokens),
+    ):
+        entry = out.setdefault(token, {"whole": False, "episodes": 0})
+        if typ == "episode":
+            entry["episodes"] = int(episodes)
+        elif typ != "season":
+            entry["whole"] = True
+    return out
+
+
+def rated_titles(index: Mapping[str, Any], tokens: Sequence[str]) -> dict[str, Any]:
+    marks = ",".join("?" * len(tokens))
+    return dict(_store(index).query(
+        "SELECT lookup.token, rows.rating FROM lookup JOIN rows ON rows.pos = lookup.pos"
+        f" WHERE lookup.token IN ({marks}) AND rows.type NOT IN ('season', 'episode') AND rows.rating IS NOT NULL ORDER BY rows.epoch, rows.pos DESC",
+        list(tokens),
+    ))
 
 
 def recent_titles(index: Mapping[str, Any], limit: int) -> list[dict[str, Any]]:

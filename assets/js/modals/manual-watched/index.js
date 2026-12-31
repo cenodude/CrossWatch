@@ -54,6 +54,7 @@ const postOnce = async (url, body) => {
 const JOB_POLL_MS = 700;
 const JOB_AWAY_MS = 2500;
 const JOB_MISSES = 20;
+const MARKS_WAIT_MS = 400;
 const JOB_ICONS = { waiting: "schedule", running: "progress_activity", done: "check_circle", issues: "error", failed: "error" };
 const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const jobPath = (id, mode = "") => `/api/editor/jobs/${encodeURIComponent(id)}${mode === "follow" ? "?follow=1" : mode === "away" ? "?away=1" : ""}`;
@@ -72,6 +73,7 @@ const getJob = async (url) => {
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 const providerKey = (item) => `${String(item?.provider || "").toUpperCase()}:${String(item?.instance || "default")}`;
 const mediaLabel = (type) => String(type || "").toLowerCase() === "show" ? T("library.quickAdd.show") : T("library.quickAdd.movie");
+const GENRES = { 28: "action", 12: "adventure", 16: "animation", 35: "comedy", 80: "crime", 99: "documentary", 18: "drama", 10751: "family", 14: "fantasy", 36: "history", 27: "horror", 10402: "music", 9648: "mystery", 10749: "romance", 878: "scienceFiction", 10770: "tvMovie", 53: "thriller", 10752: "war", 37: "western", 10759: "actionAdventure", 10762: "kids", 10763: "news", 10764: "reality", 10765: "sciFiFantasy", 10766: "soap", 10767: "talk", 10768: "warPolitics" };
 const artType = (type) => String(type || "").toLowerCase() === "show" ? "tv" : "movie";
 const todayLocal = () => new Date().toISOString().slice(0, 10);
 const closeModal = () => window.cxCloseModal?.();
@@ -226,6 +228,7 @@ export default {
       rmOpen: "",
       samePlay: 0,
       suggest: new Map(),
+      marks: new Map(),
       extraSeason: "",
       extraEpisode: "",
       resetListScroll: false,
@@ -657,7 +660,37 @@ export default {
       </div>
     `;
 
-    const pickTile = (item, list, index) => `<button type="button" class="cw-mw-pick" data-pick="${list}:${index}" title="${esc([item.title, item.year].filter(Boolean).join(" · "))}">${renderPoster(item)}${item.year ? `<span class="cw-mw-pick-year">${esc(item.year)}</span>` : ""}<span class="cw-mw-pick-title">${esc(item.title || T("library.quickAdd.untitled"))}</span></button>`;
+    const titleMarks = (item) => {
+      const held = state.marks.get(`${item.type}:${item.tmdb}`) || {};
+      const episodes = Number(held.history?.episodes) || 0;
+      return [
+        held.history && ["check", held.history.whole ? T("common.media.watched") : episodes ? T("profile.media.episodesWatched", { count: episodes }) : T("library.downloads.page.lib.watched.partly")],
+        held.watchlist && ["bookmark", T("common.media.watchlist")],
+        held.rating != null && ["star", T("events.titles.ratedValue", { rating: String(held.rating) })],
+        held.collection && ["video_library", T("library.quickAdd.collection")],
+      ].filter(Boolean);
+    };
+    const marksHtml = (type, tmdb, list) => titleMarks({ type, tmdb })
+      .filter(([icon]) => list !== "foryou" || icon !== "bookmark")
+      .map(([icon, label]) => {
+        const glyph = `<span class="material-symbols-rounded" aria-hidden="true">${icon}</span>`;
+        return list ? `<span class="cw-mw-mark" role="img" title="${esc(label)}" aria-label="${esc(label)}">${glyph}</span>` : `<span class="cw-mw-mark">${glyph}${esc(label)}</span>`;
+      }).join("");
+    const marksRow = (item, list = "") => `<span class="cw-mw-marks" data-marks="${esc(item.tmdb)}" data-marks-list="${list}">${marksHtml(item.type, item.tmdb, list)}</span>`;
+    const loadMarks = async (type, items) => {
+      const ids = [...new Set(items.map((item) => String(item.tmdb)))];
+      if (onlyKey || !ids.length) return;
+      const profile = viewerProfile() ? `&user_profile=${encodeURIComponent(viewerProfile())}` : "";
+      const data = await fjson(`/api/profile/title-marks?type=${type}&tmdb=${encodeURIComponent(ids.join(","))}${profile}`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+      if (!data) return;
+      ids.forEach((id) => state.marks.set(`${type}:${id}`, data.titles?.[id] || {}));
+      if (state.type !== type) return;
+      root.querySelectorAll?.("[data-marks]")?.forEach((node) => {
+        const tmdb = node.getAttribute("data-marks");
+        if (ids.includes(tmdb)) node.innerHTML = marksHtml(type, tmdb, node.getAttribute("data-marks-list"));
+      });
+    };
+    const pickTile = (item, list, index) => `<div class="cw-mw-pick-cell"><button type="button" class="cw-mw-pick" data-pick="${list}:${index}" title="${esc([item.title, item.year].filter(Boolean).join(" · "))}">${renderPoster(item)}${item.year ? `<span class="cw-mw-pick-year">${esc(item.year)}</span>` : ""}<span class="cw-mw-pick-foot">${marksRow(item, list)}<span class="cw-mw-pick-title">${esc(item.title || T("library.quickAdd.untitled"))}</span></span></button>${infoButton(item)}</div>`;
     const suggestionsHtml = () => {
       const data = state.suggest.get(state.type);
       if (!data) return "";
@@ -693,7 +726,9 @@ export default {
         .filter((item) => item.tmdb && item.type === type)
         .slice(0, 12);
       const pending = wall?._view?.ready === false;
-      state.suggest.set(type, { loading: false, foryou, trending: Array.isArray(trending?.results) ? trending.results.map((item) => ({ ...item, tmdb: String(item.tmdb), type })) : [] });
+      const popular = Array.isArray(trending?.results) ? trending.results.map((item) => ({ ...item, tmdb: String(item.tmdb), type })) : [];
+      await Promise.race([loadMarks(type, [...foryou, ...popular]), wait(MARKS_WAIT_MS)]);
+      state.suggest.set(type, { loading: false, foryou, trending: popular });
       if (state.step === "search" && !state.query.trim() && state.type === type) syncSearchDom(false);
       if (pending && !retried) window.setTimeout(() => {
         if (!root.isConnected || state.step !== "search") return;
@@ -701,19 +736,44 @@ export default {
         void loadSuggestions(type, true);
       }, 2500);
     };
+    const mediaCard = (item) => {
+      const card = window.CW?.ProfileMediaModal;
+      return card?.canOpen?.(item) ? card : null;
+    };
+    const infoButton = (item) => {
+      const label = TH("sync.mapping.detailsFor", { title: item.title || T("library.quickAdd.untitled") });
+      const attrs = `class="cw-mw-info" data-result-info="${esc(item.tmdb)}" title="${label}" aria-label="${label}"`;
+      return mediaCard(item)
+        ? `<button type="button" ${attrs} aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">info</span></button>`
+        : `<a ${attrs} href="https://www.themoviedb.org/${artType(item.type)}/${encodeURIComponent(item.tmdb)}" target="_blank" rel="noopener"><span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a>`;
+    };
+    const openInfo = (node) => {
+      const picks = state.suggest.get(state.type);
+      const item = [...state.results, ...(picks?.foryou || []), ...(picks?.trending || [])].find((row) => String(row.tmdb) === node.getAttribute("data-result-info"));
+      if (item) void mediaCard(item)?.open(item, { over: true });
+    };
+    const resultFacts = (item) => {
+      const votes = Number(item.vote_count) || 0;
+      const score = votes ? Number(item.vote_average) || 0 : 0;
+      const genres = (item.genre_ids || []).map((id) => GENRES[id]).filter(Boolean).slice(0, 2).map((key) => T(`library.genres.${key}`)).join(", ");
+      if (!score && !genres) return "";
+      return `<div class="cw-mw-result-facts">${score ? `<b title="${TH("profile.media.tmdbScoreVotes", { votes })}"><span class="material-symbols-rounded" aria-hidden="true">star</span>${score.toFixed(1)}</b>` : ""}${genres ? `<span>${esc(genres)}</span>` : ""}</div>`;
+    };
     const resultsHtml = () => {
       if (state.searching) return `<div class="cw-mw-empty">${TH("library.quickAdd.searching")}</div>`;
       if (!state.query.trim()) return "";
       if (!state.results.length) return `<div class="cw-mw-empty">${TH("library.quickAdd.noResults")}</div>`;
       return state.results.map((item) => {
         const active = state.selectedItem && String(state.selectedItem.tmdb) === String(item.tmdb) && state.selectedItem.type === item.type;
-        return `<button type="button" class="cw-mw-result ${active ? "active" : ""}" data-result-tmdb="${esc(item.tmdb)}">
+        return `<div class="cw-mw-result-row"><button type="button" class="cw-mw-result ${active ? "active" : ""}" data-result-tmdb="${esc(item.tmdb)}">
           ${renderPoster(item)}
           <div>
             <div class="cw-mw-result-title"><span>${esc(item.title || T("library.quickAdd.untitled"))}</span>${item.year ? `<span class="cw-mw-meta">${esc(item.year)}</span>` : ""}${plHas(item) ? `<span class="cw-mw-meta">${TH("playlists.quick.inList")}</span>` : ""}</div>
+            ${resultFacts(item)}
+            ${marksRow(item)}
             ${item.overview ? `<div class="cw-mw-overview">${esc(item.overview)}</div>` : ""}
           </div>
-        </button>`;
+        </button>${infoButton(item)}</div>`;
       }).join("");
     };
 
@@ -2708,6 +2768,8 @@ export default {
         if (seq !== searchSeq || q !== state.query.trim()) return;
         if (data?.ok === false) throw new Error(data.error || T("library.quickAdd.searchFailed"));
         state.results = Array.isArray(data.results) ? data.results : [];
+        await Promise.race([loadMarks(state.type, state.results), wait(MARKS_WAIT_MS)]);
+        if (seq !== searchSeq) return;
         state.status = "";
         state.statusTone = "";
       } catch (err) {
@@ -3672,6 +3734,11 @@ export default {
 
     root.addEventListener("click", (e) => {
       const target = e.target;
+      const info = target.closest?.("[data-result-info]");
+      if (info) {
+        if (!info.matches("a")) openInfo(info);
+        return;
+      }
       if (Date.now() < suppressClickUntil) {
         e.preventDefault();
         return;

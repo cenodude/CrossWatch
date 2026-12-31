@@ -1,6 +1,6 @@
 /* tests/quick-add-flow.test.mjs */
 /* CrossWatch - Quick add step flow for adding, rating, removing and sending editor rows */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -1946,7 +1946,7 @@ test("downloading without a title goes from search to the server and never touch
   assert.deepEqual(posts.map((row) => row.url), ["/api/requests/add"]);
   assert.deepEqual(added(posts).map((body) => [body.media_type, body.tmdb, body.servers]), [["movie", "2", [{ server: "RADARR:uhd", op: "add" }]]]);
   assert.match(root.innerHTML, /data-role="close">Done/);
-  assert.equal(gets.some((url) => url.startsWith("/api/profile/title")), false);
+  assert.equal(gets.some((url) => url.startsWith("/api/profile/title?")), false);
   assert.equal(saved["cw.manualWatched.actions"], undefined);
 });
 

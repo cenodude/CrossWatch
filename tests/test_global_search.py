@@ -1,6 +1,6 @@
 # tests/test_global_search.py
 # CrossWatch - Global search finds Hub titles across history, watchlist, ratings and collection
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -267,3 +267,73 @@ def test_recently_watched_names_the_tracker_only_when_its_store_exists(monkeypat
     assert client.get("/api/profile/search/recent").json()["tracker"] == "default"
     monkeypatch.setattr(profileAPI.hub_tracker, "tracker_store", lambda cfg, instance: None)
     assert client.get("/api/profile/search/recent").json()["tracker"] == ""
+
+
+@pytest.fixture
+def marks_client(monkeypatch):
+    indices = {"synced": _history_index(), "watchlist": _watchlist_index(), "ratings": _ratings_index()}
+    user = {"id": "u1", "permissions": {"watchlist": True}}
+    seen: list[tuple[str, str]] = []
+
+    def index(_cfg, profile_id, source):
+        seen.append((source, profile_id))
+        return indices.get(source)
+
+    monkeypatch.setattr(profileAPI, "_profile_context", lambda _request: ({}, {}, "u1", {}, user, "token"))
+    monkeypatch.setattr(profileAPI, "effective_user_profile_id", lambda _cfg, _token, wanted: wanted or "own")
+    monkeypatch.setattr(profileAPI, "_search_history_index", index)
+    monkeypatch.setattr(profileAPI, "_collection_ready", lambda _cfg, _profile_id: _collection_index(monkeypatch))
+    app = FastAPI()
+    app.include_router(profileAPI.router)
+    return TestClient(app), indices, user, seen
+
+
+def test_title_marks_reads_all_saved_lists_in_one_call(marks_client) -> None:
+    client, _indices, _user, seen = marks_client
+    movies = client.get("/api/profile/title-marks?type=movie&tmdb=949,77,12345").json()
+    assert movies == {"ok": True, "titles": {
+        "949": {"history": {"whole": True, "episodes": 0}, "watchlist": True, "rating": 9, "collection": True},
+        "77": {"history": {"whole": True, "episodes": 0}},
+    }}
+    assert {profile for _source, profile in seen} == {"own"}
+    shows = client.get("/api/profile/title-marks?type=show&tmdb=97546,949&user_profile=kids").json()
+    assert shows["titles"] == {"97546": {"history": {"whole": False, "episodes": 2}, "watchlist": True, "collection": True}}
+    assert seen[-1][1] == "kids"
+
+
+def test_title_marks_counts_each_episode_once(marks_client) -> None:
+    client, indices, _user, _seen = marks_client
+    items = {f"tvdb:383203#s01e01@{n}": {**_episode(1), "watched_at": f"2026-09-0{n}T20:00:00Z"} for n in (1, 2, 3)}
+    state = {"providers": {"TRAKT": {"history": {"baseline": {"items": items}}}}}
+    indices["synced"] = profile_history.build_history_index("synced", state=state, tracker_items={}, user_filter={})
+    shows = client.get("/api/profile/title-marks?type=show&tmdb=97546").json()
+    assert shows["titles"]["97546"]["history"] == {"whole": False, "episodes": 1}
+
+
+def test_title_marks_uses_the_newest_title_rating_and_skips_episode_ratings(marks_client) -> None:
+    client, indices, _user, _seen = marks_client
+    items = {
+        "tmdb:949": {"type": "movie", "title": "Heat", "ids": {"tmdb": 949}, "rating": 9, "rated_at": "2026-09-10T20:00:00Z"},
+        "tvdb:383203#s01e01": {**_episode(1), "rating": 4, "rated_at": "2026-09-10T20:00:00Z"},
+    }
+    state = {"providers": {"TRAKT": {"ratings": {"baseline": {"items": items}}}}}
+    indices["ratings"] = profile_history.build_history_index("ratings", state=state, tracker_items={}, user_filter={})
+    assert client.get("/api/profile/title-marks?type=movie&tmdb=949").json()["titles"]["949"]["rating"] == 9
+    assert "rating" not in client.get("/api/profile/title-marks?type=show&tmdb=97546").json()["titles"]["97546"]
+
+
+def test_title_marks_hides_the_watchlist_without_permission(marks_client) -> None:
+    client, _indices, user, _seen = marks_client
+    user["permissions"] = {"watchlist": False}
+    assert "watchlist" not in client.get("/api/profile/title-marks?type=movie&tmdb=949").json()["titles"]["949"]
+
+
+def test_title_marks_survive_a_missing_list(marks_client) -> None:
+    client, indices, _user, _seen = marks_client
+    indices.pop("synced")
+    assert client.get("/api/profile/title-marks?type=movie&tmdb=949").json()["titles"]["949"] == {"watchlist": True, "rating": 9, "collection": True}
+
+
+@pytest.mark.parametrize("ids", ["", "a", "1,", "0", "-1", ",".join(str(n) for n in range(1, 52))])
+def test_title_marks_rejects_bad_ids(marks_client, ids) -> None:
+    assert marks_client[0].get("/api/profile/title-marks", params={"type": "movie", "tmdb": ids}).status_code == 400

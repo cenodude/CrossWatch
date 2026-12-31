@@ -2186,6 +2186,9 @@ def api_metadata_search(
                 "year": year_val,
                 "overview": _shorten(raw.get("overview") or "", 240),
                 "poster_path": raw.get("poster_path"),
+                "vote_average": raw.get("vote_average"),
+                "vote_count": raw.get("vote_count") or 0,
+                "genre_ids": raw.get("genre_ids") or [],
             }
         )
 

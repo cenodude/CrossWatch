@@ -105,6 +105,12 @@ export class ModalHost {
   }
 
   async mount(api, props = {}) {
+    const card = window.CW?.ProfileMediaModal;
+    if (this.backdrop && card?.isOver?.()) {
+      const closed = this.unmount();
+      card.close();
+      await closed;
+    }
     this.setOptions({ dismissible: props?.dismissible !== false });
     this._ensure();
     this._resetClasses(props);
