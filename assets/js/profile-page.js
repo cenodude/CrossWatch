@@ -54,12 +54,14 @@
   const DISPLAY_TIME_PATHS = new Set(["/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/playback_progress/items"]);
   const VIEW_AS_PARAM = "as";
   const VIEW_AS_PATHS = [
-    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/compare",
+    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/compare", "/api/profile/hub-accounts",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
     "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search", "/api/requests/",
   ];
   const viewAsState = { id: "", label: "" };
-  const viewingAs = () => !!viewAsState.id;
+  const ADMIN_VIEW = "__default__";
+  const viewingAs = () => !!viewAsState.id && viewAsState.id !== ADMIN_VIEW;
+  const adminSendScope = () => (viewAsState.id === ADMIN_VIEW ? { has: (account) => account.endsWith(":default") } : null);
   const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
@@ -4696,7 +4698,7 @@
       body.count_missing = [...accountsCounts.values].filter(([, on]) => on).map(([key]) => key);
     }
     try {
-      await post("/api/profile/hub-accounts", body);
+      await post(scopeUrl("/api/profile/hub-accounts"), body);
       dialog.close();
       toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
       invalidateLists();
@@ -5467,6 +5469,7 @@
     void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
       state: { kind },
       operation: "remove",
+      sendScope: adminSendScope(),
       selectedRowsForSend: (operation = "add") => (operation === "remove" ? items : []),
       rowToSendItem: removalItem,
       fetchJSON: removalFetch,
@@ -5527,6 +5530,7 @@
       state: { kind },
       operation: "add",
       source: "hub",
+      sendScope: adminSendScope(),
       onlyMissing: true,
       dates: kind === "history",
       preselect: missing ? [missing] : null,
@@ -5901,7 +5905,7 @@
 
   async function reviewGaps({ kind, keys, endpoint = "", undo = false, reload }) {
     try {
-      const result = await post("/api/profile/history/acknowledge", { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
+      const result = await post(scopeUrl("/api/profile/history/acknowledge"), { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
       toast(T(undo ? "profile.review.undone" : "profile.review.done", { count: Number(result.count) || 0 }));
       invalidateLists();
       hubSide()?.refresh();
@@ -9533,8 +9537,8 @@
     let key = hash ? profileRouteSegment(hash) : "";
     if (!hash) {
       try {
-        const viewAs = new URLSearchParams(window.location.search).has(VIEW_AS_PARAM) || !!window.localStorage?.getItem("cw.overview.profile");
-        if (!viewAs) key = window.localStorage?.getItem(lastTabKey()) || "";
+        const viewAs = new URLSearchParams(window.location.search).get(VIEW_AS_PARAM) ?? window.localStorage?.getItem("cw.overview.profile") ?? "";
+        if (!viewAs || viewAs === ADMIN_VIEW) key = window.localStorage?.getItem(lastTabKey()) || "";
       } catch {}
     }
     if (!keys.includes(key) || (!hash && hubHidden.has(key))) return;
