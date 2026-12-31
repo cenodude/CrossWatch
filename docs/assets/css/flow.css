@@ -1,6 +1,6 @@
 /* docs/assets/css/flow.css */
 /* CrossWatch - Animated diagram of services syncing through CrossWatch */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 .flow-section {
   padding-bottom: 40px;
@@ -142,31 +142,6 @@
 .flow-captions .text-link {
   margin-top: 14px;
 }
-.flow-services {
-  margin-top: 64px;
-  padding-top: 44px;
-  border-top: 1px solid var(--line);
-  text-align: center;
-}
-.flow-services h3 {
-  font-size: 26px;
-  text-wrap: balance;
-}
-.flow-services ul {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 24px 34px;
-  max-width: 800px;
-  margin: 30px auto 4px;
-  padding: 0;
-  list-style: none;
-}
-.flow-services img {
-  width: 38px;
-  height: 38px;
-  object-fit: contain;
-}
 @media (max-width: 1190px) {
   .flow-board {
     grid-template-columns: minmax(0, 215px) minmax(0, 190px) minmax(0, 215px);
@@ -187,13 +162,6 @@
   }
   .flow-section .filter-list {
     justify-content: center;
-  }
-  .flow-services {
-    margin-top: 48px;
-    padding-top: 36px;
-  }
-  .flow-services ul {
-    gap: 20px 22px;
   }
   .flow-board {
     grid-template-columns: minmax(0, 1fr);

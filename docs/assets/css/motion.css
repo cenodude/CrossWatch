@@ -1,0 +1,253 @@
+/* docs/assets/css/motion.css */
+/* CrossWatch - Opening pictures, request example and smooth transitions */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+
+:root {
+  interpolate-size: allow-keywords;
+}
+.hero-stage {
+  position: relative;
+  aspect-ratio: 760 / 590;
+}
+.hero-window {
+  position: absolute;
+  height: auto;
+  border: 1px solid #3a3f55;
+  border-radius: 11px;
+  background: #05080d;
+  box-shadow: 0 30px 70px #000a;
+  animation: hero-in 0.75s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero-sync {
+  top: 0;
+  left: 0;
+  width: 84%;
+  animation-delay: 0.1s;
+}
+.hero-hub {
+  top: 34%;
+  left: 11%;
+  width: 84%;
+  animation-delay: 0.4s;
+}
+.hero-phone {
+  top: 27%;
+  right: 0;
+  width: 25%;
+  border: 4px solid #22263a;
+  border-radius: 24px;
+  animation-delay: 0.7s;
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(34px);
+  }
+}
+.shot-ghost {
+  position: absolute;
+  inset: 0;
+}
+.enlarge-label {
+  z-index: 1;
+}
+.request-card {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  margin-bottom: 44px;
+  padding: 24px 30px 24px 24px;
+  border: 1px solid #2b3242;
+  border-radius: 14px;
+  background: #11151e;
+}
+.request-poster {
+  flex: none;
+  width: 96px;
+  border-radius: 8px;
+}
+.request-poster text {
+  fill: #f2f3fa;
+  font-family: Manrope, sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.request-body {
+  flex: 1;
+  min-width: 0;
+}
+.request-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.request-title strong {
+  font-family: Manrope, sans-serif;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+.request-title span,
+.request-status {
+  color: var(--muted);
+  font-size: 14px;
+}
+.request-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-steps li {
+  position: relative;
+  padding-top: 27px;
+  color: #8a94aa;
+  font-size: 14px;
+  transition: color 0.3s ease;
+}
+.request-steps li::before,
+.request-steps li::after {
+  position: absolute;
+  content: "";
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+.request-steps li::before {
+  top: 2px;
+  left: 0;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #48516a;
+  border-radius: 50%;
+  background: #11151e;
+}
+.request-steps li::after {
+  top: 8px;
+  right: 6px;
+  left: 20px;
+  height: 2px;
+  background: #2b3242;
+}
+.request-steps li:last-child::after {
+  display: none;
+}
+.request-steps .is-done,
+.request-steps .is-current {
+  color: var(--text);
+}
+.request-steps .is-current::before {
+  border-color: var(--violet);
+}
+.request-steps .is-done::before {
+  border-color: var(--mint);
+  background: var(--mint);
+}
+.request-steps .is-done::after {
+  background: #3f6b60;
+}
+.request-bar {
+  height: 5px;
+  margin: 20px 0 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #242a38;
+}
+.request-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mint);
+  transform-origin: left;
+}
+.request-status {
+  font-variant-numeric: tabular-nums;
+}
+dialog[open] {
+  animation: dialog-in 0.2s ease;
+}
+dialog[open]::backdrop {
+  animation: fade-in 0.2s ease;
+}
+.faq details[open] p {
+  animation: unfold 0.22s ease;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes unfold {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+@media (min-width: 1400px) {
+  .hero-stage {
+    margin-right: -70px;
+  }
+}
+@media (max-width: 680px) {
+  .hero-window {
+    border-radius: 7px;
+  }
+  .hero-phone {
+    border-width: 3px;
+    border-radius: 14px;
+  }
+  .toolbox-group ul {
+    animation: unfold 0.22s ease;
+  }
+  .request-card {
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 30px;
+    padding: 16px;
+  }
+  .request-poster {
+    width: 72px;
+  }
+  .request-title {
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 14px;
+  }
+  .request-title strong {
+    font-size: 19px;
+  }
+  .request-steps {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.55fr) auto;
+  }
+  .request-steps li {
+    padding-top: 23px;
+    font-size: 11px;
+  }
+  .request-steps li::after {
+    right: 4px;
+    left: 18px;
+  }
+}
+@media (max-width: 360px) {
+  .request-card {
+    gap: 12px;
+    padding: 14px;
+  }
+  .request-poster {
+    width: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog[open]::backdrop {
+    animation: none;
+  }
+}

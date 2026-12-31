@@ -1,41 +1,7 @@
 /* docs/assets/css/toolbox.css */
-/* CrossWatch - Editor highlight and full feature overview */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* CrossWatch - Full feature overview */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-.editor-section {
-  display: grid;
-  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
-  align-items: center;
-  gap: 56px;
-}
-.editor-copy h2 {
-  font-size: clamp(32px, 3.2vw, 44px);
-}
-.editor-copy > p:not(.eyebrow) {
-  margin-top: 22px;
-  font-size: 16px;
-  line-height: 1.8;
-}
-.editor-copy ul {
-  display: grid;
-  gap: 10px;
-  margin: 24px 0 0;
-  padding-left: 19px;
-  color: #c3cadb;
-  font-size: 16px;
-}
-.editor-copy li::marker {
-  color: var(--violet);
-}
-.editor-section > img {
-  width: 100%;
-  height: auto;
-  border: 1px solid #343445;
-  border-radius: 12px;
-}
-.toolbox-section {
-  padding-top: 40px;
-}
 .toolbox-group {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -45,6 +11,18 @@
 }
 .toolbox-title h3 {
   font-size: 21px;
+}
+.toolbox-title button {
+  padding: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.toolbox-title button:disabled {
+  color: inherit;
+  cursor: inherit;
+  opacity: 1;
 }
 .toolbox-title p {
   margin-top: 6px;
@@ -88,10 +66,6 @@
   }
 }
 @media (max-width: 920px) {
-  .editor-section {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 34px;
-  }
   .toolbox-group {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
@@ -99,9 +73,44 @@
   }
 }
 @media (max-width: 680px) {
+  .toolbox-group {
+    gap: 0;
+    padding: 0;
+  }
+  .toolbox-group:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  .toolbox-title {
+    position: relative;
+    padding: 18px 34px 18px 0;
+  }
+  .toolbox-title button::before {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  .toolbox-title button::after {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    color: #9b90b9;
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1;
+    content: "+";
+    transform: translateY(-50%);
+    transition: transform 0.2s;
+  }
+  .toolbox-title button[aria-expanded="true"]::after {
+    transform: translateY(-50%) rotate(45deg);
+  }
+  .toolbox-group ul[hidden] {
+    display: none;
+  }
   .toolbox-group ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 18px;
+    padding: 6px 0 26px;
   }
   .toolbox-group strong {
     font-size: 15px;

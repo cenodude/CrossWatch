@@ -76,8 +76,8 @@ renderProviders();
 const shots = {
   main: [
     `${imageBase}/screenshots/main.webp`,
-    "CrossWatch Main page with the last sync per feature, statistics, connected providers and the synced watchlist.",
-    "Your sync at a glance: what was synced last, per feature and per provider.",
+    "CrossWatch Sync page after a sync with 21 changes, with statistics and the connected providers.",
+    "Your sync at a glance: what just changed, and if everything is up to date.",
     1850,
     1075,
   ],
@@ -119,21 +119,55 @@ const shots = {
   editor: [
     `${imageBase}/screenshots/editor.webp`,
     "CrossWatch Editor with a list of history records, their dates and the providers that have them.",
-    "Inspect the records behind a sync. Edit history, correct mappings and manage what CrossWatch syncs.",
+    "See what is stored behind your syncs. Edit dates and ratings, fix wrong matches and ignore items you never want to sync.",
     1850,
     1075,
   ],
 };
+const phoneView = matchMedia("(max-width: 680px)");
+const phoneShot = (src) => src.replace("/screenshots/", "/screenshots/phone/");
 const screenshot = document.querySelector("#product-screenshot");
+const screenshotPhone = document.querySelector("#product-screenshot-phone");
 const screenshotButton = document.querySelector(".screenshot-open");
 const shotTabs = [...document.querySelectorAll("[data-shot]")];
 
+function fadeShot() {
+  screenshotButton.querySelector(".shot-ghost")?.remove();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const ghost = screenshot.cloneNode();
+  ghost.removeAttribute("id");
+  ghost.className = "shot-ghost";
+  ghost.alt = "";
+  ghost.loading = "eager";
+  ghost.src = screenshot.currentSrc;
+  screenshotButton.append(ghost);
+  return () =>
+    screenshot
+      .decode()
+      .catch(() => {})
+      .then(
+        () =>
+          ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 240,
+            easing: "ease",
+            fill: "forwards",
+          }).finished,
+      )
+      .catch(() => {})
+      .then(() => ghost.remove());
+}
 function selectShot(button) {
   const [src, alt, caption, width, height] = shots[button.dataset.shot];
+  const fade =
+    button.getAttribute("aria-selected") !== "true" && screenshot.complete
+      ? fadeShot()
+      : null;
+  screenshotPhone.srcset = phoneShot(src);
   screenshot.src = src;
   screenshot.alt = alt;
   screenshot.width = width;
   screenshot.height = height;
+  fade?.();
   document.querySelector("#shot-caption").textContent = caption;
   document.querySelector("#shot-count").textContent =
     `0${shotTabs.indexOf(button) + 1} / 0${shotTabs.length}`;
@@ -165,6 +199,25 @@ shotTabs.forEach((button, index) => {
   });
 });
 
+const toolboxButtons = [...document.querySelectorAll(".toolbox-title button")];
+function openToolbox(button, open) {
+  button.setAttribute("aria-expanded", String(open));
+  document.getElementById(button.getAttribute("aria-controls")).hidden = !open;
+}
+function fitToolbox() {
+  toolboxButtons.forEach((button) => {
+    button.disabled = !phoneView.matches;
+    openToolbox(button, !phoneView.matches);
+  });
+}
+toolboxButtons.forEach((button) =>
+  button.addEventListener("click", () =>
+    openToolbox(button, button.getAttribute("aria-expanded") !== "true"),
+  ),
+);
+phoneView.addEventListener("change", fitToolbox);
+fitToolbox();
+
 const imageDialog = document.querySelector("#image-dialog");
 document.querySelectorAll("[data-gallery]").forEach((link) => {
   link.addEventListener("click", () => {
@@ -182,13 +235,14 @@ function updateImageDialog() {
   imageViewport.classList.remove("is-zoomed");
   imageViewport.scrollTo(0, 0);
   const largeImage = document.querySelector("#large-screenshot");
-  largeImage.src = screenshot.src;
-  largeImage.alt = screenshot.alt;
-  largeImage.width = screenshot.width;
-  largeImage.height = screenshot.height;
   const active = shotTabs.find(
     (tab) => tab.getAttribute("aria-selected") === "true",
   );
+  const [src, alt, , width, height] = shots[active.dataset.shot];
+  largeImage.src = phoneView.matches ? phoneShot(src) : src;
+  largeImage.alt = alt;
+  largeImage.width = phoneView.matches ? 780 : width;
+  largeImage.height = phoneView.matches ? 1440 : height;
   document.querySelector("#image-title").textContent =
     `CrossWatch — ${active.textContent.trim()}`;
   document.querySelector("#image-count").textContent =
@@ -323,11 +377,6 @@ const guides = [
     "Identities",
     "Separate histories for people on a shared media server",
     "/crosswatch/settings/connections/media-servers/multiple-media-server-users",
-  ],
-  [
-    "Managed users",
-    "Configure the people using your installation",
-    "/crosswatch/settings/connections/managed-users",
   ],
   [
     "Scheduling",

@@ -1,6 +1,6 @@
 <!-- docs/_includes/showcase-panels.html -->
 <!-- CrossWatch - Server-rendered feature and provider overviews -->
-<!-- Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
+<!-- Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) -->
 {% for feature in site.data.showcase %}
 {% assign logo = feature.logo | default: 'CROSSWATCH.svg' %}
 <section class="showcase-panel" id="feature-{{ feature.key }}" data-key="{{ feature.key }}" data-route="{{ feature.route | escape }}" data-aliases="{{ feature.aliases | jsonify | escape }}" data-kind="{% if feature.logo %}provider{% else %}feature{% endif %}" hidden>
@@ -13,7 +13,10 @@
   <div class="showcase-tags">{% for tag in feature.tags %}<span>{{ tag | escape }}</span>{% endfor %}</div>
   {% if feature.shot %}{% assign shot = site.data.screenshots[feature.shot] %}
   <figure class="showcase-figure">
-    <img class="showcase-image" src="{{ shot.src | relative_url }}" alt="{{ shot.alt | escape }}" width="{{ shot.width }}" height="{{ shot.height }}" loading="lazy" decoding="async">
+    <picture>
+      <source media="(max-width: 680px)" srcset="{{ shot.src | replace: '/screenshots/', '/screenshots/phone/' | relative_url }}" width="780" height="1440">
+      <img class="showcase-image" src="{{ shot.src | relative_url }}" alt="{{ shot.alt | escape }}" width="{{ shot.width }}" height="{{ shot.height }}" loading="lazy" decoding="async">
+    </picture>
     <figcaption class="showcase-image-caption">{{ shot.caption | escape }}</figcaption>
   </figure>
   {% endif %}
