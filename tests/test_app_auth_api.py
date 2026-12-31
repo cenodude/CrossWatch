@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -743,6 +744,68 @@ def test_admin_totp_requires_code_after_password(monkeypatch) -> None:
     assert _json_body(bad)["requires_2fa"] is True
     assert good.status_code == 200
     assert _json_body(good)["ok"] is True
+
+
+def _store_config(monkeypatch, cfg: dict, *modules) -> dict:
+    store = {"cfg": cfg}
+    for module in modules:
+        monkeypatch.setattr(module, "load_config", lambda: copy.deepcopy(store["cfg"]))
+    monkeypatch.setattr(modules[0], "save_config", lambda value, *_args, **_kwargs: store.update(cfg=copy.deepcopy(value)))
+    return store
+
+
+def test_backup_code_signs_in_after_password_and_works_once(monkeypatch) -> None:
+    from api import appAuthAPI as auth
+    from api.profileAPI import _generate_recovery_codes
+
+    cfg = _auth_cfg()
+    cfg["app_auth"]["totp"] = {"enabled": True, "secret": "JBSWY3DPEHPK3PXP", "pending_secret": "", "pending_created_at": 0}
+    codes = _generate_recovery_codes(cfg["app_auth"])
+    store = _store_config(monkeypatch, cfg, auth)
+    auth._LOGIN_FAILS.clear()
+    login = {"username": "admin", "password": "secrett1"}
+
+    good = auth.api_login(_request("/api/app-auth/login"), {**login, "totp_code": codes[0]})
+    again = auth.api_login(_request("/api/app-auth/login", client=("127.0.0.2", 12345)), {**login, "totp_code": codes[0]})
+
+    assert good.status_code == 200
+    assert again.status_code == 401
+    assert len(store["cfg"]["app_auth"]["recovery_codes"]) == 9
+
+
+def test_backup_code_check_hashes_each_saved_code_once(monkeypatch) -> None:
+    from api import appAuthAPI as auth
+    from api.profileAPI import _generate_recovery_codes
+
+    account: dict = {}
+    codes = _generate_recovery_codes(account)
+    admin = {"id": auth.ADMIN_USER_ID}
+    checked: list = []
+    matches = auth._password_matches
+    monkeypatch.setattr(auth, "_password_matches", lambda row, value: checked.append(value) or matches(row, value))
+
+    assert auth._match_recovery_code(account, admin, "AAAA-BBBB-CCCC") is None
+    assert checked == []
+    match = auth._match_recovery_code(account, admin, codes[9].lower().replace("-", ""))
+    assert match is not None
+    assert len(account["recovery_codes"]) == 10
+    assert auth._consume_recovery_code(account, admin, match) is True
+    assert auth._consume_recovery_code(account, admin, match) is False
+    assert len(account["recovery_codes"]) == 9
+    assert checked == [codes[9]] * 10
+
+
+def test_login_page_code_field_accepts_backup_codes() -> None:
+    from api.appAuthAPI import _login_html
+
+    html = _login_html(plex_sso_available=True)
+    field = html.split('<input id="totp"', 1)[1].split(">", 1)[0]
+
+    assert 'inputmode="numeric"' in field
+    assert "maxlength" not in field
+    assert "pattern" not in field
+    assert 'id="code-switch"' in html
+    assert "Use a backup code" in html
 
 
 def test_admin_can_enable_totp_for_managed_user(monkeypatch) -> None:

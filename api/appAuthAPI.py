@@ -565,30 +565,33 @@ def _find_user_for_login(a: dict[str, Any], username: Any, password: Any) -> dic
     return None
 
 
-def _consume_recovery_code(a: dict[str, Any], user: dict[str, Any], code: Any) -> bool:
+def _recovery_code_owner(a: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     uid = _normalize_app_user_id(user.get("id"))
     if not uid:
-        return False
+        return {}
     raw = a if uid == ADMIN_USER_ID else _cfg_users(a, create=True).get(uid)
-    if not isinstance(raw, dict):
-        return False
+    return raw if isinstance(raw, dict) else {}
+
+
+def _match_recovery_code(a: dict[str, Any], user: dict[str, Any], code: Any) -> dict[str, Any] | None:
     clean = re.sub(r"[^A-Z0-9]+", "", str(code or "").upper())
-    if len(clean) < 10:
-        return False
+    rows = _recovery_code_owner(a, user).get("recovery_codes")
+    if len(clean) != 20 or not isinstance(rows, list):
+        return None
+    want = f"{clean[:10]}-{clean[10:]}"
+    return next((row for row in rows if isinstance(row, dict) and _password_matches(row, want)), None)
+
+
+def _consume_recovery_code(a: dict[str, Any], user: dict[str, Any], match: dict[str, Any]) -> bool:
+    raw = _recovery_code_owner(a, user)
     rows = raw.get("recovery_codes")
     if not isinstance(rows, list):
         return False
-    kept: list[Any] = []
-    matched = False
-    variants = {clean, f"{clean[:10]}-{clean[10:]}"}
-    for row in rows:
-        if isinstance(row, dict) and not matched and any(_password_matches(row, value) for value in variants):
-            matched = True
-            continue
-        kept.append(row)
-    if matched:
-        raw["recovery_codes"] = kept
-    return matched
+    for index, row in enumerate(rows):
+        if isinstance(row, dict) and row.get("hash") == match.get("hash") and row.get("salt") == match.get("salt"):
+            raw["recovery_codes"] = rows[:index] + rows[index + 1:]
+            return True
+    return False
 
 
 def _totp_record_for_user(a: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
@@ -1363,6 +1366,9 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.28;b
 .cw-field input{width:100%;min-height:52px;padding:0 16px;border:1px solid rgba(255,255,255,.10);border-radius:18px;background:rgba(2,8,19,.76);color:var(--cw-text);font:inherit;box-shadow:inset 0 1px 0 rgba(255,255,255,.03);transition:border-color .18s ease, box-shadow .18s ease, background .18s ease, transform .18s ease}
 .cw-field input:focus{outline:none;transform:translateY(-1px);border-color:var(--cw-border-strong);background:rgba(4,10,22,.94);box-shadow:0 0 0 4px rgba(140,109,255,.14), inset 0 1px 0 rgba(255,255,255,.04)}
 .cw-totp-hidden{display:none!important}
+.cw-code-switch{justify-self:start;padding:4px 0;border:0;background:none;color:#c9b8ff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.cw-code-switch:hover{text-decoration:underline}
+.cw-code-switch:focus-visible{outline:2px solid var(--cw-accent);outline-offset:3px;border-radius:6px}
 .cw-login-language{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;color:var(--cw-soft);font-size:12px}
 .cw-login-language label{font-weight:800;text-transform:uppercase;letter-spacing:.08em}
 .cw-login-language select{min-height:34px;padding:0 10px;border:1px solid rgba(255,255,255,.10);border-radius:12px;background:rgba(2,8,19,.76);color:var(--cw-text);font:inherit;color-scheme:dark}
@@ -1520,7 +1526,7 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
       <form class="cw-form" id="login-form" autocomplete="on">
         <div class="cw-field"><label for="u">{T("auth.login.username")}</label><input id="u" name="username" autocomplete="username"></div>
         <div class="cw-field"><label for="p">{T("auth.login.password")}</label><input id="p" name="password" type="password" autocomplete="current-password"></div>
-        <div class="cw-field cw-totp-hidden" id="totp-wrap"><label for="totp">{T("auth.login.verificationCode")}</label><input id="totp" name="totp" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code"></div>
+        <div class="cw-field cw-totp-hidden" id="totp-wrap"><label for="totp" id="totp-label">{T("auth.login.verificationCode")}</label><input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"><button class="cw-code-switch" id="code-switch" type="button">{T("auth.login.useBackupCode")}</button></div>
         <label class="cw-remember" for="remember">
           <input id="remember" name="remember" type="checkbox">
           <span><b>{T("auth.login.remember")}</b><span>{T("auth.login.rememberHint", count=DEFAULT_REMEMBER_ME_DAYS)}</span></span>
@@ -1546,6 +1552,7 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
     let needs2fa=false;
     let plexPolling=false;
     let plex2faState='';
+    let backupCode=false;
     function setMsg(text){{
       msg.textContent=text||'';
       msg.classList.toggle('show',!!text);
@@ -1583,6 +1590,17 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
       btn.textContent=needs2fa?T('auth.login.verify'):T('auth.login.signIn');
       if(needs2fa) setTimeout(()=>{{ try{{$('totp')?.focus();}}catch(e){{}} }},0);
     }}
+    function setBackupCode(on){{
+      backupCode=!!on;
+      const el=$('totp');
+      el.value='';
+      el.inputMode=backupCode?'text':'numeric';
+      el.autocomplete=backupCode?'off':'one-time-code';
+      $('totp-label').textContent=T(backupCode?'auth.login.backupCode':'auth.login.verificationCode');
+      $('code-switch').textContent=T(backupCode?'auth.login.useVerificationCode':'auth.login.useBackupCode');
+      setMsg('');
+      el.focus();
+    }}
     async function finishPlex2fa(){{
       if(!plex2faState) return false;
       setMsg('');
@@ -1597,6 +1615,10 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
           if(data&&data.requires_2fa){{
             set2fa(true);
             if(data.state) plex2faState=data.state;
+          }}else if(data){{
+            plex2faState='';
+            set2fa(false);
+            setBackupCode(false);
           }}
           setHelp(data);
           const base=errorText(data,T('auth.login.plexFailedStatus',{{status:String(r.status)}}));
@@ -1712,7 +1734,12 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
       const next=(new URLSearchParams(location.search)).get('next')||'/';
       location.href='/api/app-auth/oidc/start?remember_me='+encodeURIComponent(remember)+'&next='+encodeURIComponent(next);
     }});
-    $('totp')?.addEventListener('input',()=>{{ const el=$('totp'); if(el) el.value=el.value.replace(/\\D+/g,'').slice(0,6); }});
+    $('code-switch').addEventListener('click',()=>setBackupCode(!backupCode));
+    $('totp').addEventListener('input',()=>{{
+      const el=$('totp');
+      const clean=backupCode?el.value.replace(/[^A-Za-z0-9-]+/g,'').slice(0,21):el.value.replace(/\\D+/g,'').slice(0,6);
+      if(el.value!==clean) el.value=clean;
+    }});
   </script>
 </body></html>"""
 
@@ -1814,9 +1841,8 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
             headers={"Cache-Control": "no-store"},
         )
 
-    raw_code = ""
     code = ""
-    recovery_used = False
+    recovery_match: dict[str, Any] | None = None
     totp = _totp_record_for_user(a, user)
     if _totp_enabled(totp):
         raw_code = payload.get("totp_code") or payload.get("code") or payload.get("recovery_code")
@@ -1830,8 +1856,8 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
             )
         totp_ok = _totp_verify(totp.get("secret"), code)
         if not totp_ok:
-            recovery_used = _consume_recovery_code(a, user, raw_code)
-        if not (totp_ok or recovery_used):
+            recovery_match = _match_recovery_code(a, user, raw_code)
+        if not (totp_ok or recovery_match):
             st = _rate_limit_fail(req)
             status = 429 if st["retry_after"] > 0 else 401
             msg = f"Too many failed attempts. Try again in {st['retry_after']}s" if st["retry_after"] > 0 else "Invalid verification code"
@@ -1839,11 +1865,10 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
             body["requires_2fa"] = True
             _audit(req, "2fa_failed", actor=user, status="failed", message=f"Two-factor verification failed for {user.get('username') or 'user'}", target_type="user", target_id=user.get("id"), fields={"attempts": st["n"], "retry_after": st["retry_after"]})
             return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
-        if recovery_used:
+        if recovery_match:
             _audit(req, "2fa_recovery_code_used", actor=user, message=f"{user.get('username') or 'User'} used a recovery code", target_type="user", target_id=user.get("id"))
 
     _rate_limit_reset(req)
-    recovery_raw_code = raw_code if _totp_enabled(totp) else ""
 
     def _mutate_login(latest: dict[str, Any]) -> tuple[dict[str, Any], str, int]:
         latest_a = _cfg_auth(latest)
@@ -1852,9 +1877,9 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
             raise ValueError("invalid_credentials")
         latest_totp = _totp_record_for_user(latest_a, latest_user)
         if _totp_enabled(latest_totp):
-            if recovery_used and not _consume_recovery_code(latest_a, latest_user, recovery_raw_code):
+            if recovery_match and not _consume_recovery_code(latest_a, latest_user, recovery_match):
                 raise ValueError("invalid_recovery_code")
-            if not recovery_used and not _totp_verify(latest_totp.get("secret"), code):
+            if not recovery_match and not _totp_verify(latest_totp.get("secret"), code):
                 raise ValueError("invalid_verification_code")
         if remember_me:
             latest_a["remember_session_enabled"] = True

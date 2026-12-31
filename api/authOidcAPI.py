@@ -537,10 +537,10 @@ def api_oidc_2fa(request: Request, payload: dict[str, Any] = Body(default_factor
     totp = app_auth._totp_record_for_user(a, user)
     code = app_auth._totp_clean_code(raw_code)
     totp_ok = app_auth._totp_verify(totp.get("secret"), code)
-    recovery_used = False
+    recovery_match: dict[str, Any] | None = None
     if not totp_ok:
-        recovery_used = app_auth._consume_recovery_code(a, user, raw_code)
-    if not (totp_ok or recovery_used):
+        recovery_match = app_auth._match_recovery_code(a, user, raw_code)
+    if not (totp_ok or recovery_match):
         st = app_auth._rate_limit_fail(request)
         msg = f"Too many failed attempts. Try again in {st['retry_after']}s" if st["retry_after"] > 0 else "Invalid verification code"
         app_auth._audit(request, "2fa_failed", actor=user, status="failed", message="OIDC two-factor verification failed", target_type="user", target_id=user.get("id"), fields={"attempts": st["n"]})
@@ -550,7 +550,7 @@ def api_oidc_2fa(request: Request, payload: dict[str, Any] = Body(default_factor
         latest_user = _resolve_oidc_user(latest, identity)
         if latest_user is None:
             raise KeyError("linked_user_not_found")
-        if recovery_used and not app_auth._consume_recovery_code(app_auth._cfg_auth(latest), latest_user, raw_code):
+        if recovery_match and not app_auth._consume_recovery_code(app_auth._cfg_auth(latest), latest_user, recovery_match):
             raise ValueError("invalid_recovery_code")
         bound = _bind_expected_link(latest, identity, latest_user)
         token2, exp2 = app_auth._issue_session(latest, request, latest_user)
@@ -569,7 +569,7 @@ def api_oidc_2fa(request: Request, payload: dict[str, Any] = Body(default_factor
     app_auth._rate_limit_reset(request)
     if bound:
         _audit_bound_link(request, login_user, identity)
-    if recovery_used:
+    if recovery_match:
         app_auth._audit(request, "2fa_recovery_code_used", actor=login_user, message=f"{login_user.get('username') or 'User'} used a recovery code", target_type="user", target_id=login_user.get("id"))
     app_auth._audit(request, "login", actor=login_user, message=f"{login_user.get('username') or 'User'} logged in with OIDC", target_type="user", target_id=login_user.get("id"), fields={"oidc_username": identity.get("username"), "remember_me": bool(rec.get("remember_me"))})
     dest = _login_destination(rec.get("next_url"), login_user)

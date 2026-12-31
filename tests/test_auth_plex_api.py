@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -224,6 +225,85 @@ def test_plex_login_check_requires_admin_totp_when_enabled(monkeypatch) -> None:
     assert _json_body(good)["ok"] is True
     assert len(cfg["app_auth"]["sessions"]) == 1
     assert "cw_auth=" in _all_set_cookie_headers(good)
+
+
+def _backup_code_setup(monkeypatch):
+    from api import appAuthAPI as auth
+    from api import authPlexAPI as plex_api
+    from api.profileAPI import _generate_recovery_codes
+
+    cfg = _auth_cfg()
+    _enable_plex_sso(cfg)
+    cfg["app_auth"]["totp"] = {"enabled": True, "secret": "JBSWY3DPEHPK3PXP", "pending_secret": "", "pending_created_at": 0}
+    codes = _generate_recovery_codes(cfg["app_auth"])
+    store = {"cfg": cfg}
+    monkeypatch.setattr(plex_api, "load_config", lambda: copy.deepcopy(store["cfg"]))
+    monkeypatch.setattr(auth, "load_config", lambda: copy.deepcopy(store["cfg"]))
+    monkeypatch.setattr(auth, "save_config", lambda value, *_args, **_kwargs: store.update(cfg=copy.deepcopy(value)))
+    auth._LOGIN_FAILS.clear()
+    plex_api._PENDING_2FA.clear()
+    monkeypatch.setattr(
+        plex_api.authPlex,
+        "check_flow",
+        lambda *_args, **_kwargs: {
+            "ok": True,
+            "pending": False,
+            "remember_me": True,
+            "flow_nonce_hash": plex_api.authPlex._sha256_hex("flow-nonce"),
+            "identity": {"id": "plex-123", "username": "plexadmin", "email": "plex@example.com", "thumb": ""},
+        },
+    )
+    req = _request("/api/app-auth/plex/check", headers={"cookie": f"{plex_api.FLOW_COOKIE_NAME}=flow-nonce"})
+    return plex_api, store, codes, req
+
+
+def test_plex_login_check_accepts_backup_code_once(monkeypatch) -> None:
+    plex_api, store, codes, req = _backup_code_setup(monkeypatch)
+
+    first = plex_api.api_plex_check(req, {"state": "ok"})
+    wrong = plex_api.api_plex_check(req, {"state": "ok", "totp_code": "AAAAAAAAAA-BBBBBBBBBB"})
+    assert store["cfg"]["app_auth"]["sessions"] == []
+    good = plex_api.api_plex_check(req, {"state": "ok", "totp_code": codes[0]})
+    again = plex_api.api_plex_check(req, {"state": "ok", "totp_code": codes[0]})
+
+    assert first.status_code == 401
+    assert wrong.status_code == 401
+    assert _json_body(wrong)["requires_2fa"] is True
+    assert good.status_code == 200
+    assert "cw_auth=" in _all_set_cookie_headers(good)
+    assert again.status_code == 401
+    assert len(store["cfg"]["app_auth"]["recovery_codes"]) == 9
+    assert len(store["cfg"]["app_auth"]["sessions"]) == 1
+
+
+def test_plex_login_rejects_backup_code_used_by_another_sign_in(monkeypatch) -> None:
+    plex_api, store, codes, req = _backup_code_setup(monkeypatch)
+    check = plex_api._plex_totp_response
+
+    def _race(*args, **kwargs):
+        result = check(*args, **kwargs)
+        store["cfg"]["app_auth"]["recovery_codes"].pop(0)
+        return result
+
+    monkeypatch.setattr(plex_api, "_plex_totp_response", _race)
+    resp = plex_api.api_plex_check(req, {"state": "ok", "totp_code": codes[0]})
+
+    assert resp.status_code == 401
+    assert _json_body(resp)["code"] == "invalid_verification_code"
+    assert store["cfg"]["app_auth"]["sessions"] == []
+
+
+def test_plex_login_check_reports_expired_sign_in(monkeypatch) -> None:
+    plex_api, _store, codes, req = _backup_code_setup(monkeypatch)
+    plex_api.api_plex_check(req, {"state": "ok"})
+    plex_api._PENDING_2FA["ok"]["expires_at"] = 0
+    monkeypatch.setattr(plex_api.authPlex, "check_flow", lambda *_args, **_kwargs: {"ok": False, "error": "Plex sign-in expired. Start again.", "status_code": 400})
+
+    resp = plex_api.api_plex_check(req, {"state": "ok", "totp_code": codes[0]})
+
+    assert resp.status_code == 400
+    assert _json_body(resp)["code"] == "plex_expired"
+    assert "requires_2fa" not in _json_body(resp)
 
 
 def test_plex_login_check_rejects_wrong_identity(monkeypatch) -> None:

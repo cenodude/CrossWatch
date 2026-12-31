@@ -947,7 +947,7 @@
       "twoStepOff": "Two-step verification turned off",
       "codesCreated": "New backup codes created",
       "disableFailed": "Could not disable 2FA",
-      "codesFailed": "Could not generate recovery codes",
+      "codesFailed": "Could not create backup codes",
       "twoStepOn2": "Two-step verification turned on",
       "setupFailed": "Could not start 2FA setup",
       "passwordToDisable": "Enter your password to turn off two-step verification",
@@ -2133,6 +2133,9 @@
       "username": "Username",
       "password": "Password",
       "verificationCode": "Verification code",
+      "backupCode": "Backup code",
+      "useBackupCode": "Use a backup code",
+      "useVerificationCode": "Use a verification code",
       "remember": "Remember me",
       "rememberHint_one": "Keep this browser signed in for up to {{count}} day.",
       "rememberHint_other": "Keep this browser signed in for up to {{count}} days.",
@@ -2172,7 +2175,7 @@
     },
     "twoFactor": {
       "title": "Two-factor verification",
-      "intro": "Enter the code from your authenticator app, or a recovery code."
+      "intro": "Enter the code from your authenticator app, or a backup code."
     },
     "oidc": {
       "cancelled": "OIDC sign-in was cancelled or failed.",
