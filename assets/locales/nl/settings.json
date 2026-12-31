@@ -1232,6 +1232,7 @@
     "scrobbleOnly": "Alleen scrobbelen (Watcher of webhook)",
     "beta": "Bèta",
     "slowWrites": "Geen bulk-API: grote syncs worden titel voor titel verstuurd en kunnen traag zijn",
+    "notOfficiallySupported": "{{name}} wordt niet officieel ondersteund, omdat de API te beperkt is voor een goede koppeling. We doen ons best, maar zonder garantie dat alles werkt.",
     "tier": {
       "gold": "CrossWatch Goud: bewezen API met volledige functieondersteuning, getest bij elke release",
       "silver": "CrossWatch Zilver: stabiele, goed geteste API, een ontwikkelaar die snel reageert op problemen, of allebei"

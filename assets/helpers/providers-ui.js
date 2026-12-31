@@ -100,6 +100,13 @@
     return `<span class="cw-auth-picker-slow material-symbols-rounded" title="${TH("connections.slowWrites")}" aria-label="${TH("connections.slowWrites")}">speed</span>`;
   }
 
+  function providerBestEffortBadge(key) {
+    const meta = providerMeta().get?.(key);
+    if (meta?.bestEffort !== true) return "";
+    const label = TH("connections.notOfficiallySupported", { name: meta.label });
+    return `<span class="cw-auth-picker-slow is-best-effort material-symbols-rounded" title="${label}" aria-label="${label}">warning</span>`;
+  }
+
   function authProviderInfo(key) {
     const meta = providerMeta();
     const norm = typeof meta.keyOf === "function" ? meta.keyOf(key) : String(key || "").trim().toUpperCase();
@@ -568,7 +575,7 @@
           const failedNames = status.text.startsWith("Check connection: ") ? status.text.slice(18) : "";
           const label = failedNames ? T("connections.status.check") : status.text;
           const attr = mode === "metadata" ? "data-cw-meta-pick" : "data-cw-auth-pick";
-          const slowWrites = mode === "metadata" ? "" : providerSlowBadge(info.key);
+          const slowWrites = mode === "metadata" ? "" : providerSlowBadge(info.key) + providerBestEffortBadge(info.key);
           return `<button type="button" class="cw-auth-picker-row" ${attr}="${escHtml(info.key)}">
             <span class="cw-auth-picker-logo" aria-hidden="true">${mode === "metadata" ? metadataProviderLogo(info) : authProviderLogo(info.key)}</span>
             <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}${mode === "metadata" ? "" : `${providerTierBadge(info.key)}${providerBetaBadge(info.key)}`}${slowWrites}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
@@ -717,7 +724,7 @@
         ${scrobbleOnly}
         <span class="cw-auth-provider-mark">${card.logo}</span>
         <span class="cw-auth-service-copy">
-          <strong>${card.label}${card.type === "provider" ? `${providerTierBadge(card.key)}${providerBetaBadge(card.key)}${providerSlowBadge(card.key)}` : ""}</strong>
+          <strong>${card.label}${card.type === "provider" ? `${providerTierBadge(card.key)}${providerBetaBadge(card.key)}${providerSlowBadge(card.key)}${providerBestEffortBadge(card.key)}` : ""}</strong>
           <small title="${escHtml(summary.title)}"><span class="cw-auth-status-dot ${summary.dot}"></span><span class="cw-auth-status-text">${escHtml(summary.text)}${detail}</span></small>
         </span>
         <span class="material-symbols-rounded cw-auth-chevron" aria-hidden="true">chevron_right</span>
@@ -1889,6 +1896,21 @@
     });
   }
 
+  function ensureConnectionModalNotice(panel, info) {
+    const meta = providerMeta().get?.(info?.key);
+    if (meta?.bestEffort !== true) return;
+    connectionIntroPanels(panel, info).forEach((authPanel) => {
+      const journey = authPanel?.querySelector(":scope > .cw-auth-journey");
+      if (!journey || authPanel.querySelector(":scope > .cw-connection-notice")) return;
+      const node = document.createElement("div");
+      node.className = "msg warn cw-connection-notice";
+      node.setAttribute("role", "note");
+      node.textContent = T("connections.notOfficiallySupported", { name: meta.label });
+      setConnectionStyle(node, "order", "1");
+      journey.insertAdjacentElement("afterend", node);
+    });
+  }
+
   function applyConnectionModalOrder(panel, info) {
     const activePanel = panel.querySelector(".cw-subpanel.active") || panel.querySelector(".cw-subpanel") || panel;
     (info.order || []).forEach((selector, idx) => {
@@ -2167,6 +2189,7 @@
     syncConnectionDialogHead(overlay, info);
     ensureConnectionModalNav(panel, info);
     ensureConnectionModalJourney(panel, info);
+    ensureConnectionModalNotice(panel, info);
     ensureConnectionModalSteps(panel, info);
     normalizeConnectionModalFields(panel, info);
     applyConnectionModalOrder(panel, info);

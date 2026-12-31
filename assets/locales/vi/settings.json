@@ -1232,6 +1232,7 @@
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
     "beta": "Thử nghiệm",
     "slowWrites": "Không có API hàng loạt: các lần đồng bộ lớn được gửi từng tựa một và có thể chậm",
+    "notOfficiallySupported": "{{name}} không được hỗ trợ chính thức vì API quá hạn chế để tích hợp tốt. Chúng tôi chỉ cố gắng hỗ trợ trong khả năng, không đảm bảo mọi thứ đều hoạt động.",
     "tier": {
       "gold": "CrossWatch Vàng: API đã được kiểm chứng, hỗ trợ đầy đủ tính năng, được kiểm thử ở mỗi bản phát hành",
       "silver": "CrossWatch Bạc: API ổn định, được kiểm thử kỹ, nhà phát triển phản hồi nhanh khi có sự cố, hoặc cả hai"

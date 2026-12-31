@@ -72,6 +72,19 @@ test("only Radarr and Sonarr carry the Beta label",async t=>{
   assert.deepEqual(await picker.locator(".cw-auth-picker-row:has(.cw-beta-badge) strong").allTextContents(),["Radarr Beta","Sonarr Beta"]);
 });
 
+test("only Scrob warns that it is not officially supported, on the card and in the picker",async t=>{
+  const {page,picker}=await fixture(t);
+  await page.locator("#add").click();
+  const marked=picker.locator(".cw-auth-picker-row:has([title*='not officially supported'])");
+  assert.deepEqual(await marked.evaluateAll(rows=>rows.map(row=>row.dataset.cwAuthPick)),["SCROB"]);
+  assert.match(await marked.locator("[title*='not officially supported']").getAttribute("title"),/^Scrob is not officially supported/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(()=>{window.getConfiguredProviders=()=>new Set(["PLEX","FLOPPY","SCROB"]);return CW.ProvidersUI.refreshAuthPresentation();});
+  const cards=page.locator("[data-cw-auth-open]:has([title*='not officially supported'])");
+  assert.equal(await page.locator("[data-cw-auth-open]").count(),3);
+  assert.deepEqual(await cards.evaluateAll(rows=>rows.map(row=>row.dataset.cwAuthOpen)),["SCROB"]);
+});
+
 test("search stays inside the selected category, tabs support keys, and a provider opens its form",async t=>{
   const {page,picker,dialog}=await fixture(t);
   await page.locator('[data-cw-auth-category="sec-auth-trackers"]').click();
