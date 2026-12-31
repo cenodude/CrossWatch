@@ -1,6 +1,6 @@
 # tests/test_api_tokens.py
 # CrossWatch - API token tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -420,6 +420,13 @@ def test_monitor_allowlist_is_get_only_and_explicit() -> None:
         "/api/events/recent",
         "/api/events/titles",
         "/api/events/groups/12/events",
+        "/api/watch/currently_watching",
+        "/api/watchlist",
+        "/api/playback_progress/items",
+        "/api/activity/recent",
+        "/art/tmdb/movie/603",
+        "/art/tmdb/image",
+        "/art/lookup/tv",
     ):
         assert monitor_api_allowed(monitor, path, "GET") is True, path
         assert monitor_api_allowed(monitor, path, "POST") is False, path
@@ -433,6 +440,12 @@ def test_monitor_allowlist_is_get_only_and_explicit() -> None:
         "/api/logs/stream",
         "/api/app-auth/users",
         "/api/watch/start",
+        "/api/watchlist/tmdb:603",
+        "/api/playback_progress/settings",
+        "/api/playback_progress/providers",
+        "/api/activity/history",
+        "/art/fanart/movie/603",
+        "/art/tmdb",
     ):
         assert monitor_api_allowed(monitor, path, "GET") is False, path
     assert monitor_api_allowed({"is_admin": True, "permissions": {"monitor": True}}, "/api/pairs", "GET") is False
@@ -501,7 +514,7 @@ def test_monitor_token_through_the_auth_gate(tokens_env, monkeypatch: pytest.Mon
     for method, path in (
         ("GET", "/api/config"),
         ("GET", "/api/scheduling"),
-        ("GET", "/api/watchlist"),
+        ("GET", "/api/watchlist/tmdb:603"),
         ("POST", "/api/watch/start"),
         ("POST", "/api/run"),
         ("POST", "/api/pairs"),
@@ -517,6 +530,178 @@ def test_monitor_token_through_the_auth_gate(tokens_env, monkeypatch: pytest.Mon
         assert res.status_code == 403, (method, path, res.status_code)
     assert client.get("/api/watch/status", headers={mod.TOKEN_HEADER: plain_raw}).status_code == 403
     assert len(mod.list_api_tokens(load_config(), user_id=MONITOR_ID)) == 1
+
+
+@pytest.fixture(params=["admin_token", "monitor_account"])
+def monitor_client(request, tokens_env, monkeypatch: pytest.MonkeyPatch):
+    from fastapi.testclient import TestClient
+
+    import crosswatch
+    from cw_platform.config_base import load_config
+
+    mod = tokens_env
+    _seed_monitor_user(dict(MONITOR_ONLY))
+    owner = {"access": "monitor"} if request.param == "admin_token" else {"user_id": MONITOR_ID}
+    raw, _entry = mod.issue_api_token(load_config(), name="dash", **owner)
+    monkeypatch.setattr(crosswatch, "load_config", load_config)
+    monkeypatch.setattr(crosswatch, "app_resolve_api_token", mod.resolve_api_token)
+    monkeypatch.setattr(crosswatch, "app_touch_api_token", lambda _tid: None)
+    return TestClient(crosswatch.app, headers={mod.TOKEN_HEADER: raw}, follow_redirects=False)
+
+
+def test_monitor_reads_watch_data_with_default_instances(monitor_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import activityAPI, playbackProgressAPI, scrobbleAPI, watchlistAPI
+
+    streams = {
+        "a": {"source": "plex", "provider_instance": "default", "title": "Default Movie", "media_type": "movie", "state": "playing", "updated": 2},
+        "b": {"source": "emby", "provider_instance": "EMBY-P01", "title": "Other Movie", "media_type": "movie", "state": "playing", "updated": 1},
+    }
+    monkeypatch.setattr(scrobbleAPI, "_cw_load_state", lambda: {"v": 2, "streams": json.loads(json.dumps(streams))})
+    playing = monitor_client.get("/api/watch/currently_watching")
+    assert playing.status_code == 200
+    assert {row["title"] for row in playing.json()["streams"]} == {"Default Movie", "Other Movie"}
+
+    item = {"type": "movie", "title": "Listed", "ids": {"tmdb": "603"}}
+    state = {
+        "providers": {
+            "PLEX": {"watchlist": {"baseline": {"items": {"tmdb:603": item}}}},
+            "TRAKT": {"instances": {"TRAKT-P01": {"watchlist": {"baseline": {"items": {"tmdb:604": {**item, "title": "Second", "ids": {"tmdb": "604"}}}}}}}},
+        }
+    }
+    monkeypatch.setattr(watchlistAPI, "_load_watchlist_state", lambda *_a, **_k: state)
+    watchlist = monitor_client.get("/api/watchlist")
+    assert watchlist.status_code == 200
+    assert {row["title"] for row in watchlist.json()["items"]} == {"Listed", "Second"}
+
+    seen: list[dict] = []
+
+    class _Service:
+        def items(self, **kwargs):
+            seen.append(kwargs)
+            return {"items": []}
+
+    monkeypatch.setattr(playbackProgressAPI, "get_service", _Service)
+    assert monitor_client.get("/api/playback_progress/items").status_code == 200
+    assert seen[0]["user_filter"] == {}
+
+    events = {"ok": True, "items": [{"source": "plex", "source_instance": "default", "title": "Seen"}], "total": 1, "path": "/config/crosswatch.sqlite3"}
+    monkeypatch.setattr(activityAPI, "list_events", lambda **_k: dict(events))
+    recent = monitor_client.get("/api/activity/recent")
+    assert recent.status_code == 200
+    assert [row["title"] for row in recent.json()["items"]] == ["Seen"]
+    assert "path" not in recent.json()
+
+
+def test_monitor_reaches_artwork(monitor_client) -> None:
+    for path in ("/art/tmdb/movie/603", "/art/tmdb/image?path=/abcdef.jpg", "/art/lookup/movie?imdb=tt0133093"):
+        res = monitor_client.get(path)
+        assert (res.status_code, res.text) == (404, "TMDb key missing"), path
+
+
+def test_monitor_watch_data_is_get_only(monitor_client) -> None:
+    for path in (
+        "/api/watch/currently_watching",
+        "/api/watchlist",
+        "/api/playback_progress/items",
+        "/api/activity/recent",
+        "/art/tmdb/movie/603",
+        "/art/lookup/movie",
+    ):
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            assert monitor_client.request(method, path).status_code == 403, (method, path)
+    for method, path in (
+        ("POST", "/api/watchlist/delete"),
+        ("POST", "/api/watchlist/delete_batch"),
+        ("DELETE", "/api/watchlist/tmdb:603"),
+        ("GET", "/api/playback_progress/settings"),
+        ("POST", "/api/playback_progress/settings"),
+        ("POST", "/api/playback_progress/actions/remove"),
+        ("GET", "/api/activity/history"),
+        ("DELETE", "/api/activity/history"),
+        ("GET", "/art/fanart/movie/603"),
+    ):
+        assert monitor_client.request(method, path).status_code == 403, (method, path)
+
+
+def test_monitor_never_sees_private_artwork_or_raw_provider_rows(monitor_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import playbackProgressAPI, scrobbleAPI
+
+    private = "https://api.ratingposterdb.com/SECRET-KEY/imdb/poster-default/tt0133093.jpg"
+    public = "https://image.tmdb.org/t/p/w500/abc.jpg"
+    row = {
+        "title": "The Matrix",
+        "poster_url": private,
+        "backdrop_url": public,
+        "provider_metadata": {"progress_item": {"poster": private, "addon_base_url": "https://addon.example/SECRET-KEY"}, "show_ids": {"tmdb": "1399"}},
+    }
+
+    class _Service:
+        def items(self, **_kwargs):
+            return {"items": [{**row, "records": [dict(row)]}]}
+
+    monkeypatch.setattr(playbackProgressAPI, "get_service", _Service)
+    res = monitor_client.get("/api/playback_progress/items")
+    assert "SECRET-KEY" not in res.text
+    item = res.json()["items"][0]
+    for seen in (item, item["records"][0]):
+        assert seen["poster_url"] == ""
+        assert seen["backdrop_url"] == public
+        assert seen["provider_metadata"] == {"show_ids": {"tmdb": "1399"}}
+
+    stream = {"source": "kodi", "provider_instance": "default", "title": "The Matrix", "media_type": "movie", "state": "playing", "updated": 2}
+    streams = {"a": {**stream, "cover": private}, "b": {**stream, "updated": 1, "cover": "/art/tmdb/movie/603"}}
+    monkeypatch.setattr(scrobbleAPI, "_cw_load_state", lambda: {"v": 2, "streams": json.loads(json.dumps(streams))})
+    playing = monitor_client.get("/api/watch/currently_watching")
+    assert "SECRET-KEY" not in playing.text
+    assert [entry["cover"] for entry in playing.json()["streams"]] == ["", "/art/tmdb/movie/603"]
+
+
+def test_other_users_keep_full_playback_rows() -> None:
+    from cw_platform.access_policy import monitor_payload
+
+    payload = {"items": [{"poster_url": "https://addon.example/key.jpg", "provider_metadata": {"progress_item": {"id": 1}}}]}
+    request = _request("/api/playback_progress/items")
+    request.state.cw_user = {"id": "admin", "is_admin": True}
+    assert monitor_payload(request, payload) is payload
+    assert monitor_payload(None, payload) is payload
+
+
+def test_monitor_cannot_force_a_provider_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api import activityAPI, playbackProgressAPI
+    from cw_platform.access_policy import monitor_identity
+
+    seen: list[bool] = []
+
+    class _Service:
+        def items(self, **kwargs):
+            seen.append(kwargs["force_refresh"])
+            return {"items": []}
+
+    monkeypatch.setattr(playbackProgressAPI, "get_service", _Service)
+    monkeypatch.setattr(playbackProgressAPI, "load_config", lambda: {})
+    monkeypatch.setattr(activityAPI, "list_events", lambda **_k: {"ok": True, "items": [], "total": 0, "path": "/config/db"})
+
+    identity = {"id": "admin", "is_admin": True}
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def _identity(request: Request, call_next):
+        request.state.cw_user = identity
+        return await call_next(request)
+
+    app.include_router(playbackProgressAPI.router)
+    app.include_router(activityAPI.router)
+    client = TestClient(app)
+
+    client.get("/api/playback_progress/items?force_refresh=true")
+    assert client.get("/api/activity/recent").json()["path"] == "/config/db"
+    identity = monitor_identity({"id": MONITOR_ID, "is_admin": False, "permissions": {"monitor": True}})
+    client.get("/api/playback_progress/items?force_refresh=true")
+    assert "path" not in client.get("/api/activity/recent").json()
+    assert seen == [True, False]
 
 
 def test_monitor_excludes_every_other_permission(tokens_env) -> None:

@@ -17,6 +17,10 @@ MONITOR_GET_PATHS = frozenset(
         "/api/health/details",
         "/api/version",
         "/api/watch/status",
+        "/api/watch/currently_watching",
+        "/api/watchlist",
+        "/api/playback_progress/items",
+        "/api/activity/recent",
         "/api/scheduling/status",
         "/api/run/summary",
         "/api/run/unresolved",
@@ -37,8 +41,10 @@ MONITOR_GET_PATHS = frozenset(
         "/api/mcp",
     }
 )
-MONITOR_GET_PREFIXES = ("/api/events/groups/", "/api/events/item/", "/api/events/run/")
+MONITOR_GET_PREFIXES = ("/api/events/groups/", "/api/events/item/", "/api/events/run/", "/art/tmdb/", "/art/lookup/")
 MONITOR_POST_PATHS = frozenset({"/api/mcp"})
+MONITOR_ARTWORK_KEYS = frozenset({"cover", "poster", "poster_url", "backdrop_url"})
+MONITOR_ARTWORK_PREFIXES = ("/art/", "https://image.tmdb.org/t/p/", "https://images.metahub.space/")
 
 
 SETTINGS_PERMISSION_KEYS = ("pairs", "scrobbler", "schedule", "connections")
@@ -189,6 +195,27 @@ def request_is_monitor(request: Any) -> bool:
     except Exception:
         return False
     return isinstance(user, Mapping) and bool(user.get("monitor_view"))
+
+
+def _monitor_clean(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_monitor_clean(row) for row in value]
+    if not isinstance(value, Mapping):
+        return value
+    out: dict[str, Any] = {}
+    for key, row in value.items():
+        if key == "provider_metadata":
+            show_ids = row.get("show_ids") if isinstance(row, Mapping) else None
+            out[key] = {"show_ids": show_ids} if show_ids else {}
+        elif key in MONITOR_ARTWORK_KEYS and row:
+            out[key] = row if str(row).startswith(MONITOR_ARTWORK_PREFIXES) else ""
+        else:
+            out[key] = _monitor_clean(row)
+    return out
+
+
+def monitor_payload(request: Any, payload: Any) -> Any:
+    return _monitor_clean(payload) if request_is_monitor(request) else payload
 
 
 def managed_user_can_write(user: Mapping[str, Any] | None) -> bool:

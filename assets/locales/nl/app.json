@@ -1571,7 +1571,7 @@
         "monitor": "Monitoren",
         "fullNote": "Kan de eigen gegevens bekijken en wijzigen.",
         "readonlyNote": "Kan rondkijken, maar niets wijzigen.",
-        "monitorNote": "Alleen statusschermen."
+        "monitorNote": "Status- en kijkgegevens, alleen-lezen."
       },
       "grant": {
         "pairs": "Syncparen",

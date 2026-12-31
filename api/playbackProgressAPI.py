@@ -1,6 +1,6 @@
 # /api/playbackProgressAPI.py
 # CrossWatch - Local Playback Progress API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from typing import Any, cast
@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from services.playback_progress import get_service
 from services.playback_progress.models import utc_now_iso
+from cw_platform.access_policy import monitor_payload, request_is_monitor
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import instances_for_user_profile
 
@@ -91,13 +92,13 @@ def api_playback_progress_items(
         sort=sort,
         page=page,
         page_size=page_size,
-        force_refresh=force_refresh,
+        force_refresh=force_refresh and not request_is_monitor(request),
         user_filter=_playback_user_filter(request, user_profile),
         keep=hub_tracker.note_matcher(load_config() or {}, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
     if isinstance(result, dict) and isinstance(result.get("items"), list):
         result["cw_tracker"] = hub_tracker.attach_notes(load_config() or {}, request, result["items"], user_profile, tracker_instance)
-    return result
+    return monitor_payload(request, result)
 
 
 def _action_status(result: dict[str, Any]) -> int:

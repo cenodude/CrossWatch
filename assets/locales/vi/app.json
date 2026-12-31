@@ -1571,7 +1571,7 @@
         "monitor": "Giám sát",
         "fullNote": "Có thể xem và thay đổi dữ liệu của chính họ.",
         "readonlyNote": "Có thể xem xung quanh nhưng không thay đổi được gì.",
-        "monitorNote": "Chỉ các màn hình trạng thái."
+        "monitorNote": "Dữ liệu trạng thái và dữ liệu xem, chỉ đọc."
       },
       "grant": {
         "pairs": "Cặp đồng bộ",
