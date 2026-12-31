@@ -1,6 +1,6 @@
 # api/authPlexAPI.py
 # CrossWatch - Plex SSO authentication API endpoints
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -83,8 +83,8 @@ def _plex_totp_response(request: Request, cfg: dict[str, Any], state: str, rec: 
     if not app_auth._totp_enabled(totp):
         return None
     user_id = str(user.get("id") or app_auth.ADMIN_USER_ID)
-    code = app_auth._totp_clean_code(rec.get("totp_code"))
-    if not code:
+    raw_code = rec.get("totp_code")
+    if not str(raw_code or "").strip():
         return JSONResponse(
             {"ok": False, "error": "Verification code required", "code": "verification_required", "requires_2fa": True, "state": state},
             status_code=401,
@@ -98,7 +98,11 @@ def _plex_totp_response(request: Request, cfg: dict[str, Any], state: str, rec: 
         body["state"] = state
         app_auth._audit(request, "2fa_failed", actor=user, status="failed", message="Plex SSO two-factor verification was rate limited", target_type="user", target_id=user_id, fields={"attempts": st["n"], "retry_after": retry})
         return JSONResponse(body, status_code=429, headers={"Cache-Control": "no-store"})
-    if not app_auth._totp_verify(totp.get("secret"), code):
+    if not app_auth._totp_verify(totp.get("secret"), raw_code):
+        recovery_match = app_auth._match_recovery_code(a, user, raw_code)
+        if recovery_match:
+            rec["recovery_match"] = recovery_match
+            return None
         st = app_auth._rate_limit_fail(request)
         status = 429 if st["retry_after"] > 0 else 401
         msg = f"Too many failed attempts. Try again in {st['retry_after']}s" if st["retry_after"] > 0 else "Invalid verification code"
@@ -110,11 +114,13 @@ def _plex_totp_response(request: Request, cfg: dict[str, Any], state: str, rec: 
     return None
 
 
-def _finish_login(request: Request, cfg: dict[str, Any], res: dict[str, Any], identity: dict[str, Any]) -> JSONResponse:
+def _finish_login(request: Request, cfg: dict[str, Any], res: dict[str, Any], identity: dict[str, Any], recovery_match: dict[str, Any] | None = None) -> JSONResponse:
     def _mutate(latest: dict[str, Any]) -> tuple[dict[str, Any], str, int]:
         latest_user = _resolve_plex_user(latest, identity)
         if latest_user is None:
             raise KeyError("linked_user_not_found")
+        if recovery_match and not app_auth._consume_recovery_code(app_auth._cfg_auth(latest), latest_user, recovery_match):
+            raise ValueError("invalid_recovery_code")
         token2, exp2 = app_auth._issue_session(latest, request, latest_user)
         return latest_user, token2, exp2
 
@@ -125,6 +131,13 @@ def _finish_login(request: Request, cfg: dict[str, Any], res: dict[str, Any], id
         resp = JSONResponse({"ok": False, "error": "This Plex account is not linked for CrossWatch sign-in", "code": "plex_account_not_linked"}, status_code=403, headers={"Cache-Control": "no-store"})
         _del_flow_cookie(resp, request)
         return resp
+    except ValueError:
+        st = app_auth._rate_limit_fail(request)
+        resp = JSONResponse(app_auth._login_error_payload(error="Invalid verification code", attempts=st["n"], retry_after=st["retry_after"], code="invalid_verification_code"), status_code=401, headers={"Cache-Control": "no-store"})
+        _del_flow_cookie(resp, request)
+        return resp
+    if recovery_match:
+        app_auth._audit(request, "2fa_recovery_code_used", actor=user, message=f"{user.get('username') or 'User'} used a recovery code", target_type="user", target_id=user.get("id"))
     app_auth._audit(request, "login", actor=user, message=f"{user.get('username') or 'User'} logged in with Plex SSO", target_type="user", target_id=user.get("id"), fields={"plex_username": identity.get("username"), "remember_me": bool(res.get("remember_me"))})
     resp = JSONResponse(
         {
@@ -329,8 +342,6 @@ def api_plex_check(request: Request, payload: dict[str, Any] = Body(...)) -> JSO
         res["remember_me"] = bool(rec.get("remember_me"))
         identity = _identity_dict(rec.get("identity"))
         res["identity"] = identity
-        code = app_auth._totp_clean_code(payload.get("totp_code") or payload.get("code"))
-        rec["totp_code"] = code
     else:
         try:
             res = dict(authPlex.check_flow(cfg, state=state, intent="login"))
@@ -339,7 +350,7 @@ def api_plex_check(request: Request, payload: dict[str, Any] = Body(...)) -> JSO
             return JSONResponse({"ok": False, "error": "Plex sign-in failed. Please try again.", "code": "plex_failed"}, status_code=502, headers={"Cache-Control": "no-store"})
 
         if not res.get("ok"):
-            return JSONResponse({"ok": False, "error": str(res.get("error") or "Plex sign-in failed")}, status_code=int(res.get("status_code") or 400), headers={"Cache-Control": "no-store"})
+            return JSONResponse({"ok": False, "error": str(res.get("error") or "Plex sign-in failed"), "code": "plex_expired"}, status_code=int(res.get("status_code") or 400), headers={"Cache-Control": "no-store"})
 
         if res.get("pending"):
             return JSONResponse({"ok": True, "pending": True}, headers={"Cache-Control": "no-store"})
@@ -359,7 +370,7 @@ def api_plex_check(request: Request, payload: dict[str, Any] = Body(...)) -> JSO
         return resp
 
     totp_rec: dict[str, Any] = dict(rec) if isinstance(rec, dict) else {}
-    totp_rec["totp_code"] = app_auth._totp_clean_code(payload.get("totp_code") or payload.get("code"))
+    totp_rec["totp_code"] = payload.get("totp_code") or payload.get("code")
     pending_2fa = _plex_totp_response(request, cfg, state, totp_rec, user)
     if pending_2fa is not None:
         if not isinstance(rec, dict):
@@ -373,7 +384,7 @@ def api_plex_check(request: Request, payload: dict[str, Any] = Body(...)) -> JSO
         return pending_2fa
 
     _PENDING_2FA.pop(state, None)
-    return _finish_login(request, cfg, res, identity)
+    return _finish_login(request, cfg, res, identity, totp_rec.get("recovery_match"))
 
 
 @router.post("/link/start")

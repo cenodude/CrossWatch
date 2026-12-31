@@ -947,7 +947,7 @@
       "twoStepOff": "Zwei-Faktor-Anmeldung ausgeschaltet",
       "codesCreated": "Neue Ersatzcodes erstellt",
       "disableFailed": "2FA konnte nicht deaktiviert werden",
-      "codesFailed": "Wiederherstellungscodes konnten nicht erzeugt werden",
+      "codesFailed": "Ersatzcodes konnten nicht erstellt werden",
       "twoStepOn2": "Zwei-Faktor-Anmeldung eingeschaltet",
       "setupFailed": "2FA-Einrichtung konnte nicht gestartet werden",
       "passwordToDisable": "Gib dein Passwort ein, um die Zwei-Faktor-Anmeldung auszuschalten",
@@ -2133,6 +2133,9 @@
       "username": "Benutzername",
       "password": "Passwort",
       "verificationCode": "Bestätigungscode",
+      "backupCode": "Ersatzcode",
+      "useBackupCode": "Ersatzcode verwenden",
+      "useVerificationCode": "Bestätigungscode verwenden",
       "remember": "Angemeldet bleiben",
       "rememberHint_one": "Diesen Browser bis zu {{count}} Tag angemeldet lassen.",
       "rememberHint_other": "Diesen Browser bis zu {{count}} Tage angemeldet lassen.",
@@ -2172,7 +2175,7 @@
     },
     "twoFactor": {
       "title": "Zwei-Faktor-Prüfung",
-      "intro": "Gib den Code aus deiner Authenticator-App oder einen Wiederherstellungscode ein."
+      "intro": "Gib den Code aus deiner Authenticator-App oder einen Ersatzcode ein."
     },
     "oidc": {
       "cancelled": "Die OIDC-Anmeldung wurde abgebrochen oder ist fehlgeschlagen.",

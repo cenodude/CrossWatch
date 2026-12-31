@@ -947,7 +947,7 @@
       "twoStepOff": "Tweestapsverificatie uitgezet",
       "codesCreated": "Nieuwe reservecodes aangemaakt",
       "disableFailed": "2FA kon niet worden uitgeschakeld",
-      "codesFailed": "Herstelcodes konden niet worden aangemaakt",
+      "codesFailed": "Reservecodes konden niet worden aangemaakt",
       "twoStepOn2": "Tweestapsverificatie aangezet",
       "setupFailed": "2FA instellen kon niet starten",
       "passwordToDisable": "Voer je wachtwoord in om tweestapsverificatie uit te zetten",
@@ -2133,6 +2133,9 @@
       "username": "Gebruikersnaam",
       "password": "Wachtwoord",
       "verificationCode": "Verificatiecode",
+      "backupCode": "Reservecode",
+      "useBackupCode": "Reservecode gebruiken",
+      "useVerificationCode": "Verificatiecode gebruiken",
       "remember": "Onthoud mij",
       "rememberHint_one": "Houd deze browser maximaal {{count}} dag ingelogd.",
       "rememberHint_other": "Houd deze browser maximaal {{count}} dagen ingelogd.",
@@ -2172,7 +2175,7 @@
     },
     "twoFactor": {
       "title": "Tweestapsverificatie",
-      "intro": "Voer de code uit je authenticator-app of een herstelcode in."
+      "intro": "Voer de code uit je authenticator-app of een reservecode in."
     },
     "oidc": {
       "cancelled": "Inloggen met OIDC is geannuleerd of mislukt.",

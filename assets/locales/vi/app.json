@@ -947,7 +947,7 @@
       "twoStepOff": "Đã tắt xác minh hai bước",
       "codesCreated": "Đã tạo mã dự phòng mới",
       "disableFailed": "Không thể tắt 2FA",
-      "codesFailed": "Không thể tạo mã khôi phục",
+      "codesFailed": "Không thể tạo mã dự phòng",
       "twoStepOn2": "Đã bật xác minh hai bước",
       "setupFailed": "Không thể bắt đầu thiết lập 2FA",
       "passwordToDisable": "Nhập mật khẩu để tắt xác minh hai bước",
@@ -2133,6 +2133,9 @@
       "username": "Tên người dùng",
       "password": "Mật khẩu",
       "verificationCode": "Mã xác minh",
+      "backupCode": "Mã dự phòng",
+      "useBackupCode": "Dùng mã dự phòng",
+      "useVerificationCode": "Dùng mã xác minh",
       "remember": "Ghi nhớ tôi",
       "rememberHint_one": "Giữ trình duyệt này đăng nhập tối đa {{count}} ngày.",
       "rememberHint_other": "Giữ trình duyệt này đăng nhập tối đa {{count}} ngày.",
@@ -2172,7 +2175,7 @@
     },
     "twoFactor": {
       "title": "Xác minh hai bước",
-      "intro": "Nhập mã từ ứng dụng xác thực của bạn, hoặc một mã khôi phục."
+      "intro": "Nhập mã từ ứng dụng xác thực của bạn, hoặc một mã dự phòng."
     },
     "oidc": {
       "cancelled": "Đăng nhập OIDC đã bị hủy hoặc thất bại.",
