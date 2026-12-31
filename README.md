@@ -45,7 +45,7 @@ You choose what syncs, in which direction and when. CW also sends what you're pl
   </a>
 </p>
 
-<img width="2000" height="1292" alt="crosswatch-showcase" src="https://github.com/user-attachments/assets/d7ff1ca7-5b42-4aa6-9042-5dd603cfd718" />
+<img width="1400" alt="CrossWatch on a computer and a phone: Sync, Hub, Compare, Calendar, Downloads and Library, with all supported services below" src="images/crosswatch-showcase.webp" />
 
 ## Is CrossWatch a tracker?
 
