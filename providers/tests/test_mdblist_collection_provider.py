@@ -149,7 +149,7 @@ def test_collection_add_confirms_only_items_seen_live(monkeypatch) -> None:
     ]
 
 
-def test_collection_remove_uses_history_style_bucket_chunks(monkeypatch) -> None:
+def test_collection_remove_keeps_shows_within_the_batch_limit(monkeypatch) -> None:
     calls: list[dict[str, Any]] = []
 
     def fake_request(_adapter, method, url, **kwargs):
@@ -170,5 +170,4 @@ def test_collection_remove_uses_history_style_bucket_chunks(monkeypatch) -> None
 
     assert removed == 201
     assert unresolved == []
-    assert len(calls) == 9
-    assert [len(call.get("shows") or []) for call in calls] == [25, 25, 25, 25, 25, 25, 25, 25, 1]
+    assert [len(call.get("shows") or []) for call in calls] == [200, 1]

@@ -1571,7 +1571,7 @@
         "monitor": "监看",
         "fullNote": "可以查看和变更自己的数据。",
         "readonlyNote": "可以四处浏览，但无法变更任何内容。",
-        "monitorNote": "仅限状态画面。"
+        "monitorNote": "状态和观看数据，唯读。"
       },
       "grant": {
         "pairs": "同步配对",

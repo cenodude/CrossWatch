@@ -89,7 +89,7 @@ cw user create monitor --profile Ops --access monitor
 cw auth token create --user monitor --name uptime --expires-days 365
 ```
 
-`--user` takes a user id or username. A monitor token can read status, watcher and scheduler state, pairs, the run summary, events and the capture list across all profiles. It has no write access, the audit log stays hidden from it, and a monitor account cannot sign in to the web UI. With `--user` the token is not saved as your CLI token unless you pass `--save`.
+`--user` takes a user id or username. A monitor token can read status, watcher and scheduler state, pairs, the run summary, events and the capture list across all profiles. It can also read watch data, so a dashboard can show it: what is playing now (`/api/watch/currently_watching`), the watchlist (`/api/watchlist`), resume points (`/api/playback_progress/items`), recent activity (`/api/activity/recent`) and the matching artwork (`/art/tmdb/...` and `/art/lookup/...`). This includes the account names of all profiles, so only give the token to tools you trust. Resume points come from the normal cache; `force_refresh` is ignored for a monitor token. Image links from add-ons are left out because they can contain a personal key; use the artwork paths instead. The token has to be sent as a header, for artwork too. It has no write access, the audit log stays hidden from it, and a monitor account cannot sign in to the web UI. With `--user` the token is not saved as your CLI token unless you pass `--save`.
 
 ## Global options
 

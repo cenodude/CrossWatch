@@ -1,6 +1,6 @@
 # /api/scrobbleAPI.py
 # CrossWatch - Scrobbling and Webhook API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from urllib.parse import parse_qs
 
 from cw_platform.account_match import media_account_allowed
-from cw_platform.access_policy import managed_profile_id, media_account_allowlist_for_profile, request_user
+from cw_platform.access_policy import managed_profile_id, media_account_allowlist_for_profile, monitor_payload, request_user
 from cw_platform.config_base import load_config, save_config
 from cw_platform.provider_instances import build_provider_config_view, instances_for_user_profile, list_instance_ids, normalize_instance_id, place_display_label
 from cw_platform.provider_usage import webhook_source_enabled
@@ -1217,7 +1217,7 @@ def api_currently_watching(request: Request = cast(Request, None), user_profile:
     if streams:
         payload["streams"] = streams
 
-    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+    return JSONResponse(monitor_payload(request, payload), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/watch/logs")

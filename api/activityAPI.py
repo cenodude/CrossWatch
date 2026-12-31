@@ -1,6 +1,6 @@
 # /api/activityAPI.py
 # CrossWatch - Local Recent Activity API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from typing import Any, cast
@@ -8,7 +8,7 @@ from typing import Any, cast
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from cw_platform.access_policy import request_user
+from cw_platform.access_policy import request_is_monitor, request_user
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import instances_for_user_profile, normalize_instance_id, provider_display_key
 from services.activity import clear_events, list_events
@@ -76,6 +76,8 @@ def activity_recent(
     payload = _apply_user_profile(list_events(limit=raw_limit, offset=0, since=since), profile)
     if str(profile or "").strip():
         payload["items"] = list(payload.get("items") or [])[:limit]
+    if request_is_monitor(request):
+        payload.pop("path", None)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 

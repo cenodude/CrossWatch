@@ -1571,7 +1571,7 @@
         "monitor": "Monitor",
         "fullNote": "Can view and change their own data.",
         "readonlyNote": "Can look around, but not change anything.",
-        "monitorNote": "Status screens only."
+        "monitorNote": "Status and watch data, read-only."
       },
       "grant": {
         "pairs": "Sync pairs",

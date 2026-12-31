@@ -1571,7 +1571,7 @@
         "monitor": "Überwachung",
         "fullNote": "Kann die eigenen Daten ansehen und ändern.",
         "readonlyNote": "Kann sich umsehen, aber nichts ändern.",
-        "monitorNote": "Nur Statusanzeigen."
+        "monitorNote": "Status- und Wiedergabedaten, nur lesen."
       },
       "grant": {
         "pairs": "Sync-Paare",
