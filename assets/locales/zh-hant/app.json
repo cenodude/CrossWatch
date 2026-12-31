@@ -665,7 +665,9 @@
     },
     "watchlist": {
       "search": "依標題、ID 或服務篩選...",
-      "empty": "沒有符合此檢視的待看清單作品。"
+      "empty": "沒有符合此檢視的待看清單作品。",
+      "sortNewest": "新增日期（最新）",
+      "sortOldest": "新增日期（最早）"
     },
     "playback": {
       "title": "播放進度",

@@ -1322,10 +1322,17 @@ def _editor_item_key(feature: str, key: str, item: Mapping[str, Any]) -> str:
         return str(key or "").strip().lower()
 
 
+def _minimal_with_added(feature: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    out = minimal(item)
+    if feature == "watchlist" and item.get("added_at"):
+        out["added_at"] = str(item["added_at"])
+    return out
+
+
 def _editor_minimal_item(feature: str, key: str, item: Mapping[str, Any]) -> dict[str, Any]:
     if feature == "history" and _history_item_is_event(key, item):
         return minimal_history_item(item, key, event_mode=True)
-    return minimal(item)
+    return _minimal_with_added(feature, item)
 
 
 def _canonicalize_manual_items(items: dict[str, Any], feature: str) -> dict[str, Any]:
@@ -1994,14 +2001,21 @@ def _merge_sent_items_into_state(
     if replace_bases:
         current = {k: v for k, v in current.items() if base_key_from_history_event(k) not in replace_bases}
 
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for item in items:
         key = _editor_item_key(feature, str(item.get("_cw_event_key") or ""), item)
         if not key:
             continue
+        known = current.get(str(key))
         try:
             current[str(key)] = _editor_minimal_item(feature, str(key), item)
         except Exception:
             current[str(key)] = dict(item)
+        if feature == "watchlist":
+            if known is None:
+                current[str(key)].setdefault("added_at", now)
+            elif known.get("added_at"):
+                current[str(key)]["added_at"] = known["added_at"]
 
     try:
         import time as _t
@@ -2674,7 +2688,7 @@ def api_editor_state_import(payload: dict[str, Any] = Body(...), request: Reques
         items_min: dict[str, Any] = {}
         for k, v in idx.items():
             try:
-                items_min[str(k)] = minimal(v)
+                items_min[str(k)] = _minimal_with_added(feature, v)
             except Exception:
                 items_min[str(k)] = dict(v) if isinstance(v, dict) else {"title": str(v)}
 

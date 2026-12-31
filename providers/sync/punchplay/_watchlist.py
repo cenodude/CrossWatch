@@ -1,6 +1,6 @@
 # /providers/sync/punchplay/_watchlist.py
 # PunchPlay watchlist sync module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
@@ -21,6 +21,7 @@ from ._common import (
     error_of,
     has_write_id,
     ids_for_punchplay,
+    iso_z,
     needs_client_item_id,
     punchplay_request,
     request_id_of,
@@ -171,6 +172,9 @@ def _collect_rows(rows: Any, collected: dict[str, dict[str, Any]]) -> tuple[int,
             continue
         key = _key_of(minimal)
         if key:
+            added_at = iso_z(row.get("addedAt"))
+            if added_at:
+                minimal["added_at"] = added_at
             collected[key] = minimal
             added += 1
     return len(row_list), added

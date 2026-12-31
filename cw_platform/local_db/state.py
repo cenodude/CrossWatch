@@ -1,6 +1,6 @@
 # cw_platform/local_db/state.py
 # CrossWatch - SQLite-backed state storage
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -63,6 +63,7 @@ _BASELINE_ITEM_COLUMNS = [
     "path_metadata_json",
     "media_json",
     "plex_cloud_history",
+    "added_at",
     "updated_at",
 ]
 _BASELINE_ITEM_COMPARE_COLUMNS = _BASELINE_ITEM_COLUMNS[1:-1]
@@ -106,6 +107,7 @@ _SIMPLE_ITEM_COLUMNS = (
     ("cw_instance", "_cw_instance"),
     ("provider_item_id", "provider_item_id"),
     ("provider_event_id", "provider_event_id"),
+    ("added_at", "added_at"),
 )
 _PFS_INSERT_SQL = (
     "INSERT INTO provider_feature_state(provider,instance,feature,mode,checkpoint_text,"
@@ -285,6 +287,7 @@ def _item_to_row(provider_state_id: int, key: str, item: Mapping[str, Any], ts: 
         _path_metadata(item),
         json.dumps({k: item[k] for k in ("format", "media_info") if item.get(k)}, separators=(",", ":"), sort_keys=True) if item.get("format") or item.get("media_info") else None,
         1 if item.get("_plex_cloud_history") is True else None,
+        _s(item.get("added_at")),
         ts,
     )
 

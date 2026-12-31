@@ -3194,6 +3194,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     continue
 
                 mv = _sync_minimal(v, str(k))
+                if feature == "watchlist" and v.get("added_at"):
+                    mv["added_at"] = str(v["added_at"])
                 if libraries is not None and (lib_id := library_id_of(v) or libraries.get(str(k).split("@", 1)[0])):
                     mv["library_id"] = lib_id
                 if inst != "default":

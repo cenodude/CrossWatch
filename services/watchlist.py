@@ -1,10 +1,10 @@
 # services/watchlist.py
 # CrossWatch - Watchlist management helpers
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, cast
 from urllib.parse import urlencode
@@ -436,8 +436,13 @@ def _iso_to_epoch(iso: str | None) -> int:
     if not iso:
         return 0
     try:
-        s = str(iso).strip().replace("Z", "+00:00")
-        return int(datetime.fromisoformat(s).timestamp())
+        s = str(iso).strip()
+        if s.isdigit():
+            number = int(s)
+            seconds = number // 1000 if number >= 100_000_000_000 else number
+            return seconds if seconds >= 100_000_000 else 0
+        moment = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return int((moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp())
     except Exception:
         return 0
 
@@ -931,7 +936,7 @@ def build_watchlist(state: dict[str, Any], tmdb_ok: bool) -> list[dict[str, Any]
             info_best = _pick_best_item(info_best, it or {})
 
             ep = _iso_to_epoch(_pick_added(it or {}))
-            if ep and ep > added_epoch:
+            if ep and (not added_epoch or ep < added_epoch):
                 added_src, added_instance, added_epoch = n, inst, ep
                 added_when = _pick_added(it or {})
 

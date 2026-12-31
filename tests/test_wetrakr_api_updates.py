@@ -1,6 +1,6 @@
 # tests/test_wetrakr_api_updates.py
 # CrossWatch - WeTrakr regular pagination, decimal ratings and cancel contracts
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -32,7 +32,7 @@ def test_regular_reads_include_metadata_without_fallback(env):
     first = env.adapter.build_index("watchlist", force_refresh=True)
     assert next(iter(first.values()))["title"] == MOVIE["title"]
     reads = [(path, kwargs["params"]) for _, path, kwargs in env.server.calls if "/planning/" in path]
-    assert len(reads) == 2 and all(params == {"page": 1, "limit": 500} for _, params in reads)
+    assert len(reads) == 2 and all(params == {"page": 1, "limit": 500, "extended": "interactions"} for _, params in reads)
     assert not any(path.startswith("/shows/") or path.startswith("/movies/") for _, path, _ in env.server.calls)
     env.server.calls.clear()
     assert env.adapter.build_index("watchlist") == first

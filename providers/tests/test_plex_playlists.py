@@ -260,7 +260,7 @@ def test_watchlist_snapshot_and_writes_delegate(monkeypatch):
     monkeypatch.setattr(
         plpl.feat_watchlist,
         "build_index",
-        lambda ad: {"tmdb:1": {"type": "movie", "title": "A", "ids": {"tmdb": "1"}}},
+        lambda ad, **_options: {"tmdb:1": {"type": "movie", "title": "A", "ids": {"tmdb": "1"}}},
     )
     monkeypatch.setattr(plpl.feat_watchlist, "add", lambda ad, items: (len(list(items)), []))
     monkeypatch.setattr(plpl.feat_watchlist, "remove", lambda ad, items: (len(list(items)), []))

@@ -1,27 +1,35 @@
 # /providers/sync/plex/_watchlist.py
 # Plex Module for watchlist synchronization
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import random
 import time
+from hashlib import sha256
 from typing import Any, Iterable, Mapping
 
 from ._common import (
     DISCOVER,
     METADATA,
+    _is_capture_mode,
+    _pair_scope,
     _plex_cfg,
     _xml_to_container,
     active_cloud_token,
     candidate_guids_from_ids,
+    global_state_write,
     hydrate_external_ids,
     home_scope_enter,
     home_scope_exit,
     raise_home_scope_not_applied,
     ids_from_discover_row,
+    iso_from_epoch,
     normalize_discover_row,
     plex_headers,
+    read_json,
     sort_guid_candidates,
+    state_file,
     unresolved_home_scope_not_applied,
     make_logger,
 )
@@ -33,6 +41,9 @@ from .. import _mod_common as mod_common
 from ._history import _build_guid_index as _hist_build_guid_index, _pms_find_in_guid_index
 
 _dbg, _info, _warn, _error, _log = make_logger("watchlist")
+
+DATE_BATCH = 100
+DATE_LIMIT = 32503680000
 
 def _sleep_ms(ms: int) -> None:
     try:
@@ -439,8 +450,83 @@ def _pms_find_in_index(adapter: Any, libtype: str, guid_candidates: list[str], s
         _warn("pms_item_fetch_failed", rating_key=rk, error=str(e))
         return None
 
+def _epoch(value: Any) -> int:
+    try:
+        stamp = int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return stamp if 0 < stamp < DATE_LIMIT else 0
+
+def _dates_owner(adapter: Any, token: str, switched: bool) -> str:
+    client = getattr(adapter, "client", None)
+    who = [getattr(client, "user_account_id", None), getattr(client, "user_username", None), None if switched else token]
+    return sha256(json.dumps(who, default=str).encode()).hexdigest()
+
+def _saved_dates(owner: str) -> tuple[dict[str, int], str]:
+    data = read_json(state_file("plex_watchlist_dates.json"))
+    dates = data.get("dates") if isinstance(data, Mapping) and data.get("owner") == owner else None
+    if not isinstance(dates, Mapping):
+        return {}, ""
+    return {key: _epoch(value) for key, value in dates.items() if value == 0 or _epoch(value)}, str(data.get("order") or "")
+
+def _save_dates(owner: str, dates: Mapping[str, int], order: str) -> None:
+    if _pair_scope() is None or _is_capture_mode():
+        return
+    if not global_state_write(state_file("plex_watchlist_dates.json").name, {"owner": owner, "order": order, "dates": dates}):
+        _warn("dates_save_failed")
+
+def _dates_to_check(keys: list[str], dates: Mapping[str, int]) -> set[str]:
+    newest = 0
+    out: set[str] = set()
+    for key in reversed(keys):
+        stamp = dates.get(key, 0)
+        if not stamp or stamp < newest:
+            out.add(key)
+        newest = max(newest, stamp)
+    return out
+
+def _read_dates(session: Any, token: str, keys: list[str], *, timeout: float) -> dict[str, int] | None:
+    cont = _get_container(
+        session,
+        f"{DISCOVER}/library/metadata/{','.join(keys)}/userState",
+        token,
+        timeout=timeout,
+        retries=1,
+        accept_json=True,
+    )
+    mc = cont.get("MediaContainer") if isinstance(cont, Mapping) else None
+    states = mc.get("UserState") if isinstance(mc, Mapping) else None
+    if not isinstance(states, list):
+        return None
+    found = {str(row.get("ratingKey")): _epoch(row.get("watchlistedAt")) for row in states if isinstance(row, Mapping)}
+    return {key: found.get(key, 0) for key in keys}
+
+def _add_dates(adapter: Any, session: Any, token: str, listed: Mapping[str, dict[str, Any]], *, switched: bool, timeout: float) -> None:
+    keys = list(listed)
+    owner = _dates_owner(adapter, token, switched)
+    order = sha256(",".join(keys).encode()).hexdigest()
+    saved, saved_order = _saved_dates(owner)
+    dates = {key: saved[key] for key in keys if key in saved}
+    check = _dates_to_check(keys, dates) if order != saved_order else set()
+    ask = [key for key in keys if key not in dates or key in check]
+    complete = True
+    for start in range(0, len(ask), DATE_BATCH):
+        found = _read_dates(session, token, ask[start:start + DATE_BATCH], timeout=timeout)
+        if found is None:
+            complete = False
+            break
+        dates.update(found)
+    if not complete:
+        order = ""
+    if dates != saved or order != saved_order:
+        _save_dates(owner, dates, order)
+    for key, stamp in dates.items():
+        if stamp:
+            listed[key]["added_at"] = iso_from_epoch(stamp)
+    _dbg("dates_done", asked=len(ask), dated=sum(1 for stamp in dates.values() if stamp), complete=complete)
+
 # Index build
-def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
+def build_index(adapter: Any, *, dates: bool = True) -> dict[str, dict[str, Any]]:
     need_scope, did_switch, sel_aid, sel_uname = home_scope_enter(adapter)
     try:
         if need_scope and not did_switch:
@@ -462,6 +548,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         base_params: dict[str, Any] = {"includeCollections": 1, "includeExternalMedia": 1, "includeGuids": 1}
     
         out: dict[str, dict[str, Any]] = {}
+        listed: dict[str, dict[str, Any]] = {}
         done = 0
         total: int | None = None
         start = 0
@@ -524,6 +611,9 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
                 if k in out:
                     coll += 1
                 out[k] = m
+                rating_key = str(row.get("ratingKey") or "")
+                if rating_key.isalnum():
+                    listed[rating_key] = m
                 t = (m.get("type") or "movie").lower()
                 typ[t] = typ.get(t, 0) + 1
                 done += 1
@@ -542,6 +632,9 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             if (len(rows) < page_size and total is None) or (total is not None and start >= total):
                 break
     
+        if dates and listed:
+            _add_dates(adapter, session, token, listed, switched=did_switch, timeout=timeout)
+
         _info("index_done", count=len(out), raw=raw, collections=coll, types=typ)
         return out
     finally:

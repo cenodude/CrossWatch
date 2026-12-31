@@ -1,6 +1,6 @@
 # /providers/sync/trakt/_watchlist.py
 # TRAKT Module for watchlist sync functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os, json, time
@@ -124,7 +124,7 @@ def _shadow_save(etag: str | None, items: Mapping[str, Any], stamps: list[Any] |
     try:
         _shadow_path().parent.mkdir(parents=True, exist_ok=True)
         tmp = _shadow_path().with_suffix(".tmp")
-        payload: dict[str, Any] = {"schema": 1, "ts": int(time.time()), "items": dict(items), "stamps": stamps}
+        payload: dict[str, Any] = {"schema": 1, "ts": int(time.time()), "items": dict(items), "stamps": stamps, "dated": True}
         if isinstance(etag, str) and etag.strip():
             payload["etag"] = etag
         tmp.write_text(
@@ -183,6 +183,8 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     per_page = 250
 
     sh = _shadow_load()
+    if not sh.get("dated"):
+        sh = {**sh, "stamps": None, "etag": None}
     if stamps and any(stamps) and sh.get("stamps") == stamps and isinstance(sh.get("items"), Mapping):
         idx = dict(sh["items"])
         _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(idx))
@@ -228,6 +230,8 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             if not isinstance(x, dict):
                 continue
             m = normalize_watchlist_row(x)
+            if x.get("listed_at"):
+                m["added_at"] = str(x["listed_at"])
             idx[key_of(m)] = m
         if not rows or pager.last(r, page, rows):
             break

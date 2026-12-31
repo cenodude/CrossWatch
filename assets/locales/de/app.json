@@ -665,7 +665,9 @@
     },
     "watchlist": {
       "search": "Nach Titel, ID oder Anbieter filtern...",
-      "empty": "Keine Watchlist-Titel passen zu dieser Ansicht."
+      "empty": "Keine Watchlist-Titel passen zu dieser Ansicht.",
+      "sortNewest": "Hinzugefügt am (neueste)",
+      "sortOldest": "Hinzugefügt am (älteste)"
     },
     "playback": {
       "title": "Fortschritt",

@@ -1,6 +1,6 @@
 # /providers/sync/plex/_playlists.py
 # Plex Module for playlist sync functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable as IterableABC, Mapping as MappingABC
@@ -580,7 +580,7 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
         return _label_snapshot(adapter, playlist_id)
     if _is_watchlist_id(playlist_id):
         resource = _watchlist_resource(adapter)
-        idx = feat_watchlist.build_index(adapter) or {}
+        idx = feat_watchlist.build_index(adapter, dates=False) or {}
         items = [PlaylistItem.from_media(m, position=i) for i, m in enumerate(idx.values()) if isinstance(m, Mapping)]
         _info("snapshot_done", list_id=WATCHLIST_ID, count=len(items))
         return PlaylistSnapshot(resource=resource, items=items, checkpoint=None)

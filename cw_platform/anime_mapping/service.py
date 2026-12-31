@@ -1,6 +1,6 @@
 # /cw_platform/anime_mapping/service.py
 # CrossWatch - Anime Mapping Service
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -679,6 +679,8 @@ def enrich_index_for_pair(
             try:
                 enriched = svc.enrich_item(value)
                 mini = minimal(enriched)
+                if value.get("added_at"):
+                    mini["added_at"] = value["added_at"]
                 new_key = canonical_key(mini) or str(key)
                 event = split_history_event_key(key)
                 if event and new_key != str(key):
@@ -699,6 +701,8 @@ def enrich_index_for_pair(
                         counts["merged"] += 1
                     merged = dict(existing)
                     merged["ids"] = merge_ids(existing.get("ids") if isinstance(existing.get("ids"), Mapping) else {}, mini.get("ids") if isinstance(mini.get("ids"), Mapping) else {})
+                    if mini.get("added_at"):
+                        merged.setdefault("added_at", mini["added_at"])
                     out[new_key] = merged
                 else:
                     out[new_key] = mini

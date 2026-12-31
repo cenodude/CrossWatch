@@ -576,7 +576,7 @@ def test_watchlist_index_parses_tmdb_rows(monkeypatch: pytest.MonkeyPatch) -> No
 
     idx = wl.build_index(Adapter())
 
-    assert idx == {"tmdb:550": {"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club", "year": 1999}}
+    assert idx == {"tmdb:550": {"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club", "year": 1999, "added_at": "2026-01-01T00:00:00.000Z"}}
     assert http.calls[1]["url"].endswith("/lists/2")
     assert not http.calls[1]["url"].endswith("/lists/2/items")
     assert http.calls[2]["params"]["resource"] == "list_item"

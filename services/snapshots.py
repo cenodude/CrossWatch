@@ -2174,6 +2174,12 @@ def _cmp_record_minute(rec: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _comparable_added(a: Any, b: Any) -> tuple[Any, Any]:
+    if isinstance(a, Mapping) and isinstance(b, Mapping) and bool(a.get("added_at")) != bool(b.get("added_at")):
+        a, b = ({key: value for key, value in row.items() if key != "added_at"} for row in (a, b))
+    return a, b
+
+
 def _history_base_key(key: str) -> str:
     return str(key or "").split("@", 1)[0]
 
@@ -2428,7 +2434,8 @@ def diff_snapshots(
             if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                 updated_keys.append(k)
             continue
-        if va != vb:
+        ca, cb = _comparable_added(va, vb)
+        if ca != cb:
             updated_keys.append(k)
 
     unchanged = len(common) - len(updated_keys)
@@ -2468,7 +2475,7 @@ def diff_snapshots(
             if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                 _diff_any(oa2, ob2, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
         else:
-            _diff_any(va, vb, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
+            _diff_any(*_comparable_added(va, vb), path="", out=changes, max_depth=max_depth, max_changes=max_changes)
 
         updated.append({"key": k, "old": _brief_item(va), "new": _brief_item(vb), "changes": changes})
 
@@ -2621,7 +2628,8 @@ def diff_snapshots_extended(
             else:
                 unchanged_keys.append(k)
             continue
-        if va != vb:
+        ca, cb = _comparable_added(va, vb)
+        if ca != cb:
             updated_keys.append(k)
         else:
             unchanged_keys.append(k)
@@ -2698,7 +2706,7 @@ def diff_snapshots_extended(
                 if _cmp_record_minute(oa2) != _cmp_record_minute(ob2):
                     _diff_any(oa2, ob2, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
             else:
-                _diff_any(va, vb, path="", out=changes, max_depth=max_depth, max_changes=max_changes)
+                _diff_any(*_comparable_added(va, vb), path="", out=changes, max_depth=max_depth, max_changes=max_changes)
             row["changes"] = changes
         return row
 

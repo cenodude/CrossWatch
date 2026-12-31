@@ -1,6 +1,6 @@
 # providers/sync/nuvio/_watchlist.py
 # CrossWatch Nuvio Library watchlist functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from cw_platform.interactive_reads import accepted_result, replaying, replace_retained
@@ -13,7 +13,7 @@ from cw_platform.id_map import ids_from, minimal as id_minimal, unified_keys_fro
 from providers.sync._log import log as cw_log
 from providers.sync.stremio._common import read_progress
 
-from ._common import canonical_item_key, enrich_external_ids, epoch_ms, item_alias_keys, library_lock, make_item, on_watchlist, payload_item_key, pull_library_rows, resolve_content_id_for_item, rpc, selected_profile_id, unresolved_result_keys
+from ._common import canonical_item_key, enrich_external_ids, epoch_ms, iso_from_epoch_ms, item_alias_keys, library_lock, make_item, on_watchlist, payload_item_key, pull_library_rows, resolve_content_id_for_item, rpc, selected_profile_id, unresolved_result_keys
 
 _METADATA_FIELDS = (
     "name",
@@ -56,6 +56,8 @@ def _item_from_row(adapter: Any, row: Mapping[str, Any]) -> tuple[str | None, di
     for field in _METADATA_FIELDS:
         if field in row:
             item[f"_nuvio_{field}"] = row.get(field)
+    if (epoch_ms(row.get("added_at")) or 0) > 0:
+        item["added_at"] = iso_from_epoch_ms(row.get("added_at"))
     item = enrich_external_ids(adapter, item, entity="tv" if item.get("type") == "show" else "movie")
     key = canonical_item_key(item)
     if not key or key == "unknown:":

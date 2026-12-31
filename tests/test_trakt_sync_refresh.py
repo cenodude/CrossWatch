@@ -1,6 +1,6 @@
 # tests/test_trakt_sync_refresh.py
 # CrossWatch - Trakt same-watch window, activity-gated reads, write sizes and status hints
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -179,7 +179,7 @@ def test_unchanged_watchlist_activity_reuses_the_shadow(monkeypatch):
     monkeypatch.setattr(_watchlist, "fetch_last_activities", lambda *a, **k: acts)
     monkeypatch.setattr(_watchlist, "update_watermarks_from_last_activities", lambda acts: {})
     monkeypatch.setattr(_watchlist, "headers_for_adapter", lambda adapter: {})
-    monkeypatch.setattr(_watchlist, "_shadow_load", lambda: {"ts": 0, "items": {"tmdb:1": {"type": "movie"}}, "stamps": stamps})
+    monkeypatch.setattr(_watchlist, "_shadow_load", lambda: {"ts": 0, "items": {"tmdb:1": {"type": "movie"}}, "stamps": stamps, "dated": True})
     monkeypatch.setattr(_watchlist, "request_with_retries", lambda *a, **k: pytest.fail("watchlist was read again"))
 
     assert _watchlist.build_index(_adapter()) == {"tmdb:1": {"type": "movie"}}

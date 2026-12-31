@@ -1,6 +1,6 @@
 # /providers/sync/mdblist/_watchlist.py
 # MDBList watchlist sync module (activity-gated)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ def _shadow_save(items: Mapping[str, Any]) -> None:
     p = _shadow_path()
     try:
         tmp = p.with_name(f"{p.name}.tmp")
-        tmp.write_text(json.dumps({"ts": int(time.time()), "items": dict(items)}, ensure_ascii=False), "utf-8")
+        tmp.write_text(json.dumps({"ts": int(time.time()), "items": dict(items), "dated": True}, ensure_ascii=False), "utf-8")
         os.replace(tmp, p)
     except Exception:
         pass
@@ -358,6 +358,8 @@ def _to_minimal(row: Mapping[str, Any]) -> dict[str, Any]:
     year_i = _as_int(year)
     if year_i is not None:
         minimal["year"] = year_i
+    if row.get("watchlist_at"):
+        minimal["added_at"] = str(row["watchlist_at"])
     return minimal
 
 
@@ -400,6 +402,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     apikey = _as_str(cfg.get("api_key")) or ""
     shadow = _shadow_load()
     cached: dict[str, dict[str, Any]] = dict(shadow.get("items") or {})
+    reusable = bool(cached) and shadow.get("dated") is True
     if not has_auth(cfg):
         if cached:
             _dbg("index_cache_hit", source="shadow", reason="missing_auth", count=len(cached))
@@ -421,13 +424,13 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         a = _as_epoch(acts_ts) or 0
         b = _as_epoch(wm) or 0
         if a <= b:
-            if cached:
+            if reusable:
                 _dbg("index_cache_hit", source="shadow", reason="activities_unchanged", watchlisted_at=acts_ts, watermark=wm, count=len(cached))
                 _info("index_done", count=len(cached), source="shadow")
                 return cached
             _dbg("index_reconcile", reason="activities_unchanged_cache_miss", strategy="full", watchlisted_at=acts_ts, watermark=wm)
 
-    if acts_ts and (not wm) and cached:
+    if acts_ts and (not wm) and reusable:
         save_watermark("watchlist", acts_ts)
         save_watermark("watchlist_removed", acts_ts)
         _dbg("index_cache_hit", source="shadow", reason="baseline_watermark_set", watermark=acts_ts, count=len(cached))
