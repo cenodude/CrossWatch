@@ -780,3 +780,33 @@ def test_tracker_clear_snapshots_only_preserves_current_state(tmp_path, monkeypa
     assert store.read_current("history")["items"] == {"tmdb:1": {"type": "movie", "ids": {"tmdb": "1"}}}
     assert store.restore_points("history") == []
     assert not store.has_state("ratings")
+
+
+def test_full_reset_removes_state_folder_and_tracker_snapshots_but_keeps_captures(config_base, monkeypatch) -> None:
+    state_dir = config_base / ".cw_state"
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, state_dir, None))
+    removed = [
+        "state/status-mapping.sqlite3",
+        "state/reviewed-issues.sqlite3",
+        "state/connections/trakt.aaaa.json",
+        "state/bingebase/bbbb.json",
+        "state/movieparadise/cccc.merged.json",
+        "state/wetrakr/dddd.json",
+        ".cw_provider/snapshots/history.json",
+    ]
+    kept = ["snapshots/capture.json", "backups/backup.zip", ".cw_master_key", "published_lists.json"]
+    for name in [*removed, *kept, "config.json"]:
+        path = config_base / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+
+    preview = maintenanceAPI.maintenance_action_status("defaults")
+    result = maintenanceAPI.reset_all_to_default({})
+
+    assert result["ok"] and "state" in result["removed_dirs"]
+    assert preview["metrics"][0]["value"] >= len(removed)
+    assert not any((config_base / name).exists() for name in removed)
+    assert not (config_base / "state").exists()
+    assert all((config_base / name).exists() for name in kept)
+    assert not (config_base / "config.json").exists()
+    assert len(list(config_base.glob("config.json.backup_*"))) == 1

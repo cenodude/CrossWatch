@@ -4096,7 +4096,7 @@
     "runningLabel": "Đang chạy {{label}}...",
     "confirm": {
       "pairReset": "Đặt lại trạng thái đồng bộ cho cặp {{pair}}?\n\nTính năng: {{features}}\n\nLần đồng bộ tiếp theo đọc dữ liệu mới từ dịch vụ cho cặp này. Các mục xóa kể từ lần đồng bộ trước sẽ không được lan truyền, và cặp hai chiều sẽ thêm lại các mục bị thiếu ở một bên.\n\nCác cặp khác giữ trạng thái của chúng.",
-      "defaults": "CẢNH BÁO Đặt lại tất cả về mặc định\n\nThao tác này sẽ xóa trạng thái cục bộ, bộ nhớ đệm dịch vụ, tệp trình theo dõi, báo cáo, bộ nhớ đệm siêu dữ liệu và dữ liệu TLS.\nNó cũng sẽ chuyển /config/config.json thành một tệp sao lưu có dấu thời gian.\n\nBản chụp KHÔNG bị xóa ( /config/snapshots ).\n\nBạn có chắc chắn muốn tiếp tục không?",
+      "defaults": "CẢNH BÁO Đặt lại tất cả về mặc định\n\nThao tác này sẽ xóa trạng thái cục bộ, bộ nhớ đệm dịch vụ, tệp trình theo dõi, bản chụp của trình theo dõi, báo cáo, bộ nhớ đệm siêu dữ liệu và dữ liệu TLS.\nNó cũng sẽ chuyển /config/config.json thành một tệp sao lưu có dấu thời gian.\n\nBản chụp dịch vụ KHÔNG bị xóa ( /config/snapshots ).\n\nBạn có chắc chắn muốn tiếp tục không?",
       "stateConfirm": "Đặt lại mọi mốc dữ liệu đồng bộ, kể cả phạm vi cặp đã lỗi thời?\n\nLần đồng bộ tiếp theo bắt đầu lại từ đầu. Các mục xóa trước đó sẽ không được lan truyền, và cặp hai chiều có thể thêm lại các mục còn thiếu. Hãy tạo bản sao lưu trước.",
       "purgeConfirm": "Xóa mọi dữ liệu sự kiện?\n\nThao tác này làm trống mọi danh mục sự kiện (đồng bộ, ghi nhận lượt xem, kiểm tra) và lịch hoạt động đồng bộ.\n\nKhông có gì khác trong cơ sở dữ liệu cục bộ bị ảnh hưởng. Không thể hoàn tác.",
       "rebuildEventsConfirm": "Xóa kho lưu trữ sự kiện và bắt đầu trống?\n\nCác sự kiện lịch sử sẽ bị gỡ. Mốc dữ liệu khi chạy, cấu hình và các bảng cơ sở dữ liệu khác được giữ nguyên.",
@@ -5496,7 +5496,7 @@
       "backupCreated": "Đã tạo bản sao lưu:",
       "refreshHelp": "Sau khi cập nhật CrossWatch, hãy làm mới trình duyệt bằng [[b]]Ctrl + F5[[/b]] nếu giao diện không tải tài nguyên mới nhất.",
       "olderUnsupported": "Cấu hình cũ hơn [[b]]v0.9.12[[/b]] không còn được hỗ trợ. CrossWatch phải xóa mọi thứ bằng quy trình đặt lại bảo trì, tạo bản sao lưu [[code]]config.json[[/code]] và khởi động lại.",
-      "cleanedDetail": "Thao tác này giống với [[b]]Đặt lại tất cả về mặc định[[/b]] trong bảo trì: trạng thái cục bộ, bộ nhớ đệm dịch vụ, tệp trình theo dõi, báo cáo, bộ nhớ đệm siêu dữ liệu và dữ liệu TLS bị gỡ. Bản chụp được giữ lại.",
+      "cleanedDetail": "Thao tác này giống với [[b]]Đặt lại tất cả về mặc định[[/b]] trong bảo trì: trạng thái cục bộ, bộ nhớ đệm dịch vụ, tệp trình theo dõi, bản chụp của trình theo dõi, báo cáo, bộ nhớ đệm siêu dữ liệu và dữ liệu TLS bị gỡ. Bản chụp dịch vụ được giữ lại.",
       "cleanNext": "Nhấn [[b]]Dọn dẹp & khởi động lại[[/b]] để bắt đầu lại với cấu hình gốc mới. Bước này chạy trước mọi kiểm tra nâng cấp tên người dùng/mật khẩu.",
       "credsNext": "Nhấn [[b]]Tiếp theo[[/b]], tạo thông tin đăng nhập quản trị viên, và CrossWatch sẽ lưu cấu hình đã cập nhật ở chế độ nền.",
       "continue": "Tiếp tục",

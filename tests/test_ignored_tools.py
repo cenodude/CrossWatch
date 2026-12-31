@@ -142,3 +142,21 @@ def test_the_assistant_sees_why_an_item_is_ignored(base, monkeypatch) -> None:
     found = assistant_state._ignored_by(CFG["pairs"][0], "history", [episode(2)])
     assert (found["covers"], found["scope"], found["feature"]) == (SHOW, "all pairs with this account", "all features")
     assert assistant_state._ignored_by(CFG["pairs"][0], "history", [MOVIE]) is None
+
+
+def test_ignored_items_have_no_id_warnings(base) -> None:
+    wrong = {**MOVIE, "ids": {"tmdb": "949", "imdb": "heat"}}
+    local = {"type": "movie", "title": "Home video", "year": 2020, "ids": {"plex": "77"}, "watched_at": "2026-01-03T10:00:00Z"}
+    names = {"invalid_id_format", "key_ids_mismatch", "key_missing_ids"}
+
+    def warnings() -> set[tuple[str, str]]:
+        state = {"providers": {"TRAKT": {"history": {"baseline": {"items": {"tmdb:111": wrong, "plex:77": local}}}},
+                               "SIMKL": {"history": {"baseline": {"items": {}}}}}}
+        problems = an._problems(state, cfg=CFG, ctx=an._analysis_context(state, CFG), include_system=False, include_hints=False)
+        return {(row["type"], row["item_title"]) for row in problems if row["type"] in names}
+
+    assert warnings() == {("invalid_id_format", "Heat"), ("key_ids_mismatch", "Heat"), ("key_missing_ids", "Home video")}
+    add(base, wrong)
+    assert warnings() == {("key_missing_ids", "Home video")}
+    add(base, local)
+    assert warnings() == set()

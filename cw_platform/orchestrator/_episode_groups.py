@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from ..episode_identity import conflicts, summary
+from ..episode_identity import conflicts, not_ignored, summary
 from ..episode_groups import check_corrections, endpoint, plan_group, tokens, validate_groups, watched
 from ..history_events import history_event_key, split_history_event_key
 from ..id_map import canonical_key
@@ -15,19 +15,21 @@ from ._specials import specials_excluded
 from ._pairs_utils import filter_manual_block, merge_manual_adds
 
 
-def note_identity_conflicts(ctx, feature, indexes, adds, blocks, *, announce=False):
+def note_identity_conflicts(ctx, feature, indexes, adds, blocks, *, announce=False, ignored=None):
     if feature != "history":
         return
     views = [{key: item for key, item in merge_manual_adds(index, extra).items() if str(key).lower() not in blocked}
              for index, extra, blocked in zip(indexes, adds, blocks)]
-    rows = conflicts(*views)
+    found = conflicts(*views)
+    rows = not_ignored(found, ignored)
     scope = getattr(ctx.state_store, "pair_scope", None)
     review = getattr(ctx, "interactive", None)
     if announce and scope and review is None:
         base, namespace = ctx.state_store.base_path, f"history_identity:{scope}"
-        if not rows:
+        if not found:
             clear_namespace(base, namespace)
-        elif once_per_ttl(base, namespace, fingerprint(sorted(key for key, _, _ in rows)), ttl_seconds=315360000):
+        elif rows and all([once_per_ttl(base, namespace, known, ttl_seconds=315360000)
+                           for known in {fingerprint(sorted(key for key, _, _ in part)) for part in (found, rows)}]):
             ctx.emit_info(f"[!] History: {summary(rows)}")
             ctx.emit("history:episode_identity", feature=feature, count=len(rows), reason=summary(rows))
     if not rows:
@@ -41,9 +43,22 @@ COMBINE_BLOCKED = ("Plays can't be combined on a pair with History rewatches. "
                    "Map the combined episode on the source side, or disable History rewatches.")
 
 
+GROUP_IGNORED = "An episode in this group is ignored for this pair."
+
+
+def _is_ignored(episode, ignored):
+    return bool(ignored) and ignored.rule_for({"type": "episode", **episode}) is not None
+
+
+def group_ignored(group, ignored):
+    sides = [group[side]["episodes"] for side in ("source", "target")]
+    size = max(map(len, sides))
+    return any(len(side) == size and all(_is_ignored(episode, ignored) for episode in side) for side in sides)
+
+
 def _reason(group, order, feature, fcfg, blocks, blocked, ignored=None):
-    if ignored and any(ignored.rule_for({"type": "episode", **episode}) is not None for side in ("source", "target") for episode in group[side]["episodes"]):
-        return "An episode in this group is ignored for this pair."
+    if any(_is_ignored(episode, ignored) for side in ("source", "target") for episode in group[side]["episodes"]):
+        return GROUP_IGNORED
     if any(len(filter_manual_block(group[side]["episodes"], set((blocks or [(), ()])[index]))) != len(group[side]["episodes"])
            for side, index in zip(("source", "target"), order)):
         return "An episode in this group is blocked for this pair."
@@ -126,6 +141,8 @@ class HistoryGroups:
             for side, index in zip(("source", "target"), order):
                 if reverse or index == 1:
                     self.adds[index].extend(planned[side])
+            if group_ignored(group, self.ignored):
+                continue
             if reason:
                 ctx.emit("writes:skipped", feature="history", reason=f"{group['name']}: {reason}",
                          episode_group=group["id"], count=1)
@@ -151,6 +168,8 @@ class HistoryGroups:
             self.tokens[0].update(members[0])
             if reason:
                 self.tokens[1].update(members[1])
+                if group_ignored(group, self.ignored):
+                    continue
                 self.ctx.emit("writes:skipped", feature="history", reason=f"{group['name']}: {reason}",
                               episode_group=group["id"], count=1)
                 review = getattr(self.ctx, "interactive", None)

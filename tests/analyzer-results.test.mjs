@@ -1,6 +1,6 @@
 /* tests/analyzer-results.test.mjs */
 /* CrossWatch - Analyzer Large Result Filtering Tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const { englishI18n } = await import("./i18n-test-helper.mjs");
 globalThis.window = { __cwI18n: englishI18n() };
 globalThis.document = { addEventListener() {} };
-const { matchDetailsHTML, mappingRowActions, savedMappingText, createResultFilter, groupSnapshotGaps, watchDifferenceLabel, retryLabel, nextStepText, watchDifferenceDetails, episodeGroupLabel, reasonLabels } = await import("../assets/js/analyzer/index.js");
+const { matchDetailsHTML, mappingRowActions, savedMappingText, createResultFilter, groupSnapshotGaps, watchDifferenceLabel, retryLabel, nextStepText, watchDifferenceDetails, episodeGroupLabel, reasonLabels, requestJSON } = await import("../assets/js/analyzer/index.js");
 const features = ["history", "watchlist", "ratings", "progress", "collection"];
 const rows = Object.freeze(Array.from({ length: 5000 }, (_, n) => Object.freeze({
   title: `Movie ${String(n).padStart(5, "0")}`, provider: "SIMKL", feature: features[n % 5],
@@ -184,4 +184,34 @@ test("a finding shows the provider reason once, from the row or its hints", () =
   assert.equal(reasonLabels({ hints: [{ label: "Title not tracked in Movie Paradise" }, { label: "Title not tracked in Movie Paradise" }] }), "Title not tracked in Movie Paradise");
   assert.equal(reasonLabels({ reason_label: "Title still being added to Movie Paradise", hints: [] }), "Title still being added to Movie Paradise");
   assert.equal(reasonLabels({ hints: [{ message: "no label" }] }), "");
+});
+
+const answer = (chunks, pause) => (url, { signal }) => Promise.resolve(new Response(new ReadableStream({
+  async start(controller) {
+    signal.addEventListener("abort", () => { try { controller.error(signal.reason); } catch {} });
+    for (const chunk of chunks) {
+      await new Promise(resolve => setTimeout(resolve, pause));
+      if (signal.aborted) return;
+      controller.enqueue(new TextEncoder().encode(chunk));
+    }
+    if (pause !== Infinity) controller.close();
+  }
+})));
+
+test("a long analysis keeps going while the server still answers", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = answer([...Array(50).fill("\n"), '{"problems":["\u00e9"]', "}"], 50);
+    assert.deepEqual(await requestJSON("/x", new AbortController().signal, 2000), { problems: ["\u00e9"] });
+  } finally { globalThis.fetch = original; }
+});
+
+test("a silent server and a failed analysis are reported", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = answer(["\n", "{}"], 400);
+    await assert.rejects(requestJSON("/x", new AbortController().signal, 60), /timed out/);
+    globalThis.fetch = answer(["\n", '{"ok":false,"error":"internal_error","status":500}'], 1);
+    await assert.rejects(requestJSON("/x", new AbortController().signal, 300), /500/);
+  } finally { globalThis.fetch = original; }
 });

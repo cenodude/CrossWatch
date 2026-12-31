@@ -176,6 +176,22 @@ def test_confirmed_history_match_resolves_only_add_retry_attention(watch_pair, m
     assert result["counts"]["pending_retry"] == expected
 
 
+def test_waiting_items_read_the_source_history_only_once(watch_pair, monkeypatch):
+    cfg, state, key, peer_key = watch_pair
+    item = state["providers"]["CROSSWATCH"]["history"]["baseline"]["items"][key]
+    state["providers"]["SIMKL"]["history"]["baseline"]["items"][peer_key]["watched_at"] = "2026-09-04T18:12:38Z"
+    record = dict(provider="SIMKL", feature="history", key=key.split("@")[0], event_key=key,
+                  item=item, alias_keys=A._alias_keys(item), reason="write_failed")
+    ctx = A._analysis_context(state, cfg)
+    read = []
+    tokens = A._history_event_tokens
+    monkeypatch.setattr(A, "_history_event_tokens", lambda row: read.append(row) or tokens(row))
+    assert A._history_resolved_unresolved(ctx, record)
+    read.clear()
+    assert all(A._history_resolved_unresolved(ctx, record) for _ in range(5))
+    assert len(read) == 5
+
+
 @pytest.mark.parametrize("metadata,expected", [
     ({"action": "remove", "reasons": ["write_failed"]}, 1),
     ({"reasons": ["write_failed", "two:apply:remove:unconfirmed"]}, 1),

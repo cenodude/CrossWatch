@@ -1460,7 +1460,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     src_cur, dst_cur = groups.strip(0, src_cur), groups.strip(1, dst_cur)
     prev_src, prev_dst = groups.strip(0, prev_src), groups.strip(1, prev_dst)
     note_identity_conflicts(ctx, feature, [src_idx, dst_full], [manual_adds, {}], [manual_blocks, set()],
-                            announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)))
+                            announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)), ignored=ignored.rules)
 
     learn_anime_kinds(src_idx, dst_full, prev_src, prev_dst, manual_adds)
     path_aliases = PathAliases((dict(prev_src) | src_idx, dict(prev_dst) | dst_full), bool(cfg.get("_cw_path_matching")) and not history_event_mode)

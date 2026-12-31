@@ -1,6 +1,6 @@
 # tests/test_episode_groups.py
 # CrossWatch - History episode group planning and persistence regressions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 from typing import Any
 
@@ -499,3 +499,82 @@ def test_mismatch_summary_groups_episodes_by_show():
 def test_group_completion_keeps_the_newest_date(dates, expected):
     seen = [episode(2, watched_at=date) for date in dates]
     assert completion_item(episode(2), seen, group())["watched_at"] == expected
+
+
+def ignore(base, item, kind="item"):
+    from cw_platform.ignored_items import make_rule
+    from cw_platform.local_db import ignored_items
+
+    rule = make_rule(item, kind, provider="SRC", pair_id="p1")
+    assert rule
+    ignored_items.add(base, [rule], "b")
+    return [row["id"] for row in ignored_items.rows(base)]
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_ignored_episodes_have_no_numbering_notice(config_base, monkeypatch, mode):
+    from cw_platform.local_db import ignored_items
+
+    source = [identified(1, 501), identified(2, 502), identified(3, 503)]
+    src, dst, cfg = setup(config_base, monkeypatch, source, [identified(1, 501), identified(2, 503)], mode)
+    manual_policy.save_policy(config_base, dict(version=1, providers={}, pairs={}))
+    lines = []
+
+    def warned():
+        lines.clear()
+        assert Orchestrator(cfg).run(dry_run=False, pair_scope_ids=["p1"], progress=lines.append)["ok"]
+        return [line for line in lines if line.startswith("[!] History:")]
+
+    def notices():
+        review = InteractivePlan()
+        assert run(cfg, review)["ok"]
+        return [notice for notice in review.notices if notice["event"] == "history:episode_identity"]
+
+    assert notices()
+    ids = ignore(config_base, source[1], "show")
+    assert not notices() and not warned()
+    ignored_items.remove(config_base, ids)
+    assert len(warned()) == 1 and not warned()
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_ignoring_part_of_a_known_mismatch_does_not_warn_again(config_base, monkeypatch, mode):
+    source = [identified(number, 500 + number) for number in range(1, 6)]
+    target = [identified(1, 501), identified(2, 503), identified(3, 504), identified(4, 505)]
+    src, dst, cfg = setup(config_base, monkeypatch, source, target, mode)
+    manual_policy.save_policy(config_base, dict(version=1, providers={}, pairs={}))
+    lines = []
+
+    def warned():
+        lines.clear()
+        assert Orchestrator(cfg).run(dry_run=False, pair_scope_ids=["p1"], progress=lines.append)["ok"]
+        return [line for line in lines if line.startswith("[!] History:")]
+
+    assert "3 episodes" in warned()[0]
+    ignore(config_base, source[1])
+    assert not warned() and not warned()
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_an_ignored_group_is_left_alone_without_a_notice(config_base, monkeypatch, mode):
+    src, dst, cfg = setup(config_base, monkeypatch, [watched(2), watched(3)], [], mode)
+    ignore(config_base, watched(2), "show")
+    review = InteractivePlan()
+    assert run(cfg, review)["ok"]
+    assert not [notice for notice in review.notices if notice["event"] in ("history:episode_group", "writes:skipped")]
+    lines = []
+    assert Orchestrator(cfg).run(dry_run=False, pair_scope_ids=["p1"], progress=lines.append)["ok"]
+    assert not [line for line in lines if "writes:skipped" in line] and not dst.index
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+@pytest.mark.parametrize("ignored_part,quiet", [([2], False), ([3], False), ([2, 3], True)])
+def test_a_group_is_only_quiet_when_every_part_is_ignored(config_base, monkeypatch, mode, ignored_part, quiet):
+    src, dst, cfg = setup(config_base, monkeypatch, [watched(2), watched(3)], [], mode)
+    for number in ignored_part:
+        ignore(config_base, watched(number))
+    review = InteractivePlan()
+    assert run(cfg, review)["ok"]
+    notices = [notice for notice in review.notices if notice["event"] == "history:episode_group"]
+    assert bool(notices) is not quiet
+    assert all("ignored" in notice["reason"] for notice in notices) and not dst.index

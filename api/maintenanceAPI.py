@@ -1,6 +1,6 @@
 # /api/maintenanceAPI.py
 # CrossWatch - Maintenance API for CrossWatch
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import copy
@@ -891,12 +891,13 @@ def maintenance_action_status(action: str) -> dict[str, Any]:
             tracker_context(_cw_tracker_config(CONFIG_DIR), CONFIG_DIR)[1],
             CACHE_DIR,
             CONFIG_DIR / "tls",
+            CONFIG_DIR / "state",
         ]
         usages = [_path_usage(path) for path in paths]
         captures = _path_usage(Path(snapshots_dir))
         response.update(
             title="Factory reset",
-            note="Deletes all local runtime data and backs up config.json. The event history archive (.cw_databases) is also removed. Saved captures are kept.",
+            note="Deletes all local runtime data and backs up config.json. The event history archive (.cw_databases) and tracker snapshots are also removed. Saved captures are kept.",
             metrics=[
                 _metric("Files removed", sum(int(item["files"] or 0) for item in usages)),
                 _metric("Data removed", sum(int(item["bytes"] or 0) for item in usages), "bytes"),
@@ -1123,7 +1124,9 @@ async def crosswatch_tracker_import(
 
 @router.post("/clear-state")
 def clear_state_minimal() -> dict[str, Any]:
-    _, CONFIG_DIR, *_ = _cw()
+    from services.provider_copies import account_copies, pair_copies
+
+    _, CONFIG_DIR, CW_STATE_DIR, *_ = _cw()
     state_path = legacy_path(CONFIG_DIR, STATE_JSON)
     db_existed = False
     try:
@@ -1131,7 +1134,7 @@ def clear_state_minimal() -> dict[str, Any]:
     except Exception:
         db_existed = False
     existed = state_path.exists() or db_existed
-    scoped = _sync_state_files()
+    scoped = list(dict.fromkeys([*_sync_state_files(), *pair_copies(CW_STATE_DIR), *account_copies(CONFIG_DIR)]))
     before_usage = _paths_usage(_sync_state_storage_paths(CONFIG_DIR, scoped))
     try:
         StateStore(CONFIG_DIR).clear_state()
@@ -1140,7 +1143,7 @@ def clear_state_minimal() -> dict[str, Any]:
         for p in scoped:
             if _safe_remove_path(p):
                 removed_scoped.append(p.name)
-        after_usage = _paths_usage(_sync_state_storage_paths(CONFIG_DIR))
+        after_usage = _paths_usage(_sync_state_storage_paths(CONFIG_DIR, scoped))
         clear_caches()
         release_memory()
         return {
@@ -1464,6 +1467,7 @@ def clear_pair_state_route(
     features: list[str] | None = Body(None),
     clear_retry: bool = Body(True),
 ) -> dict[str, Any]:
+    from services import provider_copies
     from services.pair_state import clear_pair_state, pair_scopes
 
     _, CONFIG_DIR, CW_STATE_DIR, *_ = _cw()
@@ -1477,11 +1481,14 @@ def clear_pair_state_route(
     def keep(name: str) -> bool:
         if name in CW_STATE_KEEP_FILES:
             return True
-        if _is_sync_state_file(name):
+        if _is_sync_state_file(name) or provider_copies.is_pair_copy(name):
             return False
         return not clear_retry or name.startswith("plex_fallback_memo.")
 
     result = clear_pair_state(CONFIG_DIR, CW_STATE_DIR, scopes.values(), keep_file=keep)
+    copies = provider_copies.remove(provider_copies.pair_account_copies(CONFIG_DIR, cfg, pair_id, scopes))
+    for field, value in copies.items():
+        result[field] += value
     if "history" in scopes:
         from cw_platform.status_mapping_store import StatusStore
         try:
@@ -1707,7 +1714,7 @@ def reset_all_to_default(payload: dict[str, Any] | None = Body(None)) -> dict[st
             return report
 
     files = [LAST_SYNC_JSON, STATE_JSON, STATE_MANUAL_JSON, STATISTICS_JSON]
-    dirs = [".cw_state", ".cw_databases", "sync_reports", LEGACY_DIR, ".cw_provider", "cache", "tls"]
+    dirs = [".cw_state", ".cw_databases", "sync_reports", LEGACY_DIR, ".cw_provider", "cache", "tls", "state"]
     discard_caches()
 
     for name in files:

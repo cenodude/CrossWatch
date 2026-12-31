@@ -1,6 +1,6 @@
 # tests/test_analyzer_mapping.py
 # CrossWatch - Analyzer mapping correction tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 
 import pytest
 from fastapi import HTTPException
@@ -190,3 +190,38 @@ def test_saved_mapping_annotations_respect_pair_and_instance(monkeypatch):
     assert an._with_saved_mappings([retry], "p1")[0]["saved_mappings"] == [rule]
     assert an._with_saved_mappings([{**row, "provider": "JELLYFIN@other"}], "p1")[0].get("saved_mappings", []) == []
     assert an._with_saved_mappings([row], "p2")[0].get("saved_mappings", []) == []
+
+
+def test_saved_mappings_are_looked_up_instead_of_compared_with_every_row(monkeypatch):
+    from services import saved_mappings
+
+    pairs = [{"id": "p1", "source": "JELLYFIN", "source_instance": "alice", "target": "EMBY", "mode": "two-way"},
+             {"id": "p2", "source": "JELLYFIN", "source_instance": "alice", "target": "TRAKT", "mode": "one-way"}]
+
+    def rule(number, pair_id="", **changes):
+        return {"pair_id": pair_id, "provider": "JELLYFIN", "instance": "alice", "feature": "history", "key": f"tmdb:{number}",
+                "original_key": f"IMDB:tt{number}", "excluded": False, **changes}
+
+    rules = [rule(1), rule(2), rule(2, "p1"), rule(2, "p2"), rule(3, excluded=True), rule(4, feature="ratings"), rule(5, provider="EMBY", instance="default"),
+             *(rule(number) for number in range(100, 400))]
+    monkeypatch.setattr(an, "_cfg", lambda: {"pairs": pairs})
+    monkeypatch.setattr(an, "_load_manual_state", lambda: {})
+    monkeypatch.setattr(saved_mappings, "saved_corrections", lambda _: iter(rules))
+
+    def found(key, **row):
+        result = an._with_saved_mappings([{"provider": "JELLYFIN@alice", "feature": "history", "key": key, **row}], "")[0]
+        return [rules.index(entry) for entry in result.get("saved_mappings", [])]
+
+    assert found("imdb:tt1") == found("TMDB:1") == found("x", keys=["tmdb:1"]) == [0]
+    assert found("tmdb:2", pair_id="p1") == [2] and found("tmdb:2", pair_id="p2") == [3]
+    assert found("tmdb:2") == [2, 3]
+    assert found("tmdb:3") == found("tmdb:4") == found("tmdb:5") == found("tmdb:9") == []
+    assert found("tmdb:1", provider="EMBY", unresolved=True) == [0]
+    assert found("tmdb:5", unresolved=True) == [6]
+    assert found("tmdb:1", provider="TRAKT", unresolved=True, pair_id="p2") == [0]
+    calls = []
+    normalize = an._norm_prov_token
+    monkeypatch.setattr(an, "_norm_prov_token", lambda value: calls.append(value) or normalize(value))
+    rows = [{"provider": "JELLYFIN@alice", "feature": "history", "key": f"tmdb:{number}"} for number in range(100, 400)]
+    assert all(len(row["saved_mappings"]) == 1 for row in an._with_saved_mappings(rows, ""))
+    assert len(calls) < 1000

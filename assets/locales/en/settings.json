@@ -4096,7 +4096,7 @@
     "runningLabel": "Running {{label}}...",
     "confirm": {
       "pairReset": "Reset sync state for pair {{pair}}?\n\nFeatures: {{features}}\n\nThe next sync reads fresh provider data for this pair. Deletions made since the last sync are not propagated, and a two-way pair adds items back that are missing on one side.\n\nOther pairs keep their state.",
-      "defaults": "WARNING Reset all to default\n\nThis will delete local state, provider cache, tracker files, reports, metadata cache and TLS material.\nIt will also move /config/config.json to a timestamped backup file.\n\nSnapshots are NOT deleted ( /config/snapshots ).\n\nAre you absolutely sure you want to continue?",
+      "defaults": "WARNING Reset all to default\n\nThis will delete local state, provider cache, tracker files, tracker snapshots, reports, metadata cache and TLS material.\nIt will also move /config/config.json to a timestamped backup file.\n\nProvider captures are NOT deleted ( /config/snapshots ).\n\nAre you absolutely sure you want to continue?",
       "stateConfirm": "Reset all sync baselines, including obsolete pair scopes?\n\nThe next sync starts fresh. Previous deletions will not propagate, and two-way pairs can add missing items back. Create a backup first.",
       "purgeConfirm": "Clear all event data?\n\nThis empties every event category (sync, scrobble, audits) and the sync activity calendar.\n\nNothing else in the local database is touched. This cannot be undone.",
       "rebuildEventsConfirm": "Clear the event archive and start it empty?\n\nHistorical events will be removed. Runtime baselines, configuration and other database tables are preserved.",
@@ -5496,7 +5496,7 @@
       "backupCreated": "Backup created:",
       "refreshHelp": "After updating CrossWatch, refresh your browser with [[b]]Ctrl + F5[[/b]] if the UI does not load the latest assets.",
       "olderUnsupported": "Configs older than [[b]]v0.9.12[[/b]] are no longer supported. CrossWatch must clean everything using the maintenance reset flow, create a backup of [[code]]config.json[[/code]], and reboot.",
-      "cleanedDetail": "This matches the maintenance [[b]]Reset all to default[[/b]] action: local state, provider cache, tracker files, reports, metadata cache, and TLS material are removed. Snapshots are kept.",
+      "cleanedDetail": "This matches the maintenance [[b]]Reset all to default[[/b]] action: local state, provider cache, tracker files, tracker snapshots, reports, metadata cache, and TLS material are removed. Provider captures are kept.",
       "cleanNext": "Click [[b]]Clean & Reboot[[/b]] to start over with a fresh config baseline. This runs before any username/password upgrade checks.",
       "credsNext": "Click [[b]]Next[[/b]], create the admin credentials, and CrossWatch will save the updated config in the background.",
       "continue": "Continue",

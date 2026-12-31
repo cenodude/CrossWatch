@@ -1,6 +1,6 @@
 # tests/test_analyzer_episode_groups.py
 # CrossWatch - Analyzer split and combined episode comparisons
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
 from typing import Any
 
@@ -8,8 +8,10 @@ import pytest
 import requests
 
 import services.analyzer as A
+from services import analyzer_episode_groups as groups_module
 from cw_platform.id_map import canonical_key
-from cw_platform.local_db import episode_groups, manual_policy
+from cw_platform.ignored_items import ITEM, SHOW, make_rule
+from cw_platform.local_db import episode_groups, ignored_items, manual_policy
 from cw_platform.orchestrator._interactive import fingerprint
 from cw_platform.episode_groups import endpoint, tokens
 from cw_platform.pair_scope import pair_feature_scope
@@ -236,3 +238,78 @@ def test_same_number_with_different_episode_ids_is_reported_once_per_pair(setup_
     assert len(found) == 1 and found[0]["count"] == 1 and found[0]["severity"] == "warn"
     assert found[0]["affected_items"] == [{"key": canonical_key(watched(6)), "label": "Example S01E06"}]
     assert found[0]["shows"] == [{"title": "Example", "show_ids": {"tmdb": "100"}}] and found[0]["pair_id"] == "p1"
+
+
+def ignore(base, item, kind=ITEM, provider="SRC", pair_id="p1"):
+    rule = make_rule(item, kind, provider=provider, pair_id=pair_id)
+    assert rule
+    ignored_items.add(base, [rule], "b")
+
+
+def mismatch(setup, pid="p1"):
+    store, cfg, _ = setup
+    row = lambda number, episode_id: {**watched(number), "series_title": "Example", "ids": {"tvdb": str(episode_id)}}
+    rows = [[row(5, 501), row(6, 502), row(7, 503)], [row(5, 501), row(6, 503)]]
+    pair = next(pair for pair in cfg["pairs"] if pair["id"] == pid)
+    save_pair(store, cfg, pid, {(pair[side], "default", "history"):
+        {"baseline": {"items": {canonical_key(item): item for item in items}}} for side, items in zip(("source", "target"), rows)})
+    return rows
+
+
+def found_types(pairs="p1"):
+    return [(row["type"], row.get("pair_id")) for row in A._cached_analysis(pairs)["problems"]]
+
+
+@pytest.mark.parametrize("side,kind", [("source", ITEM), ("target", ITEM), ("source", SHOW)])
+def test_an_ignored_episode_has_no_numbering_warning(setup_groups, config_base, side, kind):
+    rows = mismatch(setup_groups)
+    assert ("history_episode_identity_conflict", "p1") in found_types()
+    ignore(config_base, rows[0 if side == "source" else 1][1], kind)
+    assert "history_episode_identity_conflict" not in [name for name, _ in found_types()]
+
+
+def test_ignoring_for_one_pair_keeps_the_warning_of_another_pair(setup_groups, config_base):
+    _, cfg, _ = setup_groups
+    cfg["pairs"].append({**deepcopy(cfg["pairs"][0]), "id": "p2"})
+    rows = mismatch(setup_groups)
+    mismatch(setup_groups, "p2")
+    ignore(config_base, rows[0][1], SHOW)
+    found = [pair for name, pair in found_types("p1,p2") if name == "history_episode_identity_conflict"]
+    assert found == ["p2"]
+
+
+def test_an_ignored_group_is_listed_as_ignored_without_a_warning(setup_groups, config_base):
+    snapshots(setup_groups, [2, 3], False)
+    ignore(config_base, watched(2), SHOW)
+    problems = A._cached_analysis("p1")["problems"]
+    assert {row["type"] for row in problems} == {"blocked_manual"}
+    assert all(row["severity"] == "info" and row["ignored"]["kind"] == SHOW for row in problems) and len(problems) == 2
+
+
+def test_a_group_with_other_episodes_still_says_why_it_waits(setup_groups, config_base):
+    snapshots(setup_groups, [2, 3], False)
+    ignore(config_base, watched(3))
+    assert "history_episode_group_held" in [name for name, _ in found_types()]
+
+
+@pytest.mark.parametrize("part", [2, 3])
+def test_a_waiting_part_is_explained_whichever_part_is_ignored(setup_groups, config_base, part):
+    snapshots(setup_groups, [2, 3], False)
+    ignore(config_base, watched(part))
+    assert "history_episode_group_held" in [name for name, _ in found_types()]
+
+
+@pytest.mark.parametrize("who,left", [("alice", ["bob"]), ("bob", ["alice"])])
+def test_matched_users_keep_their_own_ignored_items(setup_groups, config_base, who, left):
+    _, cfg, _ = setup_groups
+    pair = cfg["pairs"][0]
+    cfg["pairs"] = [{**deepcopy(pair), "source_instance": name, "target_instance": name} for name in ("alice", "bob")]
+    row = lambda number, episode_id: {**watched(number), "series_title": "Example", "ids": {"tvdb": str(episode_id)}}
+    rows = [[row(5, 501), row(6, 502), row(7, 503)], [row(5, 501), row(6, 503)]]
+    state = {"providers": {provider: {"instances": {name: {"history": {"baseline": {"items": {canonical_key(item): item for item in items}}}}
+                                                    for name in ("alice", "bob")}} for provider, items in zip(("SRC", "DST"), rows)}}
+    rule = make_rule(rows[0][1], SHOW, provider="SRC", instance=who, pair_id="")
+    assert rule
+    ignored_items.add(config_base, [rule], "b")
+    found = groups_module.identity_problems(A._analysis_context(state, cfg))
+    assert [row["source"].split("@")[1].lower() for row in found] == left

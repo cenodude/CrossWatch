@@ -4096,7 +4096,7 @@
     "runningLabel": "Führe {{label}} aus...",
     "confirm": {
       "pairReset": "Abgleich-Status für Paar {{pair}} zurücksetzen?\n\nFunktionen: {{features}}\n\nDer nächste Abgleich liest frische Anbieterdaten für dieses Paar. Löschungen seit dem letzten Abgleich werden nicht übertragen, und ein beidseitiges Paar fügt Einträge wieder hinzu, die auf einer Seite fehlen.\n\nAndere Paare behalten ihren Status.",
-      "defaults": "WARNUNG Alles auf Standard zurücksetzen\n\nDas löscht lokalen Status, Anbieter-Cache, Tracker-Dateien, Berichte, Metadaten-Cache und TLS-Material.\nAußerdem wird /config/config.json in eine Backup-Datei mit Zeitstempel verschoben.\n\nSnapshots werden NICHT gelöscht ( /config/snapshots ).\n\nBist du wirklich sicher, dass du fortfahren willst?",
+      "defaults": "WARNUNG Alles auf Standard zurücksetzen\n\nDas löscht lokalen Status, Anbieter-Cache, Tracker-Dateien, Tracker-Snapshots, Berichte, Metadaten-Cache und TLS-Material.\nAußerdem wird /config/config.json in eine Backup-Datei mit Zeitstempel verschoben.\n\nAnbieter-Erfassungen werden NICHT gelöscht ( /config/snapshots ).\n\nBist du wirklich sicher, dass du fortfahren willst?",
       "stateConfirm": "Alle Abgleich-Basen zurücksetzen, auch veraltete Paar-Bereiche?\n\nDer nächste Abgleich beginnt neu. Frühere Löschungen werden nicht übertragen, und beidseitige Paare können fehlende Einträge wieder hinzufügen. Erstelle vorher ein Backup.",
       "purgeConfirm": "Alle Ereignisdaten löschen?\n\nDas leert jede Ereignis-Kategorie (Abgleich, Scrobble, Prüfungen) und den Aktivitätskalender.\n\nSonst wird in der lokalen Datenbank nichts angefasst. Das lässt sich nicht rückgängig machen.",
       "rebuildEventsConfirm": "Das Ereignis-Archiv leeren und neu beginnen?\n\nFrühere Ereignisse werden entfernt. Laufzeit-Basen, Konfiguration und andere Datenbanktabellen bleiben erhalten.",
@@ -5496,7 +5496,7 @@
       "backupCreated": "Sicherung erstellt:",
       "refreshHelp": "Lädt die Oberfläche nach einem CrossWatch-Update nicht die neusten Dateien, lade den Browser mit [[b]]Strg + F5[[/b]] neu.",
       "olderUnsupported": "Konfigurationen älter als [[b]]v0.9.12[[/b]] werden nicht mehr unterstützt. CrossWatch muss alles über die Wartungs-Zurücksetzung bereinigen, ein Backup von [[code]]config.json[[/code]] erstellen und neu starten.",
-      "cleanedDetail": "Das entspricht der Wartungsaktion [[b]]Alles auf Standard zurücksetzen[[/b]]: Lokaler Status, Anbieter-Cache, Tracker-Dateien, Berichte, Metadaten-Cache und TLS-Material werden entfernt. Snapshots bleiben erhalten.",
+      "cleanedDetail": "Das entspricht der Wartungsaktion [[b]]Alles auf Standard zurücksetzen[[/b]]: Lokaler Status, Anbieter-Cache, Tracker-Dateien, Tracker-Snapshots, Berichte, Metadaten-Cache und TLS-Material werden entfernt. Anbieter-Erfassungen bleiben erhalten.",
       "cleanNext": "Klicke auf [[b]]Bereinigen & neu starten[[/b]], um mit einer frischen Grundkonfiguration neu zu beginnen. Das läuft vor allen Prüfungen für Benutzername/Passwort.",
       "credsNext": "Klicke auf [[b]]Weiter[[/b]] und erstelle die Admin-Zugangsdaten; CrossWatch speichert die aktualisierte Konfiguration im Hintergrund.",
       "continue": "Weiter",

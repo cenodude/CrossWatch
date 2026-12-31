@@ -1,6 +1,6 @@
 # cw_platform/episode_identity.py
 # CrossWatch - Episodes that share a number but carry different episode identifiers
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections import Counter
@@ -53,6 +53,10 @@ def conflicts(left, right):
         if moved:
             rows.append((key, item, right[key]))
     return rows
+
+
+def not_ignored(rows, ignored):
+    return [row for row in rows if all(ignored.rule_for(item) is None for item in row[1:])] if ignored else rows
 
 
 def summary(rows):

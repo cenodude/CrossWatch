@@ -1,6 +1,6 @@
 # providers/sync/wetrakr/_history.py
 # CrossWatch - WeTrakr watched state and individual watch events
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from cw_platform.interactive_reads import retained_read
@@ -11,7 +11,7 @@ from typing import Any
 from cw_platform.history_dates import unknown_watch
 from cw_platform.history_events import history_epoch_from_item, history_epoch_from_value, minimal_history_item
 from providers.sync._log import log
-from ._common import HistoryIdentity, WeTrakrSyncError, item_key, media_item, tracking_rows, write_items
+from ._common import HistoryIdentity, WeTrakrSyncError, add_index_item, item_key, media_item, tracking_rows, write_items
 
 
 DAY = 86400
@@ -135,6 +135,9 @@ def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any
                 continue
             key = item_key(adapter, "history", item)
             if key in out:
+                if not event_mode and out[key]["ids"].get("wetrakr") != item["ids"].get("wetrakr"):
+                    add_index_item(out, "history", key, item)
+                    continue
                 if not event_mode or out[key].get("_wetrakr_history_id") == item.get("_wetrakr_history_id"):
                     raise WeTrakrSyncError("duplicate_history_identity")
                 key += "~" + item["_wetrakr_history_id"]
