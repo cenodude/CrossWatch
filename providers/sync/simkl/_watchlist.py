@@ -335,6 +335,13 @@ def _normalize_row(bucket: str, row: Any) -> dict[str, Any]:
     return out
 
 
+def _watchlist_row(bucket: str, row: Any) -> dict[str, Any]:
+    out = _normalize_row(bucket, row)
+    if isinstance(row, Mapping) and row.get("added_to_watchlist_at"):
+        out["added_at"] = str(row["added_to_watchlist_at"])
+    return out
+
+
 def _acts_get(data: Mapping[str, Any], *path: str) -> str | None:
     cur: Any = data
     for key in path:
@@ -470,6 +477,8 @@ def _merge_upsert(dst: dict[str, dict[str, Any]], src: Mapping[str, Mapping[str,
             "ids": ids,
             "simkl_bucket": bucket,
         }
+        if added := value.get("added_at") or current.get("added_at"):
+            dst[key]["added_at"] = added
 
 
 _SIG_ID_ORDER = ("tmdb", "imdb", "tvdb", "trakt", "simkl", "mal", "anilist", "kitsu", "anidb")
@@ -710,7 +719,7 @@ def _pull_bucket(
             out_local: dict[str, dict[str, Any]] = {}
             for row in rows:
                 try:
-                    mapped = _normalize_row(bucket, row)
+                    mapped = _watchlist_row(bucket, row)
                     if not mapped.get("ids"):
                         continue
                     out_local[simkl_key_of(mapped)] = mapped
@@ -793,7 +802,7 @@ def _pull_all_watchlist(
                         released.add(simkl_key_of(mapped_status))
                     continue
             try:
-                mapped = _normalize_row(bucket, row)
+                mapped = _watchlist_row(bucket, row)
             except Exception:
                 continue
             if not mapped.get("ids"):

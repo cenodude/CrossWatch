@@ -665,7 +665,9 @@
     },
     "watchlist": {
       "search": "Filter by title, id or provider...",
-      "empty": "No watchlist titles match this view."
+      "empty": "No watchlist titles match this view.",
+      "sortNewest": "Date added (newest)",
+      "sortOldest": "Date added (oldest)"
     },
     "playback": {
       "title": "Progress",

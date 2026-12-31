@@ -665,7 +665,9 @@
     },
     "watchlist": {
       "search": "Lọc theo tên, ID hoặc dịch vụ...",
-      "empty": "Không có tựa nào trong danh sách xem khớp với chế độ xem này."
+      "empty": "Không có tựa nào trong danh sách xem khớp với chế độ xem này.",
+      "sortNewest": "Ngày thêm (mới nhất)",
+      "sortOldest": "Ngày thêm (cũ nhất)"
     },
     "playback": {
       "title": "Tiến độ xem",

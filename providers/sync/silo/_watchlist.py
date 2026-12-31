@@ -1,6 +1,6 @@
 # /providers/sync/silo/_watchlist.py
 # Silo watchlist sync module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
@@ -11,6 +11,7 @@ from ._common import (
     SiloSyncError,
     account_scope,
     as_int,
+    iso_z,
     key_of,
     library,
     minimal_for,
@@ -43,6 +44,9 @@ def _title_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
     year = as_int(row.get("year"))
     if year:
         out["year"] = year
+    added = iso_z(row.get("added_at"))
+    if added:
+        out["added_at"] = added
     return out
 
 
@@ -104,7 +108,9 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
                 title_items[key] = item
         write_state(TITLES_STATE, scope, {"items": title_items})
     for key, item in title_items.items():
-        collected.setdefault(key, dict(item))
+        known = collected.setdefault(key, dict(item))
+        if item.get("added_at"):
+            known["added_at"] = item["added_at"]
 
     _info(FEATURE, "index_done", count=len(collected), library=len(rows), titles=len(titles or []), titles_enabled=titles is not None, kept_finished_series=kept, unmatched=unmatched)
     return collected

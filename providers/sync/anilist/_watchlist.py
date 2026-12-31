@@ -1,6 +1,6 @@
 # /providers/sync/anilist/_watchlist.py
 # AniList watchlist sync functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import re
 import time
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
 from typing import Any
 
 from pathlib import Path
@@ -46,6 +47,7 @@ query ($userId: Int!, $type: MediaType!, $status: MediaListStatus!) {
       entries {
         id
         status
+        createdAt
         media {
           id
           idMal
@@ -67,6 +69,7 @@ query ($userId: Int!, $type: MediaType!) {
       entries {
         id
         status
+        createdAt
         media {
           id
           idMal
@@ -522,6 +525,9 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
                 "anilist": {"list_entry_id": int(entry_id or 0), "status": "PLANNING"},
             }
             item = _anime_enrich(adapter, item)
+            created = _to_int(e.get("createdAt")) or 0
+            if created > 0:
+                item["added_at"] = datetime.fromtimestamp(created, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             src_key = rev.get(int(mid))
             if src_key:

@@ -1,6 +1,6 @@
 # providers/sync/wetrakr/_common.py
 # CrossWatch - WeTrakr shared HTTP, tracking snapshots, identifiers and writes
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from importlib import import_module
@@ -478,6 +478,16 @@ def journal_removals(adapter: Any, feature: str, kind: str, old: Mapping[str, An
     return result, next_mark
 
 
+def _planned_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = {key: value for key, value in row.items() if key != "interactions"}
+    state: Any = row
+    for name in ("interactions", "user", "tracking", "last"):
+        state = state.get(name) if isinstance(state, Mapping) else None
+    if isinstance(state, Mapping) and state.get("status") == "planning" and _stamp(state.get("tracked_at")) is not None:
+        out["planned_at"] = state["tracked_at"]
+    return out
+
+
 def tracking_rows(adapter: Any, feature: str, *, force: bool = False) -> dict[str, list[Mapping[str, Any]]]:
     kinds = ("movie", "show", "season", "episode") if feature == "ratings" else ("movie", "show") if feature == "watchlist" else ("movie", "episode")
     status = "planning" if feature == "watchlist" else "watched"
@@ -492,6 +502,12 @@ def tracking_rows(adapter: Any, feature: str, *, force: bool = False) -> dict[st
         feeds: dict[str, Any] = {}
         completed = 0
         progress = getattr(adapter, "_read_progress", None)
+        dated = feature == "watchlist"
+
+        def read(path: str, **kwargs: Any) -> list[Mapping[str, Any]]:
+            if not dated:
+                return pages(adapter, path, on_page=page_progress, **kwargs)
+            return [_planned_row(row) for row in pages(adapter, path, on_page=page_progress, extended="interactions", **kwargs)]
 
         def page_progress(count: int) -> None:
             raise_if_cancelled()
@@ -503,7 +519,7 @@ def tracking_rows(adapter: Any, feature: str, *, force: bool = False) -> dict[st
             raise_if_cancelled()
             section = f"{kind}s"
             old = cached.get(section)
-            old = old if isinstance(old, Mapping) else {}
+            old = old if isinstance(old, Mapping) and (not dated or old.get("dated")) else {}
             activity = activity_for(before, feature, section)
             strategy = refresh_strategy(old, activity, feature, force=force)
             endpoint = f"/sync/ratings/{section}" if feature == "ratings" else f"/sync/tracking/{status}/{event_path}{section}"
@@ -528,22 +544,23 @@ def tracking_rows(adapter: Any, feature: str, *, force: bool = False) -> dict[st
                 checkpoint = _stamp(old.get("activity", {}).get("all")) if strategy == "delta" else None
                 if checkpoint is not None:
                     since = (checkpoint - timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
-                    changed = pages(adapter, endpoint, from_date=since, on_page=page_progress)
+                    changed = read(endpoint, from_date=since)
                     if changed:
                         rows = _merge_rows(old["rows"], changed, removals=feature == "ratings")
                         checked = old["checked_at"]
                     else:
                         strategy = "full"
-                        rows = pages(adapter, endpoint, on_page=page_progress)
+                        rows = read(endpoint)
                         checked = time.time()
                 else:
-                    rows = pages(adapter, endpoint, on_page=page_progress)
+                    rows = read(endpoint)
                     checked = time.time()
                 refreshed = True
             if strategy == "full":
                 stamp = _stamp(activity.get("all"))
                 journal_at = (stamp - timedelta(seconds=2)).isoformat().replace("+00:00", "Z") if stamp else None
-            sections[section] = {"activity": activity, "rows": rows, "checked_at": checked, "journal_at": journal_at}
+            sections[section] = {"activity": activity, "rows": rows, "checked_at": checked, "journal_at": journal_at,
+                                 **({"dated": True} if dated else {})}
             result[kind] = rows
             completed += len(rows)
             if progress is not None:

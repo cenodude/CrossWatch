@@ -665,7 +665,9 @@
     },
     "watchlist": {
       "search": "Filteren op titel, id of dienst...",
-      "empty": "Geen titels op de watchlist voor deze weergave."
+      "empty": "Geen titels op de watchlist voor deze weergave.",
+      "sortNewest": "Datum toegevoegd (nieuwste)",
+      "sortOldest": "Datum toegevoegd (oudste)"
     },
     "playback": {
       "title": "Voortgang",

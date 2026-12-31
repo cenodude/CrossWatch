@@ -1,6 +1,6 @@
 # providers/sync/stremio/_watchlist.py
 # CrossWatch Stremio watchlist functions
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -16,10 +16,12 @@ from ._common import (
     datastore_get,
     datastore_put,
     default_record,
+    epoch_ms,
     imdb_id,
     imdb_ids_from_item,
     item_from_movie_record,
     item_from_series_record,
+    iso_from_epoch_ms,
     native_record_ids,
     now_iso,
     poster_url_from_item,
@@ -127,6 +129,9 @@ def build_index(adapter: Any, **kwargs: Any) -> dict[str, dict[str, Any]]:
         item = item_from_movie_record(record) if typ == "movie" else item_from_series_record(record)
         if item:
             item = _metadata_enriched(adapter, item, "show" if typ in {"series", "show"} else "movie")
+            created = iso_from_epoch_ms(record.get("_ctime")) if (epoch_ms(record.get("_ctime")) or 0) > 0 else None
+            if created:
+                item["added_at"] = created
             out[canonical_item_key(item)] = item
     tick(len(records))
     summary = read_drop_summary(adapter, "watchlist")

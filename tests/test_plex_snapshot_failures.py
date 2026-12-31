@@ -51,7 +51,7 @@ def test_short_pages_follow_reported_total(adapter, monkeypatch, feature):
     pages = iter([page("1"), page("2")])
     paths = []
     if feature == "watchlist":
-        monkeypatch.setattr(watchlist, "_get_container", lambda *a, **kw: next(pages))
+        monkeypatch.setattr(watchlist, "_get_container", lambda *a, **kw: next(pages, None))
         module = watchlist
     else:
         def get(path, **kw):

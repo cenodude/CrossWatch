@@ -660,6 +660,7 @@ def _profile_timeline_panel(
     scores: bool = False,
     bulk: bool = False,
     timeline: bool = True,
+    sort_labels: tuple[str, str] = ("profile.side.sortNewest", "profile.side.sortOldest"),
 ) -> str:
     timeline_button = (
         '          <button class="cw-view-timeline" type="button" data-timeline-toggle title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>\n'
@@ -682,7 +683,7 @@ def _profile_timeline_panel(
     coverage_select = f'<select id="profile-{key}-coverage" class="cw-hist-coverage-select" aria-label="[[t:profile.records.coverageFilter]]">{options}</select>'
     filter_button = f'<button type="button" class="cw-hub-filter-toggle" data-timeline-filters-toggle aria-controls="profile-{key}-filters" aria-expanded="false">[[t:common.labels.filters]]</button>'
     filter_block = f'<div id="profile-{key}-filters" class="cw-hub-records-filters" hidden><label class="cw-hub-field"><span>[[t:profile.records.coverage]]</span>{coverage_select}</label></div>'
-    sorts = [("recent", "profile.side.sortNewest"), ("oldest", "profile.side.sortOldest"), ("title", "profile.playback.sort.title")]
+    sorts = [("recent", sort_labels[0]), ("oldest", sort_labels[1]), ("title", "profile.playback.sort.title")]
     if scores:
         sorts += [("rating_high", "profile.playback.sort.highestRated"), ("rating_low", "profile.side.sortLowestRated")]
     sort_options = "".join(f'<option value="{value}">[[t:{label}]]</option>' for value, label in sorts)
@@ -3304,6 +3305,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         "watchlist",
         title="common.media.watchlist",
         search="profile.watchlist.search",
+        sort_labels=("profile.watchlist.sortNewest", "profile.watchlist.sortOldest"),
         sources=(("watchlist", "common.media.watchlist"),),
         coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("acknowledged", "profile.review.filter")),
         bulk=True,

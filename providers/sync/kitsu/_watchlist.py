@@ -1,6 +1,6 @@
 # providers/sync/kitsu/_watchlist.py
 # CrossWatch - Kitsu planned anime watchlist
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -16,6 +16,8 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     for entry, media in adapter.client.entries():
         if entry["attributes"].get("status") == "planned":
             item = media_item(adapter, media)
+            if entry["attributes"].get("createdAt"):
+                item["added_at"] = str(entry["attributes"]["createdAt"])
             out[canonical_key(item)] = item
     return out
 

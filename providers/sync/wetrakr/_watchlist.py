@@ -1,6 +1,6 @@
 # providers/sync/wetrakr/_watchlist.py
 # CrossWatch - WeTrakr planning list sync
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from cw_platform.interactive_reads import retained_read
@@ -19,6 +19,8 @@ def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any
     for kind in ("movie", "show"):
         for row in snapshot[kind]:
             item = media_item(row, kind)
+            if row.get("planned_at"):
+                item["added_at"] = row["planned_at"]
             key = item_key(adapter, "watchlist", item)
             add_index_item(out, "watchlist", key, item)
     log("WETRAKR", "watchlist", "info", "index_done", count=len(out))

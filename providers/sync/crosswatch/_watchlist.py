@@ -1,8 +1,9 @@
 # /providers/sync/crosswatch/_watchlist.py
 # CrossWatch tracker Module for watchlist Management
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
@@ -98,6 +99,14 @@ def _ensure_tmdb_for_item(item: dict[str, Any]) -> bool:
         return False
 
 
+def _dated_row(item: Mapping[str, Any]) -> dict[str, Any]:
+    out = tracker_minimal(item)
+    added = str(item.get("added_at") or item.get("listed_at") or "").strip()
+    if added:
+        out["added_at"] = added
+    return out
+
+
 def _load_state(adapter: Any) -> dict[str, Any]:
     if _pair_scope() is None:
         return {"ts": 0, "items": {}}
@@ -114,7 +123,7 @@ def _load_state(adapter: Any) -> dict[str, Any]:
             key = canonical_key(obj)
             if not key:
                 continue
-            items[key] = tracker_minimal(obj)
+            items[key] = _dated_row(obj)
         state = {"ts": 0, "items": items}
         if items and may_persist(adapter, "watchlist"):
             write_state(adapter, "watchlist", items)
@@ -130,7 +139,7 @@ def _load_state(adapter: Any) -> dict[str, Any]:
                 ck = migrate_media_key(str(key), value)
                 if not ck:
                     continue
-                items2[ck] = tracker_minimal(value)
+                items2[ck] = _dated_row(value)
             state = {"ts": ts, "items": items2}
             if items2 and may_persist(adapter, "watchlist"):
                 write_state(adapter, "watchlist", items2, ts=ts)
@@ -142,7 +151,7 @@ def _load_state(adapter: Any) -> dict[str, Any]:
             ck = migrate_media_key(str(key), value)
             if not ck:
                 continue
-            items3[ck] = tracker_minimal(value)
+            items3[ck] = _dated_row(value)
         state = {"ts": 0, "items": items3}
         if items3 and may_persist(adapter, "watchlist"):
             write_state(adapter, "watchlist", items3)
@@ -233,7 +242,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         ck = canonical_key(value) or str(key)
         if not ck:
             continue
-        out[ck] = tracker_minimal(value)
+        out[ck] = _dated_row(value)
     total = len(out)
     if prog:
         try:
@@ -255,11 +264,12 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     cur: dict[str, dict[str, Any]] = dict(state.get("items") or {})
     unresolved_src: list[Mapping[str, Any]] = []
     changed = 0
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for obj in src:
         if not isinstance(obj, Mapping):
             continue
         try:
-            minimal = tracker_minimal(obj)
+            minimal = _dated_row(obj)
         except Exception:
             unresolved_src.append(obj)
             continue
@@ -275,6 +285,10 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             if merged:
                 minimal["ids"] = merged
             minimal = merge_tracker_identity(existing, minimal)
+            if existing.get("added_at"):
+                minimal["added_at"] = existing["added_at"]
+        else:
+            minimal.setdefault("added_at", now)
 
         if not _capture_mode():
             _ensure_tmdb_for_item(minimal)
