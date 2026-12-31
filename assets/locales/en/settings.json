@@ -2611,7 +2611,7 @@
       "choosePart": "Choose the part of this title that matches your movie.",
       "twoChars": "Enter at least two characters.",
       "searchUnavailable": "Search is not available for this destination. Choose another configured catalog.",
-      "differentIds": "Different IDs ? check this match",
+      "differentIds": "Different IDs – check this match",
       "checkFirst": "Check the items you want to update first.",
       "selectOne": "Select one movie or series to choose its match, or use Auto match for multiple titles.",
       "searchSelected": "Search again for the selected title.",
