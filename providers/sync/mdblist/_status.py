@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any
@@ -95,13 +96,14 @@ def stored_lists(data):
 def read_lists(adapter, client, acts):
     path = account_state_file(adapter, "mdblist_status.lists")
     stamps = activity_stamps(acts, LIST_STAMPS)
-    found = stored_lists(load_activity_cache(path, stamps))
+    found = stored_lists(load_activity_cache(adapter, path, stamps))
     if found is not None:
         return found
+    read_at = time.time()
     lists = {name: status_pages(client, url, **params) for name, (url, params) in LISTS.items()}
     playback = playback_rows(client)
     save_activity_cache(path, acts, stamps, {**{name: [list(pair) for pair in rows] for name, rows in lists.items()},
-                                             "playback": playback})
+                                             "playback": playback}, read_at=read_at)
     return lists, playback
 
 

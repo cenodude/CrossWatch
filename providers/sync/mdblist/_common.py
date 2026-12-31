@@ -1,15 +1,17 @@
 # /providers/sync/mdblist/_common.py
 # Shared helpers for MDBList sync modules
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, TypeGuard
+from typing import Any, Callable, Iterator, Mapping, TypeGuard
 
 from cw_platform import capture_mode
 from cw_platform.run_control import raise_if_cancelled
@@ -321,6 +323,10 @@ def as_epoch(iso: str) -> int | None:
 
 
 ACTIVITY_SETTLE_SECONDS = 120
+ACTIVITY_CACHE_VERSION = 2
+PLAYS_SETTLE_SECONDS = 900
+PLAY_CACHES = ("mdblist_history.events", "mdblist_status.lists")
+PLAYS_REMOVED = "mdblist.plays_removed"
 
 
 def account_scope(adapter: Any) -> str:
@@ -349,20 +355,77 @@ def activity_settled(acts: Mapping[str, Any], stamps: Mapping[str, Any]) -> bool
     return now - newest >= ACTIVITY_SETTLE_SECONDS
 
 
-def load_activity_cache(path: Path, stamps: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def load_activity_cache(adapter: Any, path: Path, stamps: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if not stamps:
         return None
     doc = read_json(path)
-    if not isinstance(doc, Mapping) or doc.get("version") != 1 or doc.get("settled") is not True or doc.get("stamps") != dict(stamps):
+    if not isinstance(doc, Mapping) or doc.get("version") != ACTIVITY_CACHE_VERSION or doc.get("settled") is not True or doc.get("stamps") != dict(stamps):
+        return None
+    if not _read_after_removals(adapter, doc.get("read_at")):
         return None
     data = doc.get("data")
     return dict(data) if isinstance(data, Mapping) else None
 
 
-def save_activity_cache(path: Path, acts: Mapping[str, Any], stamps: Mapping[str, Any] | None, data: Mapping[str, Any]) -> None:
+def save_activity_cache(path: Path, acts: Mapping[str, Any], stamps: Mapping[str, Any] | None, data: Mapping[str, Any],
+                        *, read_at: float) -> None:
     if not stamps:
         return
-    write_json(path, {"version": 1, "stamps": dict(stamps), "settled": activity_settled(acts, stamps), "data": dict(data)})
+    write_json(path, {"version": ACTIVITY_CACHE_VERSION, "stamps": dict(stamps), "read_at": read_at,
+                      "settled": activity_settled(acts, stamps), "data": dict(data)})
+
+
+def _plays_removed_path(adapter: Any) -> Path:
+    return _state_dir() / f"{PLAYS_REMOVED}.{_safe_scope(instance_id(adapter) or 'default')}.json"
+
+
+def _plays_removed_at(adapter: Any) -> float | None:
+    path = _plays_removed_path(adapter)
+    try:
+        try:
+            return float(json.loads(path.read_text("utf-8"))["at"])
+        except (ValueError, KeyError, TypeError):
+            return path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
+def _read_after_removals(adapter: Any, read_at: Any) -> bool:
+    try:
+        removed_at = _plays_removed_at(adapter)
+    except OSError:
+        return False
+    return removed_at is None or (isinstance(read_at, (int, float)) and read_at - removed_at >= PLAYS_SETTLE_SECONDS)
+
+
+def forget_plays(adapter: Any) -> None:
+    path = _plays_removed_path(adapter)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"at": time.time()}), "utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        cw_log("MDBLIST", "state", "warn", "plays_removed_save_failed", error_type=type(exc).__name__)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+    account = account_scope(adapter)
+    for cached in [found for prefix in PLAY_CACHES for found in _state_dir().glob(f"{prefix}.{account}.*.json")]:
+        try:
+            cached.unlink(missing_ok=True)
+        except OSError as exc:
+            cw_log("MDBLIST", "state", "warn", "plays_cache_delete_failed", error_type=type(exc).__name__)
+
+
+@contextmanager
+def removing_plays(adapter: Any) -> Iterator[None]:
+    forget_plays(adapter)
+    try:
+        yield
+    finally:
+        forget_plays(adapter)
 
 
 def drop_activity_cache(path: Path) -> None:

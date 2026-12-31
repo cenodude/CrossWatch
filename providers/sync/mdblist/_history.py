@@ -38,6 +38,7 @@ from ._common import (
     activity_stamps,
     drop_activity_cache,
     load_activity_cache,
+    removing_plays,
     save_activity_cache,
     state_file,
     as_epoch,
@@ -1370,13 +1371,14 @@ def build_index(
     if event_mode:
         acts = _fetch_last_activities(adapter, timeout=timeout, retries=retries) or {}
         stamps = activity_stamps(acts, EVENT_STAMPS)
-        stored = load_activity_cache(_events_path(adapter), stamps)
+        stored = load_activity_cache(adapter, _events_path(adapter), stamps)
         if stored is not None:
             events = {str(k): dict(v) for k, v in stored.items() if isinstance(v, Mapping)}
             _dbg("index_cache_hit", source="cache", reason="activities_unchanged", count=len(events), rewatches=True)
             _prune_acknowledged(adapter, events)
             _info("index_done", count=len(events), source="cache")
             return events
+        read_at = time.time()
         events = _build_event_index(
             adapter,
             apikey=apikey,
@@ -1384,7 +1386,7 @@ def build_index(
             timeout=timeout,
             retries=retries,
         )
-        save_activity_cache(_events_path(adapter), acts, stamps, events)
+        save_activity_cache(_events_path(adapter), acts, stamps, events, read_at=read_at)
         return events
 
     acts = _fetch_last_activities(adapter, timeout=timeout, retries=retries) or {}
@@ -2254,7 +2256,8 @@ def _write(
 
     if event_mode and not unwatch:
         chunk_size = max(1, min(chunk_size, PLAY_REPORT_MAX_ITEMS))
-    drop_activity_cache(_events_path(adapter))
+    if not unwatch:
+        drop_activity_cache(_events_path(adapter))
 
     attempted_total = len(items_list)
     skipped_keys: list[str] = []
@@ -2610,7 +2613,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> Any:
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> Any:
-    return _write(adapter, items, unwatch=True)
+    rows = list(items or [])
+    if not rows:
+        return _write(adapter, rows, unwatch=True)
+    with removing_plays(adapter):
+        return _write(adapter, rows, unwatch=True)
 
 
 def _clear_rows(adapter: Any, *, plays: bool, since: str | None = None) -> dict[str, list[Mapping[str, Any]]]:
@@ -2649,7 +2656,11 @@ def _clear_tmdb(row: Mapping[str, Any], kind: str) -> int | None:
 def clear_all(adapter: Any) -> bool:
     if not has_auth(_cfg(adapter)):
         return False
-    drop_activity_cache(_events_path(adapter))
+    with removing_plays(adapter):
+        return _clear_all(adapter)
+
+
+def _clear_all(adapter: Any) -> bool:
     chunk = WRITE_BATCH
     play_rows = _clear_rows(adapter, plays=True)
     play_ids = list(dict.fromkeys(pid for row in play_rows["movies"] + play_rows["episodes"] if (pid := _play_id(row))))
@@ -2728,7 +2739,11 @@ def clear_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, 
     items_list = [dict(item) for item in items or [] if isinstance(item, Mapping)]
     if not has_auth(_cfg(adapter)):
         return {"ok": False, "cleared": 0, "fresh": 0, "unhandled": list(range(len(items_list)))}
-    drop_activity_cache(_events_path(adapter))
+    with removing_plays(adapter):
+        return _clear_titles(adapter, items_list)
+
+
+def _clear_titles(adapter: Any, items_list: list[dict[str, Any]]) -> dict[str, Any]:
     scopes: dict[tuple[str, int, int | None], list[int]] = {}
     unhandled: list[int] = []
     for index, item in enumerate(items_list):
