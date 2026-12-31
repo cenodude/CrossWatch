@@ -3714,7 +3714,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-compare.js?v=__CW_VERSION__" defer></script>
-<script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else ""
+<script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else '<script src="/assets/js/item-actions.js?v=__CW_VERSION__" defer></script>'
     if standalone:
         for name in ("hub-side", "hub-compare"):
             media_scripts = media_scripts.replace(f'<script src="/assets/js/{name}.js?v=__CW_VERSION__" defer></script>\n', "")
