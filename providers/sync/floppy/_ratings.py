@@ -1,23 +1,28 @@
 # providers/sync/floppy/_ratings.py
 # CrossWatch - Floppy ratings sync
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import os
+import re
 import time
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+from cw_platform import capture_mode
 from cw_platform.id_map import minimal as id_minimal
 from providers.auth._auth_FLOPPY import FloppyAuthError, FloppyRequestError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
-from ._common import ANIME_BUCKET, api_get, api_patch, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_path, tmdb_enriched_item, tmdb_id_for_item, unresolved, write_bucket
+from ._common import ANIME_BUCKET, _row_episode_number, _state_dir, _write_file, api_get, api_patch, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_bucket, show_path, tmdb_enriched_item, tmdb_id_for_item, unresolved, write_bucket
 from ._history import _write_target
 
 _SHADOW_TTL = 180.0
 _WRITE_SHADOW: dict[tuple[str, str], dict[str, Any]] = {}
+_UNWATCHED_SCHEMA = 1
 
 
 class _Untracked(Exception):
@@ -112,13 +117,82 @@ def _patch_score(adapter: Any, path: str, rating: float | None, params: Mapping[
 def _episode_tracked(adapter: Any, tmdb_id: str, season: int, episode: int, bucket: str = "") -> bool:
     try:
         data = api_get(adapter, f"media/tv/tmdb/{tmdb_id}/{season}/{episode}", params=bucket_params(bucket))
-    except FloppyRequestError:
+    except FloppyRequestError as exc:
+        if exc.status_code != 404:
+            raise
         return True
     return not (isinstance(data, Mapping) and data.get("tracked") is False)
 
 
+def _show_titles(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    shows = [item_from_row(row, force_type="tv") for row in rows]
+    return {str(show["ids"]["tmdb"]): str(show["title"]) for show in shows if show and show.get("title")}
+
+
+def _unwatched_file(adapter: Any) -> Path:
+    instance = str(getattr(adapter, "instance_id", "default") or "default").strip() or "default"
+    return _state_dir() / f"floppy.unwatched_ratings.{re.sub(r'[^A-Za-z0-9_-]', '_', instance)}.json"
+
+
+def _unwatched_seasons(adapter: Any) -> set[tuple[str, int]]:
+    try:
+        data = json.loads(_unwatched_file(adapter).read_text("utf-8"))
+        if data["schema"] != _UNWATCHED_SCHEMA:
+            raise ValueError("schema")
+        return {(str(tmdb_id), int(season)) for tmdb_id, season in data["seasons"]}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("floppy_unwatched_ratings_unreadable") from exc
+
+
+def _save_unwatched(adapter: Any, seasons: set[tuple[str, int]]) -> bool:
+    return _write_file(_unwatched_file(adapter), {"schema": _UNWATCHED_SCHEMA, "seasons": sorted(seasons)})
+
+
+def _season_rows(adapter: Any, tmdb_id: str, season: int, bucket: str) -> dict[int, Mapping[str, Any]]:
+    rows = paged(adapter, f"media/tv/tmdb/{tmdb_id}/{season}/episodes", params=bucket_params(bucket))
+    return {number: row for row in rows if (number := _row_episode_number(row)) is not None}
+
+
+def _add_unwatched(adapter: Any, out: dict[str, dict[str, Any]], titles: Mapping[str, str]) -> None:
+    seasons = _unwatched_seasons(adapter)
+    kept: set[tuple[str, int]] = set()
+    for tmdb_id, season in sorted(seasons):
+        try:
+            rows = _season_rows(adapter, tmdb_id, season, ANIME_BUCKET if show_bucket(adapter, tmdb_id) == ANIME_BUCKET else "")
+        except FloppyAuthError as exc:
+            if exc.status_code != 404:
+                raise
+            continue
+        for episode, row in rows.items():
+            rating = rating_number(row.get("score"))
+            item = id_minimal({"type": "episode", "show_ids": {"tmdb": tmdb_id}, "season": season, "episode": episode})
+            key = canonical_item_key(item)
+            if rating is None or rating <= 0 or key in out:
+                continue
+            kept.add((tmdb_id, season))
+            if titles.get(tmdb_id):
+                item["title"] = titles[tmdb_id]
+            item["rating"] = rating
+            out[key] = item
+    if kept != seasons and not capture_mode.active("FLOPPY"):
+        _save_unwatched(adapter, _unwatched_seasons(adapter) - (seasons - kept))
+
+
+def _rate_unwatched(adapter: Any, tmdb_id: str, season: int, episode: int, rating: float, bucket: str, rows: Mapping[int, Mapping[str, Any]]) -> bool:
+    if (rows.get(episode) or {}).get("can_rate") is not True:
+        return False
+    seasons = _unwatched_seasons(adapter)
+    if (tmdb_id, season) not in seasons and not _save_unwatched(adapter, seasons | {(tmdb_id, season)}):
+        raise RuntimeError("floppy_unwatched_ratings_not_saved")
+    api_patch(adapter, f"media/tv/tmdb/{tmdb_id}/{season}/episodes/{episode}/score", json={"score": rating, **bucket_body(bucket)}, params=bucket_params(bucket))
+    return True
+
+
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
+    titles: dict[str, str] = {}
     for media_type, params in (("movie", None), ("tv", None), (ANIME_BUCKET, None), ("season", {"rating": "rated"}), ("episode", {"rating": "rated"})):
         try:
             rows = paged(adapter, f"media/{media_type}", params=params)
@@ -127,6 +201,8 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
             if media_type in {"movie", "tv"} or status not in ({400, 403, 404} if media_type == ANIME_BUCKET else {400, 404}):
                 raise
             rows = []
+        if media_type in {"tv", ANIME_BUCKET}:
+            titles.update(_show_titles(rows))
         for row in rows:
             rating = rating_number(row.get("score"))
             if rating is None or rating <= 0:
@@ -140,6 +216,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
                 item["rated_at"] = rated_at
             item["_floppy_consumption_id"] = row.get("consumption_id")
             out[canonical_item_key(item)] = item
+    _add_unwatched(adapter, out, titles)
     return _merge_shadow(adapter, out)
 
 
@@ -157,6 +234,22 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
     skipped: list[str] = []
     unresolved_rows: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
+    season_rows: dict[tuple[str, int, str], dict[int, Mapping[str, Any]]] = {}
+    unwatched: dict[tuple[str, int, str], list[tuple[str, int, float, dict[str, Any]]]] = {}
+
+    def applied(key: str, item: Mapping[str, Any], rating: float | None) -> None:
+        confirmed.append(key)
+        confirmed_destinations[key] = confirmed_destination(item)
+        if clear:
+            _remember(adapter, key, None)
+        else:
+            cached = id_minimal(item)
+            cached["rating"] = rating
+            if item.get("rated_at"):
+                cached["rated_at"] = item.get("rated_at")
+            _remember(adapter, key, cached)
+        results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
+
     for raw in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         key = canonical_item_key(raw)
         raw_type = str(raw.get("type") or "").strip().lower()
@@ -200,6 +293,15 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
                 target_id, target_season, target_episode = _write_target(adapter, str(tmdb_id), item, season, episode)
                 bucket = write_bucket(adapter, target_id, item)
                 if rating is not None and not _episode_tracked(adapter, target_id, target_season, target_episode, bucket):
+                    place = (target_id, target_season, bucket)
+                    written = False
+                    if (target_id, target_season, target_episode) == (str(tmdb_id), season, episode):
+                        if place not in season_rows:
+                            season_rows[place] = _season_rows(adapter, *place)
+                        written = _rate_unwatched(adapter, target_id, target_season, target_episode, rating, bucket, season_rows[place])
+                    if written:
+                        unwatched.setdefault(place, []).append((key, target_episode, rating, item))
+                        continue
                     entry = unresolved(item, "floppy_rating_episode_unwatched")
                     unresolved_rows.append(entry)
                     results.append(entry)
@@ -229,15 +331,19 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
             unresolved_rows.append(entry)
             results.append(entry)
             continue
-        confirmed.append(key)
-        confirmed_destinations[key] = confirmed_destination(item)
-        if clear:
-            _remember(adapter, key, None)
-        else:
-            cached = id_minimal(item)
-            cached["rating"] = rating
-            if item.get("rated_at"):
-                cached["rated_at"] = item.get("rated_at")
-            _remember(adapter, key, cached)
-        results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
+        applied(key, item, rating)
+    for place, writes in unwatched.items():
+        reason = "floppy_rating_episode_unwatched"
+        try:
+            stored = _season_rows(adapter, *place)
+        except Exception as exc:
+            stored, reason = {}, failure_reason(exc)
+        for key, number, wanted, item in writes:
+            score = rating_number((stored.get(number) or {}).get("score"))
+            if score is not None and abs(score - wanted) < 0.06:
+                applied(key, item, wanted)
+                continue
+            entry = unresolved(item, reason)
+            unresolved_rows.append(entry)
+            results.append(entry)
     return build_op_result(ok=not unresolved_rows, count=len(confirmed), confirmed_keys=confirmed, confirmed_destinations=confirmed_destinations, unresolved_keys=unresolved_keys(unresolved_rows, canonical_item_key), unresolved=unresolved_rows, results=results, attempted=len(confirmed) + len(skipped) + len(unresolved_rows), skipped=len(skipped), skipped_keys=skipped)

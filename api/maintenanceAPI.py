@@ -149,7 +149,7 @@ CW_STATE_KEEP_FILES: set[str] = {
 }
 
 
-CW_STATE_KEEP_PREFIXES = ("plex_fallback_memo.", "plex_discover_history.", "plex_cloud_queue.", "mdblist.plays_removed.")
+CW_STATE_KEEP_PREFIXES = ("plex_fallback_memo.", "plex_discover_history.", "plex_cloud_queue.", "mdblist.plays_removed.", "floppy.unwatched_ratings.")
 
 
 def _is_sync_state_file(name: str) -> bool:

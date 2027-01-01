@@ -754,23 +754,6 @@ def test_floppy_ratings_clearing_an_untracked_season_creates_nothing() -> None:
     assert [c["method"] for c in adapter.client.session.calls] == ["PATCH"]
 
 
-def test_floppy_ratings_unwatched_episode_is_not_written() -> None:
-    from providers.sync.floppy import _ratings
-
-    adapter = AdapterStub(
-        {
-            ("GET", "media/tv/tmdb/213375/1/2"): {"id": None, "tracked": False, "consumptions": []},
-            ("PATCH", "media/tv/tmdb/213375/1/episodes/2/score"): {"score": "6.0"},
-        }
-    )
-
-    res = _ratings.add(adapter, [{"type": "episode", "show_ids": {"tmdb": "213375"}, "season": 1, "episode": 2, "rating": 6.0}])
-
-    assert res["count"] == 0
-    assert res["unresolved"][0]["reason"] == "floppy_rating_episode_unwatched"
-    assert [c["method"] for c in adapter.client.session.calls] == ["GET"]
-
-
 def test_floppy_ratings_untracked_episode_is_unresolved() -> None:
     from providers.sync.floppy import _ratings
 
