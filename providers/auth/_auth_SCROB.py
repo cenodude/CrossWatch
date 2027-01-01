@@ -1,6 +1,6 @@
 # providers/auth/_auth_SCROB.py
 # CrossWatch - Scrob Auth Provider
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import base64
@@ -30,6 +30,19 @@ PROFILE_PATH = "profile/me"
 LOGIN_PATH = "auth/login"
 ME_PATH = "auth/me"
 VERIFY_2FA_PATH = "auth/2fa/verify-login"
+EXPORT_PATH = "export/data"
+
+AUTH_METHOD_API_KEY = "api_key"
+AUTH_METHOD_PASSWORD = "password"
+AUTH_METHODS = (AUTH_METHOD_API_KEY, AUTH_METHOD_PASSWORD)
+LOGIN_FIELDS: dict[str, Any] = {
+    "username": "",
+    "password": "",
+    "access_token": "",
+    "expires_at": 0,
+    "totp_enabled": False,
+    "reauth_required": False,
+}
 
 _REFRESH_LOCKS: dict[str, threading.Lock] = {}
 _REFRESH_LOCKS_GUARD = threading.Lock()
@@ -78,14 +91,28 @@ def _block(cfg: Mapping[str, Any], instance_id: Any = None) -> dict[str, Any]:
     return resolve_provider_block(cfg or {}, "scrob", instance_id)
 
 
+def auth_method(block: Mapping[str, Any] | None) -> str:
+    value = str((block or {}).get("auth_method") or "").strip().lower()
+    return value if value in AUTH_METHODS else AUTH_METHOD_PASSWORD
+
+
+def uses_api_key(block: Mapping[str, Any] | None) -> bool:
+    return auth_method(block) == AUTH_METHOD_API_KEY
+
+
 def is_configured(block: Mapping[str, Any] | None) -> bool:
     data = block or {}
-    return bool(
-        str(data.get("server_url") or "").strip()
-        and str(data.get("api_key") or "").strip()
-        and str(data.get("username") or "").strip()
-        and str(data.get("password") or "").strip()
-    )
+    required = ("server_url", "api_key") if uses_api_key(data) else ("server_url", "api_key", "username", "password")
+    return all(str(data.get(name) or "").strip() for name in required)
+
+
+def requested_method(payload: Mapping[str, Any], current: Mapping[str, Any] | None = None) -> str:
+    value = str(payload.get("auth_method") or "").strip().lower()
+    if value in AUTH_METHODS:
+        return value
+    if str(payload.get("username") or "").strip() or str(payload.get("password") or ""):
+        return AUTH_METHOD_PASSWORD
+    return auth_method(current) if is_configured(current) else AUTH_METHOD_API_KEY
 
 
 def status_for_block(block: Mapping[str, Any] | None, *, instance_id: Any = None) -> AuthStatus:
@@ -99,6 +126,7 @@ def status_for_block(block: Mapping[str, Any] | None, *, instance_id: Any = None
         user=str(data.get("username") or "").strip() or None,
         expires_at=int(expires_at) if isinstance(expires_at, (int, float)) and expires_at else None,
         extra={
+            "auth_method": auth_method(data),
             "totp_enabled": bool(data.get("totp_enabled")),
             "reauth_required": needs_reauth(data),
         },
@@ -360,6 +388,8 @@ def refresh_token(cfg: dict[str, Any] | None = None, *, instance_id: Any = None,
         block = _block(cfgd, inst)
         if not is_configured(block):
             raise ScrobAuthError("Scrob is not configured", reason="not_configured")
+        if uses_api_key(block):
+            return {"access_token": "", "expires_at": 0}
         if not force and not token_expired(block):
             return {"access_token": str(block.get("access_token") or ""), "expires_at": int(block.get("expires_at") or 0)}
 
@@ -408,6 +438,8 @@ def access_token_for(
 ) -> str:
     inst = normalize_instance_id(instance_id)
     block = _block(cfg or {}, inst)
+    if uses_api_key(block):
+        return ""
     if not token_expired(block):
         return str(block.get("access_token") or "")
     try:
@@ -456,6 +488,10 @@ def request_with_auth(
 
     response = _send(token)
     if int(response.status_code) == 401:
+        if uses_api_key(block):
+            if read_only:
+                return response
+            raise ScrobAuthError("Scrob refused the API key", reason="invalid_api_key", status_code=401)
         try:
             retry = refresh_token(dict(cfg or {}), instance_id=inst, session=session, force=True)
         except ScrobAuthError:
@@ -466,12 +502,26 @@ def request_with_auth(
     return response
 
 
+def clear_connection(block: MutableMapping[str, Any]) -> None:
+    block.update({"auth_method": "", "server_url": "", "api_key": "", "api_prefix": "", "capabilities": {}, **LOGIN_FIELDS})
+
+
 def account_identity(client: ScrobClient) -> dict[str, Any]:
     try:
         payload = client.request_json("GET", ME_PATH)
     except ScrobAuthError:
         return {}
     return dict(payload) if isinstance(payload, Mapping) else {}
+
+
+def require_api_key_login(client: ScrobClient) -> None:
+    params = {name: "false" for name in ("watched", "ratings", "collection", "lists", "comments")}
+    try:
+        client.raise_for_response(client.request("GET", EXPORT_PATH, params=params))
+    except ScrobAuthError as exc:
+        if exc.status_code in (401, 403, 404):
+            raise ScrobAuthError("This Scrob version needs a login", reason="scrob_version_required", status_code=exc.status_code) from exc
+        raise
 
 
 def capability_report(client: ScrobClient, *, identity: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -513,9 +563,11 @@ def capability_report(client: ScrobClient, *, identity: Mapping[str, Any] | None
 def validate_credentials(
     server_url: str,
     api_key: str,
-    username: str,
-    password: str,
+    username: str = "",
+    password: str = "",
     *,
+    method: str = AUTH_METHOD_PASSWORD,
+    check_version: bool = True,
     totp_code: str = "",
     verify_ssl: bool = False,
     timeout: float = DEFAULT_TIMEOUT,
@@ -528,10 +580,28 @@ def validate_credentials(
 
     probe = ScrobClient(server_url, api_key, api_prefix=prefix, verify_ssl=verify_ssl, timeout=timeout, session=session)
     try:
-        probe.request_json("GET", PROFILE_PATH)
+        profile = probe.request_json("GET", PROFILE_PATH)
     except ScrobAuthError as exc:
         reason = "invalid_api_key" if exc.reason == "unauthorized" else str(exc.reason or "validation_failed")
         return False, reason, {}
+
+    if method == AUTH_METHOD_API_KEY:
+        if not isinstance(profile, Mapping):
+            return False, "validation_bad_response", {}
+        if check_version:
+            try:
+                require_api_key_login(probe)
+            except ScrobAuthError as exc:
+                return False, str(exc.reason or "validation_failed"), {}
+        return True, "", {
+            "api_prefix": prefix,
+            "access_token": "",
+            "expires_at": 0,
+            "account": str(profile.get("display_name") or "").strip(),
+            "totp_enabled": False,
+            "reauth_required": False,
+            "capabilities": capability_report(probe, identity={"profile": True}),
+        }
 
     try:
         token = login(
@@ -574,6 +644,33 @@ def validate_credentials(
     return True, "", detail
 
 
+def connection_values(
+    server_url: str,
+    api_key: str,
+    username: str,
+    password: str,
+    *,
+    method: str,
+    verify_ssl: bool,
+    detail: Mapping[str, Any],
+) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "auth_method": method,
+        "server_url": server_url,
+        "api_key": api_key,
+        "username": username,
+        "password": password,
+        "verify_ssl": verify_ssl,
+        "api_prefix": str(detail.get("api_prefix") or ""),
+        "access_token": str(detail.get("access_token") or ""),
+        "expires_at": int(detail.get("expires_at") or 0),
+        "capabilities": dict(detail.get("capabilities") or {}),
+        "totp_enabled": bool(detail.get("totp_enabled")),
+        "reauth_required": False,
+    }
+    return values | LOGIN_FIELDS if method == AUTH_METHOD_API_KEY else values
+
+
 def account_label(block: Mapping[str, Any] | None, *, session: requests.Session | None = None) -> str:
     if not is_configured(block):
         return ""
@@ -599,13 +696,13 @@ class ScrobAuth(AuthProvider):
             fields=[
                 {"key": "scrob.server_url", "label": "Server URL", "type": "text", "required": True, "placeholder": "http://localhost:7330"},
                 {"key": "scrob.api_key", "label": "API key", "type": "password", "required": True, "placeholder": "********"},
-                {"key": "scrob.username", "label": "Username", "type": "text", "required": True, "placeholder": "scrob"},
-                {"key": "scrob.password", "label": "Password", "type": "password", "required": True, "placeholder": "********"},
+                {"key": "scrob.username", "label": "Username (only below Scrob v2.45.0)", "type": "text", "required": False, "placeholder": "scrob"},
+                {"key": "scrob.password", "label": "Password (only below Scrob v2.45.0)", "type": "password", "required": False, "placeholder": "********"},
                 {"key": "scrob.totp_code", "label": "2FA code", "type": "text", "required": False, "placeholder": "123456"},
                 {"key": "scrob.verify_ssl", "label": "Verify SSL", "type": "bool", "required": False, "default": False},
             ],
             actions={"start": False, "finish": True, "refresh": True, "disconnect": True},
-            notes="API key comes from Scrob > Connections > API Key. The username and password are the same ones you sign in to Scrob with; Scrob only accepts writes from a signed in session.",
+            notes="API key comes from Scrob > Connections > API Key. The API key alone requires Scrob v2.45.0 or higher. Lower versions also need the username and password you sign in to Scrob with.",
         )
 
     def capabilities(self) -> dict[str, Any]:
@@ -625,23 +722,15 @@ class ScrobAuth(AuthProvider):
         username = str(payload.get("username") or payload.get("scrob.username") or "").strip()
         password = str(payload.get("password") or payload.get("scrob.password") or "")
         verify_ssl = bool(payload.get("verify_ssl", payload.get("scrob.verify_ssl", False)))
+        requested = {"auth_method": payload.get("auth_method") or payload.get("scrob.auth_method"), "username": username, "password": password}
+        block = ensure_instance_block(cfgd, "scrob", inst)
+        method = requested_method(requested, block)
 
-        ok, reason, detail = validate_credentials(server_url, api_key, username, password, verify_ssl=verify_ssl)
+        ok, reason, detail = validate_credentials(server_url, api_key, username, password, method=method, verify_ssl=verify_ssl)
         if not ok:
             raise ValueError(reason)
 
-        block = ensure_instance_block(cfgd, "scrob", inst)
-        block["server_url"] = server_url
-        block["api_key"] = api_key
-        block["username"] = username
-        block["password"] = password
-        block["verify_ssl"] = verify_ssl
-        block["api_prefix"] = str(detail.get("api_prefix") or "")
-        block["access_token"] = str(detail.get("access_token") or "")
-        block["expires_at"] = int(detail.get("expires_at") or 0)
-        block["capabilities"] = dict(detail.get("capabilities") or {})
-        block["totp_enabled"] = bool(detail.get("totp_enabled"))
-        block["reauth_required"] = False
+        block.update(connection_values(server_url, api_key, username, password, method=method, verify_ssl=verify_ssl, detail=detail))
         save_config(cfgd)
         return self.get_status(cfgd, instance_id=inst)
 
@@ -657,16 +746,7 @@ class ScrobAuth(AuthProvider):
         cfgd = dict(cfg or _load_config() or {})
         inst = normalize_instance_id(instance_id)
         block = ensure_instance_block(cfgd, "scrob", inst)
-        block["server_url"] = ""
-        block["api_key"] = ""
-        block["username"] = ""
-        block["password"] = ""
-        block["api_prefix"] = ""
-        block["access_token"] = ""
-        block["expires_at"] = 0
-        block["capabilities"] = {}
-        block["totp_enabled"] = False
-        block["reauth_required"] = False
+        clear_connection(block)
         save_config(cfgd)
         return self.get_status(cfgd, instance_id=inst)
 
@@ -680,7 +760,14 @@ def html() -> str:
     #sec-scrob .msg{margin-left:auto;padding:8px 12px;border-radius:12px;border:1px solid rgba(0,255,170,.18);background:rgba(0,255,170,.08);color:#b9ffd7;font-weight:600}
     #sec-scrob .msg.warn{border-color:rgba(255,210,0,.18);background:rgba(255,210,0,.08);color:#ffe9a6}
     #sec-scrob .msg.hidden{display:none}
-    #sec-scrob .hidden{display:none}
+    #sec-scrob .hidden{display:none !important}
+    #sec-scrob .scrob-method-row{margin-top:14px}
+    #sec-scrob .scrob-methods{display:flex;gap:8px;min-width:0}
+    #sec-scrob .scrob-method{appearance:none;cursor:pointer;flex:1 1 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:color-mix(in srgb,currentColor 3%,transparent);color:inherit;font:inherit;display:flex;align-items:center;justify-content:center;gap:8px;transition:border-color .15s ease,background .15s ease}
+    #sec-scrob .scrob-method:hover{border-color:rgba(174,69,200,.55)}
+    #sec-scrob .scrob-method.active{border-color:rgba(174,69,200,.75);background:linear-gradient(135deg,rgba(111,54,204,.2),rgba(174,69,200,.12))}
+    #sec-scrob .scrob-method .badge{display:inline-flex;align-items:center;line-height:1;font-size:.72em;text-transform:uppercase;letter-spacing:.05em;padding:3px 7px;border-radius:999px;background:rgba(174,69,200,.22);border:1px solid rgba(174,69,200,.45)}
+    #sec-scrob .scrob-version{margin:10px 0}
     #sec-scrob .btn.danger{background:#a8182e;border-color:rgba(255,107,107,.4)}
     #sec-scrob #scrob_connect{background:linear-gradient(135deg,#6f36cc,#ae45c8);border-color:rgba(111,54,204,.45);box-shadow:0 0 14px rgba(111,54,204,.35);color:#fff}
     #sec-scrob #scrob_connect:hover{filter:brightness(1.06);box-shadow:0 0 18px rgba(174,69,200,.5)}
@@ -694,7 +781,7 @@ def html() -> str:
         <div class="cw-panel-head">
           <div>
             <div class="cw-panel-title">Scrob <span class="cw-exp-badge">Experimental</span></div>
-            <div class="muted">Connect your Scrob server, API key and account.</div>
+            <div class="muted">Connect your Scrob server with an API key.</div>
           </div>
         </div>
         <div class="cw-subtiles" style="margin-top:2px">
@@ -705,9 +792,18 @@ def html() -> str:
             <div class="cw-auth-journey" style="--cw-auth-c1:111,54,204;--cw-auth-c2:174,69,200;--cw-auth-logo:url('/assets/img/SCROB.png')">
               <div class="cw-auth-journey-text">
                 <div class="cw-auth-journey-title">Connect to Scrob</div>
-                <div class="cw-auth-journey-copy">Copy the API key from Scrob &rsaquo; Connections &rsaquo; API Key and use the same URL you open Scrob with. Scrob only accepts writes from a signed in session, so your Scrob username and password are needed as well.</div>
+                <div class="cw-auth-journey-copy">Copy the API key from Scrob &rsaquo; Connections &rsaquo; API Key, then enter the same URL you open Scrob with.</div>
               </div>
             </div>
+            <div class="scrob-method-row">
+              <div class="scrob-methods" role="tablist" aria-label="Authentication method">
+                <button type="button" class="scrob-method active" data-method="api_key" role="tab" aria-selected="true"><span id="scrob_method_key_label">API key</span> <span class="badge" id="scrob_method_key_badge">Recommended</span></button>
+                <button type="button" class="scrob-method" data-method="password" role="tab" aria-selected="false"><span id="scrob_method_login_label">Username and password</span> <span class="badge" id="scrob_method_login_badge">Legacy</span></button>
+              </div>
+            </div>
+            <input id="scrob_auth_method" name="scrob_auth_method" type="hidden" value="api_key">
+            <div id="scrob_version_key" class="muted scrob-version" data-method="api_key">Requires Scrob v2.45.0 or higher.</div>
+            <div id="scrob_version_login" class="muted scrob-version hidden" data-method="password">For Scrob versions lower than v2.45.0.</div>
             <div class="grid2">
               <div>
                 <label for="scrob_server">Server URL</label>
@@ -718,7 +814,7 @@ def html() -> str:
                 <input id="scrob_key" name="scrob_key" type="password" placeholder="********" autocomplete="off" spellcheck="false" autocapitalize="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true">
               </div>
             </div>
-            <div class="grid2" style="margin-top:10px">
+            <div id="scrob_login_fields" class="grid2 hidden" data-method="password" style="margin-top:10px">
               <div>
                 <label for="scrob_username">Username</label>
                 <input id="scrob_username" name="scrob_username" type="text" placeholder="scrob" autocomplete="off" spellcheck="false" autocapitalize="off">

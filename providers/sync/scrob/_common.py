@@ -1,6 +1,6 @@
 # /providers/sync/scrob/_common.py
 # Shared helpers for Scrob sync modules
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -29,6 +29,7 @@ from providers.auth._auth_SCROB import (
     normalize_api_prefix,
     normalize_server_url,
     request_with_auth as scrob_request_with_auth,
+    uses_api_key,
 )
 
 PATH_HISTORY = "history"
@@ -507,6 +508,8 @@ def _state_dir() -> Path:
 
 def _history_owner(adapter: Any) -> str:
     section = cfg_section(adapter)
+    if uses_api_key(section):
+        return f"{base_url(section)}|key:{hashlib.sha256(str(section.get('api_key') or '').encode()).hexdigest()}"
     return f"{base_url(section)}|{str(section.get('username') or '').strip().lower()}"
 
 

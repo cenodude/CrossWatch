@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from providers.sync import _mod_SCROB as mod
-from providers.sync.scrob import _collection, _history, _progress, _ratings, _watchlist
+from providers.sync.scrob import _collection, _common, _history, _progress, _ratings, _watchlist
 from cw_platform.id_map import minimal as id_minimal
 
 
@@ -805,6 +805,32 @@ def _season_reply(season: int, *episodes: tuple[int, int], canonical_season: int
 
 def _jellyfin_episode(episode: int, season: int = 1) -> dict[str, Any]:
     return {"type": "episode", "ids": {"tvdb": str(349000 + episode)}, "show_ids": {"tmdb": "1396", "tvdb": "81189"}, "season": season, "episode": episode}
+
+
+@pytest.mark.parametrize("item", [
+    {"type": "movie", "ids": {"tmdb": "550"}},
+    {"type": "episode", "show_ids": {"tmdb": "1396"}, "ids": {"tmdb": "62085"}, "season": 1, "episode": 1},
+])
+@pytest.mark.parametrize("value, sent", [
+    ("2024-03-05T12:30:00Z", "2024-03-05T12:30:00.000Z"),
+    (None, None),
+    ("", None),
+])
+def test_collection_add_sends_the_collected_date(item, value, sent):
+    adapter = FakeAdapter({("POST", "media/collect"): ResponseStub(200, {"status": "ok"})})
+    assert _collection.add(adapter, [{**item, "collected_at": value}])["count"] == 1
+    assert adapter.calls[-1]["json"].get("collected_at") == sent
+
+
+def test_history_copies_are_kept_apart_per_api_key():
+    def owner(**block):
+        adapter = FakeAdapter({})
+        adapter.config = {"scrob": {"server_url": "http://host", **block}}
+        return _common._history_owner(adapter)
+
+    first, second = owner(auth_method="api_key", api_key="A"), owner(auth_method="api_key", api_key="B")
+    assert first != second
+    assert owner(api_key="A", username="U") == "http://host|u"
 
 
 def test_collection_add_finds_episode_tmdb_ids_from_one_season_read():

@@ -1,6 +1,6 @@
 # /providers/sync/scrob/_collection.py
 # Scrob collection sync module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import io
@@ -23,6 +23,7 @@ from ._common import (
     ids_for_scrob,
     iso_z,
     mapping,
+    not_future,
     ok_status,
     positive_int,
     safe_json,
@@ -517,6 +518,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             _dbg(FEATURE, "item_unresolved_before_write", key=key)
             continue
         path, body = payload
+        collected_at = not_future(iso_z(item.get("collected_at")))
+        if collected_at:
+            body["collected_at"] = collected_at
         if dry_run:
             confirmed.append(key)
             continue

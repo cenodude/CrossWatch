@@ -1,6 +1,6 @@
 # tests/test_status_mapping_transport.py
 # CrossWatch - Status mutations must not retry uncertain transport outcomes.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -44,10 +44,6 @@ def test_status_mutation_has_one_transport_attempt(monkeypatch, config_base, pro
         response = requests.Response()
         response.request = request
         response.url = request.url
-        if request.method == "GET" and urlsplit(request.url).path.endswith("auth/settings"):
-            response.status_code = 200
-            response._content = json.dumps({name + "_push_dropped": False for name in ("trakt", "simkl", "mdblist")}).encode()
-            return response
         if provider == "myanimelist" and request.method == "GET" and urlsplit(request.url).path == "/v2/anime/1":
             response.status_code = 200
             response._content = json.dumps({"id": 1, "title": "Anime", "media_type": "tv", "num_episodes": 12, "my_list_status": mal_entry}).encode()

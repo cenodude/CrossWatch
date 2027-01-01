@@ -1,6 +1,6 @@
 /* assets/helpers/settings-save.js */
 /* settings save logic */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const _cwJSONHeaders = { "Content-Type": "application/json" };
 const _cwSecretIds = [
@@ -279,7 +279,7 @@ const _cwProviderAuthErrors = {
   tautulli: { name: "Tautulli", fallback: "saveFailed", codes: { server_url_required: "serverUrlRequired", "server_url required": "serverUrlRequired", api_key_required: "apiKeyRequired", "api_key required": "apiKeyRequired", invalid_api_key: "invalidApiKey", validation_timeout: "timeout", validation_failed: "connectFailed", validation_bad_response: "badResponse" } },
   tracearr: { name: "Tracearr", fallback: "saveFailed", codes: { server_url_required: "serverUrlRequired", api_key_required: "apiKeyRequired", invalid_api_key: "invalidApiKey", api_v2_unavailable: "tracearrV2", validation_timeout: "timeout", validation_failed: "connectFailed", validation_bad_response: "badResponse" } },
   floppy: { name: "Floppy", fallback: "saveFailed", codes: { server_url_required: "serverUrlRequired", api_token_required: "apiTokenRequired", invalid_api_token: "invalidApiToken", validation_timeout: "timeout", unreachable: "connectFailed", validation_failed: "connectFailed", invalid_ssl: "sslFailed", validation_bad_response: "badResponse", server_error: "serverError" } },
-  scrob: { name: "Scrob", fallback: "saveFailed", codes: { server_url_required: "serverUrlRequired", api_key_required: "apiKeyRequired", username_required: "usernameRequired", password_required: "passwordRequired", invalid_api_key: "invalidApiKey", invalid_credentials: "invalidCredentials", totp_required: "totpRequired", invalid_totp_code: "invalidTotp", credentials_mismatch: "credentialsMismatch", password_login_disabled: "passwordLoginDisabled", email_not_confirmed: "emailNotConfirmed", api_not_found: "apiNotFound", api_prefix_mismatch: "apiPrefixMismatch", validation_timeout: "timeout", unreachable: "reachFailed", validation_failed: "reachFailed", invalid_ssl: "sslFailed", validation_bad_response: "returnedUnexpected", server_error: "serverError" } },
+  scrob: { name: "Scrob", fallback: "saveFailed", codes: { server_url_required: "serverUrlRequired", api_key_required: "apiKeyRequired", username_required: "usernameRequired", password_required: "passwordRequired", invalid_api_key: "invalidApiKey", invalid_credentials: "invalidCredentials", totp_required: "totpRequired", invalid_totp_code: "invalidTotp", scrob_version_required: "scrobVersion", credentials_mismatch: "credentialsMismatch", password_login_disabled: "passwordLoginDisabled", email_not_confirmed: "emailNotConfirmed", api_not_found: "apiNotFound", api_prefix_mismatch: "apiPrefixMismatch", validation_timeout: "timeout", unreachable: "reachFailed", validation_failed: "reachFailed", invalid_ssl: "sslFailed", validation_bad_response: "returnedUnexpected", server_error: "serverError" } },
   publicmetadb: { name: "PublicMetaDB", fallback: "saveKeyFailed", codes: { api_key_required: "apiKeyRequired", invalid_api_key: "invalidApiKey", validation_timeout: "timeout", validation_failed: "validateKeyFailed", validation_bad_response: "badResponse" } },
 };
 
@@ -890,7 +890,7 @@ async function saveSettings() {
         scrobPending?.data &&
         (!window.cwAuth?.scrob?.currentSignature || scrobPending.signature === window.cwAuth.scrob.currentSignature())
       );
-      const scrobFieldIds = ["scrob_server", "scrob_key", "scrob_username", "scrob_password", "scrob_verify_ssl", "scrob_totp"];
+      const scrobFieldIds = ["scrob_auth_method", "scrob_server", "scrob_key", "scrob_username", "scrob_password", "scrob_verify_ssl", "scrob_totp"];
       const scrobTouched = scrobFieldIds.some((id) => _cwTouched(id));
       let scrobAuth = scrobPendingValid ? { ...(scrobPending.data || {}) } : null;
       if (!scrobAuth && scrobTouched) {
@@ -899,20 +899,22 @@ async function saveSettings() {
         const scrobPassword = _cwReadSecret("scrob_password", _cwNorm(scrobPrev?.password));
         const scrobUserEl = _cwEl("scrob_username");
         const scrobVerifyEl = _cwEl("scrob_verify_ssl");
-        const scrobPayload = {};
+        const scrobMethod = _cwEl("scrob_auth_method")?.value === "password" ? "password" : "api_key";
+        const scrobLogin = scrobMethod === "password";
+        const scrobPayload = { auth_method: scrobMethod };
         if (scrobServer) scrobPayload.server_url = scrobServer;
         if (scrobKey.changed && scrobKey.set) scrobPayload.api_key = scrobKey.set;
-        if (scrobUserEl && (scrobUserEl.dataset?.touched || _cwNorm(scrobUserEl.value))) scrobPayload.username = _cwNorm(scrobUserEl.value || "");
-        if (scrobPassword.changed && scrobPassword.set) scrobPayload.password = scrobPassword.set;
+        if (scrobLogin && scrobUserEl && (scrobUserEl.dataset?.touched || _cwNorm(scrobUserEl.value))) scrobPayload.username = _cwNorm(scrobUserEl.value || "");
+        if (scrobLogin && scrobPassword.changed && scrobPassword.set) scrobPayload.password = scrobPassword.set;
         if (scrobVerifyEl) scrobPayload.verify_ssl = !!scrobVerifyEl.checked;
-        if (_cwNorm(_cwEl("scrob_totp")?.value || "")) scrobPayload.totp_code = _cwNorm(_cwEl("scrob_totp")?.value || "");
+        if (scrobLogin && _cwNorm(_cwEl("scrob_totp")?.value || "")) scrobPayload.totp_code = _cwNorm(_cwEl("scrob_totp")?.value || "");
         scrobAuth = await _cwValidateScrobSecret(scrobInst, scrobPayload);
       }
       if (scrobAuth?.ok) {
         cfg.scrob = cfg.scrob && typeof cfg.scrob === "object" ? cfg.scrob : {};
         const starget = _cwEnsureInstBlock(cfg.scrob, scrobInst);
         [
-          "server_url", "api_key", "username", "password", "verify_ssl", "api_prefix",
+          "auth_method", "server_url", "api_key", "username", "password", "verify_ssl", "api_prefix",
           "access_token", "expires_at", "capabilities", "totp_enabled", "reauth_required"
         ].forEach((key) => {
           if (Object.prototype.hasOwnProperty.call(scrobAuth, key)) starget[key] = scrobAuth[key];

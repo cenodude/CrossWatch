@@ -729,6 +729,7 @@
       "apiNotFound": "Geen {{provider}}-API gevonden op deze URL",
       "apiPrefixMismatch": "{{provider}}-API niet bereikbaar op deze URL",
       "tracearrV2": "{{provider}} 2.0 of later is vereist",
+      "scrobVersion": "Werk {{provider}} bij naar v2.45.0 of hoger, of gebruik de verouderde aanmelding",
       "timeout": "Validatie van {{provider}} duurde te lang",
       "connectFailed": "Kon geen verbinding maken met {{provider}}",
       "reachFailed": "Kon {{provider}} niet bereiken",
@@ -887,12 +888,18 @@
         "scrobAuthentication": "Aanmelden bij Scrob",
         "connectYourSelfHostedScrobServer": "Koppel je zelf gehoste Scrob-server.",
         "connectToScrob": "Koppelen met Scrob",
-        "copyTheApiKeyFromScrob": "Kopieer de API-sleutel via Scrob > Connections > API Key en voer daarna dezelfde URL in waarmee je Scrob opent, plus je gebruikersnaam en wachtwoord van Scrob.",
+        "copyTheApiKeyFromScrob": "Kopieer de API-sleutel via Scrob > Connections > API Key en voer daarna dezelfde URL in waarmee je Scrob opent.",
         "enterServerUrl": "Server-URL invoeren",
         "theAddressYouOpenScrobWith": "Het adres waarmee je Scrob opent",
         "pasteTheApiKey": "Plak de API-sleutel",
         "scrobConnectionsApiKey": "Scrob > Connections > API Key",
-        "scrobOnlyAcceptsWritesFromA": "Scrob accepteert alleen wijzigingen vanuit een ingelogde sessie"
+        "crosswatchConfirmsScrobAccess": "CrossWatch bevestigt de toegang tot Scrob",
+        "apiKey": "API-sleutel",
+        "recommended": "Aanbevolen",
+        "usernameAndPassword": "Gebruikersnaam en wachtwoord",
+        "legacy": "Verouderd",
+        "requiresScrobVersion": "Vereist Scrob v2.45.0 of hoger.",
+        "forLowerScrobVersions": "Voor Scrob-versies lager dan v2.45.0."
       },
       "myanimelist": {
         "myanimelistAuthentication": "Aanmelden bij MyAnimeList",

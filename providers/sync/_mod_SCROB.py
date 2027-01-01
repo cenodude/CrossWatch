@@ -1,6 +1,6 @@
 # providers/sync/_mod_SCROB.py
 # CrossWatch - Scrob sync module
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import os
@@ -23,7 +23,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.9"
+__VERSION__ = "2.0"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
@@ -143,7 +143,7 @@ class SCROBModule:
         block = resolve_provider_block(cfg or {}, "scrob", self.instance_id) or {}
         if not auth_configured(block):
             _log("error", "missing config", instance=self.instance_id)
-            raise RuntimeError("Scrob is not connected: server_url, api_key, username and password are required")
+            raise RuntimeError("Scrob is not connected: server_url and api_key are required, plus username and password for the legacy login")
 
         self.config: dict[str, Any] = {**dict(cfg or {}), "scrob": dict(block)}
         self.raw_cfg = self.config

@@ -729,6 +729,7 @@
       "apiNotFound": "此 URL 找不到 {{provider}} API",
       "apiPrefixMismatch": "无法在此 URL 连接到 {{provider}} API",
       "tracearrV2": "需要 {{provider}} 2.0 或更新版本",
+      "scrobVersion": "请将 {{provider}} 更新到 v2.45.0 或更高版本，或使用旧版登录",
       "timeout": "{{provider}} 验证超时",
       "connectFailed": "无法连接到 {{provider}}",
       "reachFailed": "无法连上 {{provider}}",
@@ -887,12 +888,18 @@
         "scrobAuthentication": "Scrob 验证",
         "connectYourSelfHostedScrobServer": "连接你自架的 Scrob 服务器。",
         "connectToScrob": "连接到 Scrob",
-        "copyTheApiKeyFromScrob": "从 Scrob > 连接（Connections）> API 密钥（API Key） 拷贝 API 密钥，然后输入你打开 Scrob 所用的相同 URL，以及你的 Scrob 用户名和密码。",
+        "copyTheApiKeyFromScrob": "从 Scrob > 连接（Connections）> API 密钥（API Key） 拷贝 API 密钥，然后输入你打开 Scrob 所用的相同 URL。",
         "enterServerUrl": "输入服务器 URL",
         "theAddressYouOpenScrobWith": "你打开 Scrob 所用的地址",
         "pasteTheApiKey": "粘贴 API 密钥",
         "scrobConnectionsApiKey": "Scrob > 连接（Connections）> API 密钥（API Key）",
-        "scrobOnlyAcceptsWritesFromA": "Scrob 只接受来自已登录会话的写入"
+        "crosswatchConfirmsScrobAccess": "CrossWatch 确认 Scrob 访问权限",
+        "apiKey": "API 密钥",
+        "recommended": "建议",
+        "usernameAndPassword": "用户名和密码",
+        "legacy": "旧版",
+        "requiresScrobVersion": "需要 Scrob v2.45.0 或更高版本。",
+        "forLowerScrobVersions": "适用于低于 v2.45.0 的 Scrob 版本。"
       },
       "myanimelist": {
         "myanimelistAuthentication": "MyAnimeList 验证",

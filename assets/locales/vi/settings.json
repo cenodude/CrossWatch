@@ -729,6 +729,7 @@
       "apiNotFound": "Không tìm thấy API {{provider}} tại URL này",
       "apiPrefixMismatch": "Không thể truy cập API {{provider}} tại URL này",
       "tracearrV2": "Cần {{provider}} 2.0 trở lên",
+      "scrobVersion": "Cập nhật {{provider}} lên v2.45.0 trở lên hoặc dùng cách đăng nhập kiểu cũ",
       "timeout": "Xác thực {{provider}} hết thời gian",
       "connectFailed": "Không thể kết nối {{provider}}",
       "reachFailed": "Không thể truy cập {{provider}}",
@@ -887,12 +888,18 @@
         "scrobAuthentication": "Xác thực Scrob",
         "connectYourSelfHostedScrobServer": "Kết nối máy chủ Scrob tự lưu trữ của bạn.",
         "connectToScrob": "Kết nối Scrob",
-        "copyTheApiKeyFromScrob": "Sao chép khóa API từ Scrob > Kết nối (Connections) > Khóa API (API Key), rồi nhập đúng URL bạn dùng để mở Scrob cùng tên người dùng và mật khẩu Scrob.",
+        "copyTheApiKeyFromScrob": "Sao chép khóa API từ Scrob > Kết nối (Connections) > Khóa API (API Key), rồi nhập đúng URL bạn dùng để mở Scrob.",
         "enterServerUrl": "Nhập URL máy chủ",
         "theAddressYouOpenScrobWith": "Địa chỉ bạn dùng để mở Scrob",
         "pasteTheApiKey": "Dán khóa API",
         "scrobConnectionsApiKey": "Scrob > Kết nối (Connections) > Khóa API (API Key)",
-        "scrobOnlyAcceptsWritesFromA": "Scrob chỉ chấp nhận ghi từ một phiên đã đăng nhập"
+        "crosswatchConfirmsScrobAccess": "CrossWatch xác nhận quyền truy cập Scrob",
+        "apiKey": "Khóa API",
+        "recommended": "Khuyến nghị",
+        "usernameAndPassword": "Tên người dùng và mật khẩu",
+        "legacy": "Kiểu cũ",
+        "requiresScrobVersion": "Yêu cầu Scrob v2.45.0 trở lên.",
+        "forLowerScrobVersions": "Dành cho các phiên bản Scrob thấp hơn v2.45.0."
       },
       "myanimelist": {
         "myanimelistAuthentication": "Xác thực MyAnimeList",

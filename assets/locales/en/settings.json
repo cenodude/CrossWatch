@@ -729,6 +729,7 @@
       "apiNotFound": "No {{provider}} API found at this URL",
       "apiPrefixMismatch": "{{provider}} API not reachable at this URL",
       "tracearrV2": "{{provider}} 2.0 or later is required",
+      "scrobVersion": "Update {{provider}} to v2.45.0 or higher, or use the legacy login",
       "timeout": "{{provider}} validation timed out",
       "connectFailed": "Could not connect to {{provider}}",
       "reachFailed": "Could not reach {{provider}}",
@@ -887,12 +888,18 @@
         "scrobAuthentication": "Scrob Authentication",
         "connectYourSelfHostedScrobServer": "Connect your self hosted Scrob server.",
         "connectToScrob": "Connect to Scrob",
-        "copyTheApiKeyFromScrob": "Copy the API key from Scrob > Connections > API Key, then enter the same URL you open Scrob with plus your Scrob username and password.",
+        "copyTheApiKeyFromScrob": "Copy the API key from Scrob > Connections > API Key, then enter the same URL you open Scrob with.",
         "enterServerUrl": "Enter server URL",
         "theAddressYouOpenScrobWith": "The address you open Scrob with",
         "pasteTheApiKey": "Paste the API key",
         "scrobConnectionsApiKey": "Scrob > Connections > API Key",
-        "scrobOnlyAcceptsWritesFromA": "Scrob only accepts writes from a signed in session"
+        "crosswatchConfirmsScrobAccess": "CrossWatch confirms Scrob access",
+        "apiKey": "API key",
+        "recommended": "Recommended",
+        "usernameAndPassword": "Username and password",
+        "legacy": "Legacy",
+        "requiresScrobVersion": "Requires Scrob v2.45.0 or higher.",
+        "forLowerScrobVersions": "For Scrob versions lower than v2.45.0."
       },
       "myanimelist": {
         "myanimelistAuthentication": "MyAnimeList Authentication",

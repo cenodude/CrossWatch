@@ -272,7 +272,7 @@
     if (!root || typeof root !== "object") return false;
     const match = (block) => {
       if (!block || typeof block !== "object") return false;
-      return hasValue(block.server_url) && hasValue(block.api_key) && hasValue(block.username) && hasValue(block.password);
+      return hasValue(block.server_url) && hasValue(block.api_key) && (block.auth_method === "api_key" || (hasValue(block.username) && hasValue(block.password)));
     };
     if (match(root)) return true;
     const instances = root.instances;

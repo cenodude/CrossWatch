@@ -1,6 +1,6 @@
 # /api/probesAPI.py
 # CrossWatch - Probes API for multiple services
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import json
@@ -511,7 +511,8 @@ def _probe_key(provider_id: str, cfg: Mapping[str, Any]) -> str:
         base = _norm_url(sc.get("server_url"))
         key = str((sc.get("api_key") or "")).strip()
         user = str((sc.get("username") or "")).strip()
-        return f"scrob|srv:{_secret_cache_tag(base)}|key:{_secret_cache_tag(key)}|user:{_secret_cache_tag(user)}" if (base and key) else "scrob|unconfigured"
+        method = "|method:api_key" if str(sc.get("auth_method") or "") == "api_key" else ""
+        return f"scrob|srv:{_secret_cache_tag(base)}|key:{_secret_cache_tag(key)}|user:{_secret_cache_tag(user)}{method}" if (base and key) else "scrob|unconfigured"
 
     if p == "crosswatch":
         c = cfg.get("crosswatch") or {}
@@ -1679,8 +1680,8 @@ def _probe_scrob_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -> tu
     reason = "request_failed"
     try:
         client = scrob.client_from_block(s)
-        if scrob.needs_reauth(s):
-            payload = client.request_json("GET", scrob.PROFILE_PATH)
+        if scrob.uses_api_key(s) or scrob.needs_reauth(s):
+            payload = _account_fetch("scrob", cfg, lambda: client.request_json("GET", scrob.PROFILE_PATH))
             ok = isinstance(payload, Mapping)
             reason = "" if ok else "validation_bad_response"
         else:
@@ -1690,6 +1691,8 @@ def _probe_scrob_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -> tu
             reason = "" if ok else "validation_bad_response"
     except scrob.ScrobAuthError as exc:
         reason = str(exc.reason or "request_failed")
+        if reason == "unauthorized" and scrob.uses_api_key(s):
+            reason = "invalid_api_key"
     except Exception:
         reason = "request_failed"
 
@@ -2168,7 +2171,8 @@ def scrob_user_info(cfg: dict[str, Any], max_age_sec: int = USERINFO_TTL) -> dic
     try:
         client = scrob.client_from_block(s)
         client.access_token = scrob.access_token_for(cfg, instance_id=inst, session=client.session)
-        payload = _account_fetch("scrob", cfg, lambda: client.request_json("GET", scrob.ME_PATH))
+        path = scrob.PROFILE_PATH if scrob.uses_api_key(s) else scrob.ME_PATH
+        payload = _account_fetch("scrob", cfg, lambda: client.request_json("GET", path))
         if isinstance(payload, Mapping):
             username = str(payload.get("display_name") or payload.get("username") or "").strip()
             if username:
@@ -2732,12 +2736,7 @@ def _prov_configured(cfg: dict[str, Any], name: str, instance_id: Any = "default
         return _provider_auth().is_configured("flicklist", blk)
 
     if ck == "scrob":
-        return bool(
-            str(blk.get("server_url") or "").strip()
-            and str(blk.get("api_key") or "").strip()
-            and str(blk.get("username") or "").strip()
-            and str(blk.get("password") or "").strip()
-        )
+        return _provider_auth().is_configured("scrob", blk)
 
     if ck == "tmdb_sync":
         return bool(str(blk.get("api_key") or "").strip() and str(blk.get("session_id") or "").strip())
