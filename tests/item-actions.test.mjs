@@ -566,3 +566,73 @@ test("a title already watched on the account says so instead of already there", 
   assert.equal(out.skipped, true);
   assert.equal(out.error, "Already watched on SIMKL, so it stays off the watchlist");
 });
+
+const flush = async (times = 12) => { for (let i = 0; i < times; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const episodesOf = (count) => Array.from({ length: count }, (_, i) => ({ type: "episode", title: "Star Trek", season: 1, episode: i + 1, show_ids: { tmdb: "655" } }));
+const trek = { type: "show", title: "Star Trek", ids: { tmdb: "655" } };
+
+test("removing everything deletes the tracker first and Undo brings back only the tracker", async () => {
+  const { actions, calls, created, clicks } = load([
+    { ok: true, batch: "b1", count: 6 },
+    { results: [{ provider: "TRAKT", instance: "default", result: { removed: 1 } }] },
+    { results: [{ provider: "TRAKT", instance: "default", result: { removed: 30 } }] },
+    { ok: true },
+  ]);
+  const result = await actions.removeEverything({
+    item: trek, items: [trek], trackers: [{ instance: "default", name: "CW Tracker", total: 6 }],
+    groups: [{ feature: "ratings", entries: [{ ref: paired, item: trek, name: "Trakt" }] }, { feature: "history", entries: episodesOf(30).map((item) => ({ ref: paired, item, name: "Trakt" })) }, { feature: "watchlist", entries: [] }],
+  });
+  assert.equal(result.failed.length, 0);
+  assert.deepEqual(plain(calls.map((call) => [call.url, call.body.kind || "", (call.body.items || []).length])), [["/api/tracker/titles/delete", "", 1], ["/api/editor/send", "ratings", 1], ["/api/editor/send", "history", 30]]);
+  assert.equal(calls[0].body.expected, 6);
+  assert.match(created.map((node) => node.innerHTML || "").join(""), /Removed from 2 accounts/);
+  clicks.forEach((click) => click({ target: { closest: () => ({ dataset: { iaToast: "undo" } }) } }));
+  await flush();
+  assert.deepEqual(plain(calls.slice(3)), [{ url: "/api/tracker/undo", body: { provider_instance: "default", batch: "b1" } }]);
+});
+
+test("accounts that need a match get groups of twenty and report the worst result", async () => {
+  const plex = { provider: "PLEX", instance: "default" };
+  const ok = (removed) => ({ results: [{ ...plex, ok: true, result: { removed } }] });
+  const { api, calls } = load([
+    { results: [{ ...plex, ok: false, error: "needs_live_match", result: {} }] },
+    { providers: [plex], preview_id: "a" }, ok(20),
+    { providers: [plex], preview_id: "b" }, { results: [{ ...plex, ok: false, result: { removed: 19, unresolved: 1 } }] },
+    { providers: [plex], preview_id: "c" }, ok(5),
+  ]);
+  const result = await api.removeTask("history", plex, episodesOf(45), "Plex").exec();
+  assert.deepEqual(plain([result.ok, result.error]), [false, "Plex: 44 of 45 removed"]);
+  assert.deepEqual(calls.filter((call) => call.url.endsWith("/preview")).map((call) => call.body.items.length), [20, 20, 5]);
+});
+
+for (const [feature, provider] of [["ratings", "PLEX"], ["history", "KODI"]]) test(`${provider} ${feature} go in one request because every read takes the whole library`, async () => {
+  const ref = { provider, instance: "default" };
+  const { api, calls } = load([
+    { results: [{ ...ref, ok: false, error: "needs_live_match", result: {} }] },
+    { providers: [ref], preview_id: "a" }, { results: [{ ...ref, ok: true, result: { removed: 45 } }] },
+  ]);
+  const result = await api.removeTask(feature, ref, episodesOf(45), provider).exec();
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls.filter((call) => call.url.endsWith("/preview")).map((call) => call.body.items.length), [45]);
+});
+
+test("a group that finds nothing still reports what the other groups removed", async () => {
+  const plex = { provider: "PLEX", instance: "default" };
+  const { api } = load([
+    { results: [{ ...plex, ok: false, error: "needs_live_match", result: {} }] },
+    { providers: [plex], preview_id: "a" }, { results: [{ ...plex, ok: true, result: { removed: 20 } }] },
+    { providers: [] }, { results: [{ ...plex, ok: true, result: { removed: 0 } }] },
+  ]);
+  const result = await api.removeTask("history", plex, episodesOf(25), "Plex").exec();
+  assert.deepEqual(plain([result.ok, result.error]), [false, "Plex: 20 of 25 removed"]);
+});
+
+test("one failing account does not stop the others and a changed tracker is not retried", async () => {
+  const { actions, created } = load([{ status: 409, body: { ok: false, error: "titles_changed" } }, { results: [{ provider: "TRAKT", instance: "default", result: { removed: 1 } }] }]);
+  const result = await actions.removeEverything({ item: trek, items: [trek], trackers: [{ instance: "default", name: "CW Tracker", total: 6 }], groups: [{ feature: "watchlist", entries: [{ ref: paired, item: trek, name: "Trakt" }] }] });
+  assert.deepEqual([result.ok.length, result.failed.length], [1, 1]);
+  assert.match(result.failed[0].result.error, /changed since you checked/);
+  const html = created.map((node) => node.innerHTML || "").join("");
+  assert.doesNotMatch(html, /data-ia-toast="retry"|data-ia-toast="undo"/);
+});

@@ -1,6 +1,6 @@
 /* tests/profile-media-modal.test.mjs */
 /* CrossWatch - Profile media modal watch status tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -15,7 +15,7 @@ function modal(presence = null, type = "movie", ItemActions = undefined) {
     navigator: { language: "en-US" },
     document: { documentElement: { dataset: {} } },
   };
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  window.testModal = { state, actions, openItemActions, openProgressActions, movieProgressBox, overviewTab, episodesTab, seasonProgress, upNext, episodeSlot, livesCard, episodeDetail, showResumePoints, hubHash };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  window.testModal = { state, actions, openItemActions, openProgressActions, movieProgressBox, overviewTab, episodesTab, seasonProgress, upNext, episodeSlot, livesCard, episodeDetail, showResumePoints, hubHash, removable, openEverything };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
   const api = context.window.testModal;
   api.window = context.window;
   Object.assign(api.state, { item: { type, tmdb: "123" }, presence, progress: [] });
@@ -514,4 +514,15 @@ test("a stacked preview has no write actions", async () => {
   await opening;
   assert.doesNotMatch(f.body.innerHTML,/In your tracker/);
   f.api.close();
+});
+
+test("remove from everything also works for shows and opens the remove screen", () => {
+  const opened = [];
+  const actions = { canWrite: () => true, openHistory: (options) => { opened.push(options); } };
+  const on = { present: [{ provider: "TRAKT" }] };
+  assert.equal(modal({ ratings: { present: [], episodes: [on] } }, "show", actions).removable(), true);
+  assert.equal(modal({ synced: { present: [], whole: on } }, "show", actions).removable(), true);
+  assert.equal(modal({ synced: { present: [] }, ratings: { episodes: [{ present: [] }] } }, "show", actions).removable(), false);
+  modal({ synced: on }, "show", actions).openEverything();
+  assert.deepEqual([opened[0].mode, opened[0].removeKind, opened[0].item.type], ["remove", "everything", "show"]);
 });

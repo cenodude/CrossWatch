@@ -1852,8 +1852,6 @@ button.cw-mm-provider[data-ia-chip]:hover,button.cw-mm-provider:is([data-mm-epis
 .cw-page-item-actions .cw-ia-row .cw-ia-logo{border-radius:8px}
 .cw-page-item-actions .cw-ia-row:not(.is-on) .cw-ia-logo{opacity:.55}
 .cw-page-item-actions .cw-ia-row-copy strong{font-size:14px;font-weight:600}
-.cw-page-item-actions .cw-ia-check.is-empty{opacity:.55}
-.cw-page-item-actions .cw-ia-check input{accent-color:var(--cw-theme-accent)}
 .cw-page-item-actions .cw-ia-pill{border-radius:8px;background:var(--cw-theme-surface);color:var(--cw-theme-muted);font-size:11.5px;font-weight:700}
 .cw-page-item-actions .cw-ia-pill.is-on{background:var(--cw-page-good-bg);color:var(--cw-page-good-text)}
 .cw-page-item-actions .cw-ia-pill.is-off{background:color-mix(in srgb,var(--cw-theme-warning) 16%,transparent);color:var(--cw-theme-warning)}

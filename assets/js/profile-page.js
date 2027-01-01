@@ -5667,7 +5667,9 @@
     }
     void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
       state: { kind },
+      source: "hub",
       operation: "remove",
+      wholeTitles: true,
       sendScope: adminSendScope(),
       selectedRowsForSend: (operation = "add") => (operation === "remove" ? items : []),
       rowToSendItem: removalItem,

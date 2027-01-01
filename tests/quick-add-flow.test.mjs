@@ -2063,3 +2063,182 @@ test("a download state is told in plain words", () => {
   assert.equal(say({ state: "partly_available", seasons: [{ number: 1, episodes: 8, available: 8 }, { number: 2, episodes: 8, available: 1 }] }, false), "1 of 2 seasons");
   assert.equal(say({ state: "partly_available", seasons: [{ number: 1, episodes: 8, available: 3 }] }, false), "3 of 8 episodes");
 });
+
+const evHeld = () => ({
+  ok: true,
+  synced: {
+    present: [ref2("CROSSWATCH"), ref2("TRAKT"), ref2("SIMKL")],
+    whole: { ids: { imdb: "tt1" }, present: [ref2("SIMKL")] },
+    seasons: [{ season: 2, ids: {}, present: [ref2("TRAKT")] }],
+    episodes: [[1, 1], [1, 2], [2, 1]].map(([season, episode]) => ({ season, episode, present: [ref2("CROSSWATCH"), ref2("TRAKT"), ref2("SIMKL")] })),
+  },
+  ratings: { rating: 8, present: [ref2("TRAKT")], seasons: [], episodes: [{ season: 1, episode: 1, rating: 9, present: [ref2("TRAKT")] }] },
+  watchlist: { present: [ref2("TRAKT")] },
+  collection: { present: [ref2("TRAKT")] },
+});
+const evTracker = (extra = {}) => ({ instance: "default", label: "Default", counts: { history: 4, ratings: 1, watchlist: 0, progress: 1, collection: 0 }, total: 6, titles: [{ title: "Star Trek", year: 1966, type: "show", total: 6, counts: { history: 4, ratings: 1, progress: 1 } }], unmatched: 0, returns_from: [ref2("TRAKT")], ...extra });
+const evOpen = async ({ props = {}, trackers = [evTracker()], held = evHeld(), reply = null, targets = null } = {}) => {
+  const jobs = [];
+  const everyone = [account("CROSSWATCH"), account("TRAKT"), account("SIMKL")];
+  const itemActions = { ...removeActions, targets: targets || (async () => ({ rows: everyone, others: [] })), removeItems: async () => {}, removeEverything: async (job) => { jobs.push(JSON.parse(JSON.stringify(job))); } };
+  const extra = (url) => url.includes("/api/tracker/titles/preview") ? (reply || { ok: true, titles: 1, trackers }) : null;
+  const mounted = await mountQuickAdd({ action: "history", mode: "remove", removeKind: "everything", item: show, ...props }, everyone, { held, itemActions, extra });
+  await settle();
+  return { ...mounted, jobs, r: mounted.root, previews: () => mounted.posts.filter((row) => row.url.includes("/api/tracker/titles/preview")) };
+};
+
+test("Everything says so when the accounts cannot be checked", async () => {
+  const { r } = await evOpen({ trackers: [], targets: async () => { throw new Error("offline"); } });
+  assert.doesNotMatch(r.innerHTML, /data-ev-row/);
+  assert.match(r.innerHTML, /cw-mw-eps-state">Could not check your accounts/);
+  next(r);
+  assert.equal(step(r), "details");
+});
+
+test("Everything is not offered when only a library holds the title", async () => {
+  const library = (...refs) => ({ ok: true, collection: { present: refs } });
+  const plex = await evOpen({ trackers: [], held: library(ref2("TRAKT")) });
+  assert.doesNotMatch(plex.r.innerHTML, /data-remove-kind="everything"/);
+  const own = await evOpen({ held: library(ref2("TRAKT"), ref2("CROSSWATCH")) });
+  assert.match(own.r.innerHTML, /data-remove-kind="everything"/);
+});
+
+test("Everything says so when no account can remove the title", async () => {
+  const held = { ok: true, watchlist: { present: [ref2("TRAKT")] } };
+  const { r } = await evOpen({ trackers: [], held, targets: async (feature) => ({ rows: feature === "ratings" ? [account("SIMKL")] : [], others: [] }) });
+  assert.match(r.innerHTML, /cw-mw-eps-state">None of your accounts can remove this/);
+});
+
+test("Everything waits for the accounts before it lists anything", async () => {
+  const { r } = await evOpen({ targets: () => new Promise(() => {}) });
+  assert.doesNotMatch(r.innerHTML, /data-ev-row/);
+  assert.match(r.innerHTML, /cw-mw-eps-state">Checking/);
+});
+
+test("Everything starts with only CW Tracker on and names every type", async () => {
+  const { r, jobs, posts, previews } = await evOpen();
+  assert.equal(step(r), "details");
+  assert.match(r.innerHTML, /data-remove-kind="everything" role="radio" aria-checked="true"/);
+  for (const feature of ["history", "ratings", "watchlist", "progress"]) assert.match(r.innerHTML, new RegExp(`data-ev-row="${feature}"`));
+  assert.doesNotMatch(r.innerHTML, /data-ev-row="collection"/);
+  assert.deepEqual(JSON.parse(JSON.stringify(previews()[0].body.items)), [{ type: "show", title: "Star Trek", year: 1966, ids: { tmdb: "655" } }]);
+  next(r);
+  assert.equal(step(r), "where");
+  assert.match(r.innerHTML, /data-rm-ref="CROSSWATCH:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rm-ref="TRAKT:default" role="switch" aria-checked="false"/);
+  assert.match(r.innerHTML, /4 watches, 1 rating, 1 resume point/);
+  next(r);
+  assert.equal(step(r), "check");
+  assert.match(r.innerHTML, /The next sync can add this again from Trakt/);
+  assert.doesNotMatch(r.innerHTML, /undo this for/);
+  assert.equal(posts.length, 1);
+  tap(r, "data-role", "send");
+  await settle();
+  assert.deepEqual(jobs[0].trackers.map((row) => [row.instance, row.total]), [["default", 6]]);
+  assert.deepEqual(jobs[0].groups.map((group) => group.entries.length), [0, 0, 0]);
+});
+
+test("Everything on other accounts takes history, ratings and watchlist without doubling episodes", async () => {
+  const { r, jobs } = await evOpen();
+  next(r);
+  tap(r, "data-rm-ref", "TRAKT:default");
+  tap(r, "data-rm-ref", "SIMKL:default");
+  next(r);
+  assert.match(r.innerHTML, /You can&#39;t undo this for Trakt, Simkl|You can't undo this for Trakt, Simkl|You can&#39;t undo this for Simkl, Trakt/);
+  assert.doesNotMatch(r.innerHTML, /The next sync can add this again/);
+  tap(r, "data-role", "send");
+  await settle();
+  const sent = Object.fromEntries(jobs[0].groups.map((group) => [group.feature, group.entries.map((entry) => [entry.ref.provider, entry.item.type, entry.item.season ?? null, entry.item.episode ?? null])]));
+  assert.deepEqual(jobs[0].groups.map((group) => group.feature), ["ratings", "history", "watchlist"]);
+  assert.deepEqual(sent.history.sort(), [["SIMKL", "show", null, null], ["TRAKT", "episode", 1, 1], ["TRAKT", "episode", 1, 2], ["TRAKT", "season", 2, null]].sort());
+  assert.deepEqual(sent.ratings, [["TRAKT", "show", null, null], ["TRAKT", "episode", 1, 1]]);
+  assert.deepEqual(sent.watchlist, [["TRAKT", "show", null, null]]);
+});
+
+test("Everything never switches on a tracker that is not in this Hub", async () => {
+  const other = evTracker({ instance: "CW-P02", label: "Bob" });
+  const { r } = await evOpen({ trackers: [evTracker(), other] });
+  next(r);
+  assert.doesNotMatch(r.innerHTML, /data-rm-ref="CROSSWATCH:CW-P02"[^>]*aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rm-ref="CROSSWATCH:default" role="switch" aria-checked="true"/);
+});
+
+test("Everything is not offered for one season or episode", async () => {
+  const { r, previews } = await evOpen({ props: { season: 1, episode: 1 } });
+  assert.doesNotMatch(r.innerHTML, /data-remove-kind="everything"/);
+  assert.equal(previews().length, 0);
+});
+
+test("Everything stays blocked while CW Tracker cannot be checked", async () => {
+  const { r, jobs } = await evOpen({ reply: { ok: false, error: "tracker_unreadable" } });
+  assert.match(r.innerHTML, /Could not check your accounts/);
+  next(r);
+  assert.equal(step(r), "details");
+  assert.equal(jobs.length, 0);
+});
+
+const evRows = async ({ providers = [{ ...account("TRAKT"), matched: 2, count: 2 }], trackers = [evTracker({ unmatched: 1 })], reply = null, ctx = {} } = {}) => {
+  const jobs = [];
+  const calls = [];
+  const rows = [1, 2].map((episode) => ({ type: "episode", title: "Star Trek", season: 1, episode, show_ids: { tmdb: "655" }, present: [ref2("CROSSWATCH"), ref2("TRAKT")] }));
+  const extra = (url, opts) => {
+    if (opts.method === "POST") calls.push([url, JSON.parse(opts.body)]);
+    if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv", providers };
+    if (url.includes("/api/tracker/titles/preview")) return reply || { ok: true, titles: 1, trackers };
+    return null;
+  };
+  let pageRef = null;
+  const cleared = [];
+  const rowCtx = rowsCtx({ state: { kind: "history" }, operation: "remove", wholeTitles: true, clearSelection: () => cleared.push("cleared"), loadState: async () => cleared.push("loaded"),
+    fetchJSON: async (url, opts) => { while (!pageRef) await new Promise((resolve) => setTimeout(resolve, 0)); return (await pageRef.fetch(url, opts)).json(); },
+    rowToSendItem: ({ present, ...row }) => row, selectedRowsForSend: (op) => (op === "remove" ? rows : []), ...ctx });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: rowCtx }, [], { extra, itemActions: { removeEverything: async (job) => { jobs.push(job); await job.onChanged(); } } });
+  pageRef = mounted.page;
+  await settle();
+  return { r: mounted.root, jobs, calls, cleared };
+};
+
+test("selected rows can become whole titles in CW Tracker, with the full count before the last button", async () => {
+  const { r, jobs, calls, cleared } = await evRows();
+  assert.equal(step(r), "check");
+  assert.match(r.innerHTML, /data-rx-all="false" role="radio" aria-checked="true"/);
+  tap(r, "data-rx-all", "true");
+  await settle();
+  assert.equal(step(r), "where");
+  assert.match(r.innerHTML, /data-rx-ref="CROSSWATCH:default" role="switch" aria-checked="true"/);
+  assert.doesNotMatch(r.innerHTML, /data-rx-ref="TRAKT:default"/);
+  next(r);
+  assert.match(r.innerHTML, /Star Trek \(1966\) · 4 watches, 1 rating, 1 resume point/);
+  assert.match(r.innerHTML, /1 title isn(&#39;|')t in this tracker/);
+  tap(r, "data-role", "send");
+  await settle();
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].items.length, 2);
+  assert.equal(jobs[0].trackers[0].total, 6);
+  assert.deepEqual(cleared, ["cleared", "loaded"]);
+  assert.deepEqual(calls.filter(([url]) => url.endsWith("/api/editor/send")), []);
+});
+
+test("going back from Everything restores the normal removal of the selected rows", async () => {
+  const { r, calls } = await evRows();
+  tap(r, "data-rx-all", "true");
+  await settle();
+  tap(r, "data-rx-all", "false");
+  await settle();
+  assert.equal(step(r), "check");
+  tap(r, "data-role", "send");
+  await settle();
+  const sent = calls.find(([url]) => url.endsWith("/api/editor/send"))[1];
+  assert.deepEqual([sent.operation, sent.kind, sent.items.length], ["remove", "history", 2]);
+});
+
+test("too many titles are refused and the Editor does not offer Everything", async () => {
+  const many = await evRows({ reply: { ok: false, error: "too_many_titles", limit: 500 } });
+  tap(many.r, "data-rx-all", "true");
+  await settle();
+  assert.match(many.r.innerHTML, /up to 500 titles/);
+  next(many.r);
+  assert.equal(step(many.r), "where");
+  const editor = await evRows({ ctx: { wholeTitles: undefined } });
+  assert.doesNotMatch(editor.r.innerHTML, /data-rx-all/);
+});

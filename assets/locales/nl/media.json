@@ -33,7 +33,10 @@
         "noRecord": "{{name}} heeft geen record in {{noun}} voor deze titel",
         "stillReports": "{{name}} meldt deze titel nog steeds",
         "originalHasRewatches": "{{name}} kan het eerste kijkmoment niet verwijderen zolang er rewatches zijn. Verwijder eerst de rewatches.",
-        "noResume": "Geen hervatpunt op {{name}}"
+        "noResume": "Geen hervatpunt op {{name}}",
+        "removedPart": "{{name}}: {{done}} van {{total}} verwijderd",
+        "titlesChanged": "{{name}} is gewijzigd sinds je controle. Controleer het opnieuw.",
+        "restoreFailed": "{{name}} kon niet worden hersteld"
       },
       "keepsOne": "{{name}} bewaart één weergave per titel",
       "needsDate": "{{name}} heeft een kijkdatum nodig",
@@ -64,7 +67,9 @@
         "loggingRewatch": "Herbekijking vastleggen op {{target}}…",
         "markingOn": "Als bekeken markeren op {{target}}…",
         "rewatchLogged": "Herbekijking vastgelegd op {{target}}",
-        "markedOn": "Als bekeken gemarkeerd op {{target}}"
+        "markedOn": "Als bekeken gemarkeerd op {{target}}",
+        "restoring": "{{target}} herstellen…",
+        "restored": "Hersteld: {{target}}"
       },
       "notInPair": "Niet in een syncpaar voor {{noun}}",
       "rateOutOf": "{{value}} van {{max}} geven",
@@ -92,7 +97,6 @@
       "onOf": "Op {{present}} van {{total}} accounts",
       "missingOn": "Ontbreekt op {{names}}",
       "noChanges": "{{name}} staat hier geen wijzigingen toe",
-      "removeRecords": "{{what}} verwijderen",
       "title": "Titel",
       "count": {
         "record_one": "{{count}} record",
@@ -123,10 +127,7 @@
         "progress": "Geen hervatpunt"
       },
       "feature": {
-        "watchlist": "Watchlist",
-        "history": "Geschiedenis",
-        "ratings": "Beoordelingen",
-        "collection": "Collectie"
+        "ratings": "Beoordelingen"
       },
       "slow": "De provider deed er te lang over om te antwoorden",
       "runPairsFirst": "Voer eerst je syncparen uit. CrossWatch verwijdert alleen records die het bij een synchronisatie heeft gezien",
@@ -165,11 +166,7 @@
       "watched": "Bekeken",
       "remove": "Verwijderen",
       "markAllWatched": "Alles als bekeken markeren",
-      "nothingToRemove": "Niets wat CrossWatch kan verwijderen",
-      "removeEverything": "Overal verwijderen",
       "thisTitle": "Deze titel",
-      "clearsEvery": "Verwijderen wist elke weergave bij je provider(s).",
-      "nothingSelected": "Niets gekozen",
       "clickConfirm": "Klik nogmaals om te bevestigen",
       "notYours": "Niet een van je accounts hiervoor",
       "onRelease": "Bij uitgave",
@@ -499,7 +496,33 @@
         "notVerified": "Kon niet controleren wat is opgeslagen. Bekijk je accounts voordat je het opnieuw toevoegt.",
         "partlyDone": "Niet alles is opgeslagen.",
         "unairedSkipped_one": "{{count}} aflevering overgeslagen omdat die nog niet is uitgezonden.",
-        "unairedSkipped_other": "{{count}} afleveringen overgeslagen omdat die nog niet zijn uitgezonden."
+        "unairedSkipped_other": "{{count}} afleveringen overgeslagen omdat die nog niet zijn uitgezonden.",
+        "kindEverything": "Alles",
+        "ev": {
+          "history_one": "{{count}} kijkmoment",
+          "history_other": "{{count}} kijkmomenten",
+          "ratings_one": "{{count}} beoordeling",
+          "ratings_other": "{{count}} beoordelingen",
+          "watchlist_one": "{{count}} watchlist-item",
+          "watchlist_other": "{{count}} watchlist-items",
+          "progress_one": "{{count}} hervatpunt",
+          "progress_other": "{{count}} hervatpunten",
+          "collection_one": "{{count}} collectie-item",
+          "collection_other": "{{count}} collectie-items"
+        },
+        "evEpisodes_one": "Elk kijkmoment van {{count}} aflevering",
+        "evEpisodes_other": "Elk kijkmoment van {{count}} afleveringen",
+        "evTitles_one": "{{count}} titel",
+        "evTitles_other": "{{count}} titels",
+        "evNotHere_one": "{{count}} titel staat niet in deze tracker",
+        "evNotHere_other": "{{count}} titels staan niet in deze tracker",
+        "evOnly": "Alleen {{kind}}",
+        "evTracker": "Alles in CW Tracker",
+        "evNone": "Geen van deze titels staat in CW Tracker.",
+        "evTooMany": "Alles werkt voor maximaal {{limit}} titels tegelijk. Selecteer minder titels.",
+        "evFailed": "Je accounts konden niet worden gecontroleerd. Probeer het opnieuw.",
+        "evReturns": "De volgende synchronisatie kan dit opnieuw toevoegen vanuit {{names}}.",
+        "evNoUndo": "Voor {{names}} kun je dit niet ongedaan maken."
       }
     },
     "timeline": {

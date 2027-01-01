@@ -15,9 +15,9 @@
     progress: { noun: T("library.actions.noun.resumePoint"), present: T("library.actions.present.progress"), missing: T("library.actions.missing.progress"), undo: false },
   };
   const FEATURE_ICONS = { watchlist: "bookmark", history: "history", ratings: "star", collection: "video_library", progress: "resume" };
-  const FEATURE_LABELS = { watchlist: T("library.actions.feature.watchlist"), history: T("library.actions.feature.history"), ratings: T("library.actions.feature.ratings"), collection: T("library.actions.feature.collection") };
   const ARM_MS = 4200;
   const OK_MS = 900;
+  const LIVE_GROUP = 20;
   const ID_KEYS = ["tmdb", "imdb", "tvdb", "trakt", "simkl", "anilist", "mal"];
   const targetCache = new Map();
   let seq = 0;
@@ -157,9 +157,19 @@
     return run;
   }
 
-  function directResult(row, name) {
+  function partResult(result, name, total) {
+    const done = Number(result.removed) || 0;
+    if (total < 2 || !done || !(Number(result.unresolved) > 0 || Number(result.errors) > 0)) return null;
+    return partly(name, done, total);
+  }
+
+  const partly = (name, done, total) => ({ ok: false, error: T("library.actions.err.removedPart", {name, done: String(done), total: String(total)}) });
+
+  function directResult(row, name, total = 1) {
     if (row.error === "needs_live_match") return null;
     const result = row.result || {};
+    const part = partResult(result, name, total);
+    if (part) return part;
     if (row.error === "provider_not_allowed") return { ok: false, error: T("library.actions.err.notAllowed", {name}) };
     if (row.error) return { ok: false, error: T("library.actions.err.removalFailed", {name}) };
     if (Number(result.removed) > 0) return { ok: true };
@@ -168,8 +178,10 @@
     return { ok: false, error: T("library.actions.err.removalNotConfirmed", {name}) };
   }
 
-  function sendResult(row, name) {
+  function sendResult(row, name, total = 1) {
     const result = row.result || {};
+    const part = partResult(result, name, total);
+    if (part) return part;
     if (row.error) return { ok: false, error: T("library.actions.err.removalFailed", {name}) };
     if (Number(result.removed) > 0) return { ok: true };
     if (result.reason === "original_has_rewatches") return { ok: false, error: T("library.actions.err.originalHasRewatches", {name}) };
@@ -183,42 +195,26 @@
     return entries.map((entry, index) => rows.find((row) => row?.provider && refKey(row) === refKey(entry.ref)) || (rows[index]?.provider ? {} : rows[index]) || {});
   }
 
-  async function removeBatch({ feature, item, entries }) {
-    const settle = (entry, result) => {
-      if (entry.done) return;
-      entry.done = true;
-      entry.resolve(result);
-    };
-    try {
-      const items = [item];
-      const direct = resultsFor(await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, providers: entries.map((entry) => entry.ref), items }), entries);
-      const live = [];
-      entries.forEach((entry, index) => {
-        const result = directResult(direct[index], entry.name);
-        if (result) settle(entry, result);
-        else live.push(entry);
-      });
-      if (!live.length) return;
-      const refs = live.map((entry) => entry.ref);
-      const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check: refs, only: refs }, 60000);
-      const found = new Set((Array.isArray(preview?.providers) ? preview.providers : []).map(refKey));
-      const send = [];
-      const gone = [];
-      for (const entry of live) {
-        if (found.has(refKey(entry.ref))) send.push(entry);
-        else gone.push(entry);
-      }
-      if (gone.length) {
-        const cleared = await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, leftovers: true, providers: gone.map((entry) => entry.ref), items })
-          .then((data) => resultsFor(data, gone), () => []);
-        gone.forEach((entry, index) => settle(entry, Number(cleared[index]?.result?.removed) > 0 ? { ok: true, note: "already gone" } : {
-          ok: false,
-          error: preview?.empty_reason === "pair_baseline_unavailable"
-            ? T("library.actions.runPairsFirst")
-            : T("library.actions.err.noRecord", {name: entry.name, noun: FEATURES[feature]?.noun || feature}),
-        }));
-      }
-      if (!send.length) return;
+  async function removeLive({ feature, items, entries }) {
+    const refs = entries.map((entry) => entry.ref);
+    const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check: refs, only: refs }, 60000);
+    const found = new Set((Array.isArray(preview?.providers) ? preview.providers : []).map(refKey));
+    const results = new Map();
+    const counts = new Map();
+    const send = entries.filter((entry) => found.has(refKey(entry.ref)));
+    const gone = entries.filter((entry) => !found.has(refKey(entry.ref)));
+    if (gone.length) {
+      const cleared = await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, leftovers: true, providers: gone.map((entry) => entry.ref), items })
+        .then((data) => resultsFor(data, gone), () => []);
+      gone.forEach((entry, index) => counts.set(entry, Number(cleared[index]?.result?.removed) || 0));
+      gone.forEach((entry, index) => results.set(entry, Number(cleared[index]?.result?.removed) > 0 ? { ok: true, note: "already gone" } : {
+        ok: false,
+        error: preview?.empty_reason === "pair_baseline_unavailable"
+          ? T("library.actions.runPairsFirst")
+          : T("library.actions.err.noRecord", {name: entry.name, noun: FEATURES[feature]?.noun || feature}),
+      }));
+    }
+    if (send.length) {
       const sent = resultsFor(await request("/api/editor/send", {
         kind: feature,
         operation: "remove",
@@ -229,7 +225,43 @@
         live_check: refs,
         only: refs,
       }), send);
-      send.forEach((entry, index) => settle(entry, sendResult(sent[index], entry.name)));
+      send.forEach((entry, index) => {
+        counts.set(entry, Number(sent[index].result?.removed) || 0);
+        results.set(entry, sendResult(sent[index], entry.name, items.length));
+      });
+    }
+    return { results, counts };
+  }
+
+  async function removeBatch({ feature, items, entries }) {
+    const settle = (entry, result) => {
+      if (entry.done) return;
+      entry.done = true;
+      entry.resolve(result);
+    };
+    try {
+      const direct = resultsFor(await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, providers: entries.map((entry) => entry.ref), items }), entries);
+      const live = [];
+      entries.forEach((entry, index) => {
+        const result = directResult(direct[index], entry.name, items.length);
+        if (result) settle(entry, result);
+        else live.push(entry);
+      });
+      if (!live.length) return;
+      const worst = new Map();
+      const removed = new Map();
+      const byTitle = (entry) => feature === "history" && entry.ref.provider !== "KODI";
+      for (const [rows, size] of [[live.filter(byTitle), LIVE_GROUP], [live.filter((entry) => !byTitle(entry)), items.length]]) {
+        for (let start = 0; rows.length && start < items.length; start += size) {
+          const { results, counts } = await removeLive({ feature, items: items.slice(start, start + size), entries: rows });
+          for (const [entry, count] of counts) removed.set(entry, (removed.get(entry) || 0) + count);
+          for (const [entry, result] of results) if (!worst.has(entry) || (worst.get(entry).ok && !result.ok)) worst.set(entry, result);
+        }
+      }
+      for (const entry of live) {
+        const result = worst.get(entry);
+        settle(entry, !result.ok && items.length > 1 && removed.get(entry) ? partly(entry.name, removed.get(entry), items.length) : result);
+      }
     } catch (e) {
       for (const entry of entries) {
         if (entry.done) continue;
@@ -239,12 +271,13 @@
     }
   }
 
-  function editorRemove(feature, ref, item, name) {
+  function editorRemove(feature, ref, rows, name) {
+    const items = [].concat(rows);
     return new Promise((resolve, reject) => {
-      const id = `${feature}\u0000${JSON.stringify(item)}`;
+      const id = `${feature}\u0000${JSON.stringify(items)}`;
       let batch = removeBatches.get(id);
       if (!batch) {
-        batch = { feature, item, entries: [] };
+        batch = { feature, items, entries: [] };
         removeBatches.set(id, batch);
         window.setTimeout(() => {
           removeBatches.delete(id);
@@ -261,7 +294,8 @@
   }
 
   function removeTask(feature, ref, item, name, extra = {}) {
-    const exec = () => editorRemove(feature, cleanRef(ref), { ...(item.key ? { key: item.key } : {}), ...identity(item) }, name);
+    const items = [].concat(item).map((row) => ({ ...(row.key ? { key: row.key } : {}), ...identity(row) }));
+    const exec = () => editorRemove(feature, cleanRef(ref), items, name);
     return { ref: cleanRef(ref), play: extra.play, scope: extra.scope, op: "remove", name, exec };
   }
 
@@ -439,6 +473,68 @@
     });
   }
 
+  function trackerTask(tracker, items) {
+    const ref = { provider: "CROSSWATCH", instance: tracker.instance };
+    const task = { ref: cleanRef(ref), op: "remove", name: tracker.name, account: tracker.name };
+    task.exec = () => queued(async () => {
+      try {
+        const data = await request("/api/tracker/titles/delete", { provider_instance: tracker.instance, items, expected: tracker.total });
+        task.batch = data.batch;
+        return { ok: true };
+      } catch (e) {
+        if (e?.message === "titles_changed") return { ok: false, skipped: true, error: T("library.actions.err.titlesChanged", {name: tracker.name}) };
+        if (e?.message === "sync_running") return { ok: false, error: T("tracker.errors.syncRunning") };
+        return { ok: false, error: T("library.actions.err.removalFailed", {name: tracker.name}) };
+      }
+    });
+    return task;
+  }
+
+  function removeEverything({ item = null, items, trackers = [], groups = [], onChanged }) {
+    const tasks = trackers.map((tracker) => trackerTask(tracker, items.map((row) => identity(row))));
+    for (const { feature, entries } of groups) {
+      const accounts = new Map();
+      for (const entry of entries) {
+        const key = refKey(entry.ref);
+        if (!accounts.has(key)) accounts.set(key, { ref: entry.ref, name: entry.name, items: [] });
+        accounts.get(key).items.push(entry.item);
+      }
+      for (const row of accounts.values()) tasks.push({ ...removeTask(feature, row.ref, row.items, `${row.name} ${FEATURES[feature].noun}`), account: row.name });
+    }
+    const target = (rows) => {
+      const names = [...new Map(rows.map((task) => [refKey(task.ref), task.account])).values()];
+      return names.length === 1 ? names[0] : T("library.actions.count.account", {count: names.length});
+    };
+    return run({
+      feature: "everything",
+      item,
+      scope: () => [],
+      onChanged,
+      tasks,
+      working: T("library.actions.job.removingFrom", {target: target(tasks)}),
+      done: (okTasks) => T("library.actions.job.removedFrom", {target: target(okTasks)}),
+      undo: (okTasks) => {
+        const back = okTasks.filter((task) => task.batch);
+        if (!back.length) return null;
+        return {
+          feature: "everything",
+          item,
+          scope: () => [],
+          onChanged,
+          tasks: back.map((task) => ({
+            ref: task.ref,
+            op: "add",
+            name: task.name,
+            account: task.account,
+            exec: () => queued(() => request("/api/tracker/undo", { provider_instance: task.ref.instance, batch: task.batch }).then(() => ({ ok: true }), () => ({ ok: false, error: T("library.actions.err.restoreFailed", {name: task.name}) }))),
+          })),
+          working: T("library.actions.job.restoring", {target: target(back)}),
+          done: (rows) => T("library.actions.job.restored", {target: target(rows)}),
+        };
+      },
+    });
+  }
+
   function restoreJob({ feature, item, onChanged }, entries) {
     const kept = feature === "ratings" ? entries.filter((entry) => entry.rating != null) : entries;
     if (!kept.length) return null;
@@ -551,7 +647,6 @@
     let list = [];
     let hidden = [];
     let others = [];
-    let lists = {};
     let armedUntil = 0;
     let armedRow = "";
     let armTimer = 0;
@@ -573,8 +668,6 @@
     const progressRows = () => (Array.isArray(ctx?.progressRows) ? ctx.progressRows : []);
     const focusRow = () => progressRows().find((row) => row.rid === ctx?.focusRow) || null;
     const rowAllows = (row, kind) => !!(kind === "mark_watched" ? row?.record?.can_mark_watched : row?.record?.can_remove_progress);
-    const groupRefs = (group) => (group.present || []).map(cleanRef).filter((ref) => (lists[group.feature] || []).some((row) => refKey(row) === refKey(ref)));
-    const activeGroups = () => (ctx?.groups || []).filter((group) => !ctx.off.has(group.feature) && groupRefs(group).length);
     const isArmed = (key) => Date.now() < armedUntil && armedRow === key;
 
     function ensure() {
@@ -881,30 +974,11 @@
       return `${head("resume", plural(rows.length, "resume point"), listNames([...new Set(rows.map((entry) => entry.provider_label))]))}${section(T("library.actions.resumePoints"))}<div class="cw-ia-rows">${list2}</div>${foot.length ? `<div class="cw-ia-foot">${foot.join("")}</div>` : ""}`;
     }
 
-    function everythingHtml() {
-      const rows = ctx.groups.map((group) => {
-        const refs = groupRefs(group);
-        const on = refs.length > 0 && !ctx.off.has(group.feature);
-        const note = refs.length ? listNames(refs.map((ref) => providerName(ref.provider))) : T("library.actions.nothingToRemove");
-        return `<label class="cw-ia-row cw-ia-check${refs.length ? "" : " is-empty"}">
-          <input type="checkbox" data-ia-act="ev-toggle" data-ia-feature="${esc(group.feature)}"${on ? " checked" : ""}${refs.length ? "" : " disabled"}>
-          <span class="cw-ia-logo is-icon">${icon(FEATURE_ICONS[group.feature] || "check")}</span>
-          <span class="cw-ia-row-copy"><strong>${esc(FEATURE_LABELS[group.feature] || group.feature)}</strong><small>${esc(note)}</small></span>
-          <span class="cw-ia-pill">${esc(refs.length)}</span>
-        </label>`;
-      }).join("");
-      const total = activeGroups().reduce((sum, group) => sum + groupRefs(group).length, 0);
-      const armed = isArmed("all");
-      return `${head("delete_sweep", T("library.actions.removeEverything"), ctx.item?.title || T("library.actions.thisTitle"))}<div class="cw-ia-rows">${rows}</div><p class="cw-ia-note">${icon("info")}${TH("library.actions.clearsEvery")}</p><div class="cw-ia-foot"><button type="button" class="cw-ia-btn is-danger${armed ? " is-armed" : ""}" data-ia-act="ev-remove"${total ? "" : " disabled"}>${esc(!total ? T("library.actions.nothingSelected") : armed ? T("library.actions.clickConfirm") : T("library.actions.removeRecords", {what: plural(total, "record")}))}</button></div>`;
-    }
-
     function render() {
       if (!ctx || !el) return;
-      el.setAttribute("aria-label", ctx.mode === "everything" ? T("library.actions.removeEverything") : `${ctx.item?.title || T("library.actions.title")} ${FEATURES[ctx.feature]?.noun || ""}`);
+      el.setAttribute("aria-label", `${ctx.item?.title || T("library.actions.title")} ${FEATURES[ctx.feature]?.noun || ""}`);
       if (list.loading) {
         el.innerHTML = `${head("progress_activity", T("library.actions.checkingAccounts"), ctx.item?.title || "")}`;
-      } else if (ctx.mode === "everything") {
-        el.innerHTML = everythingHtml();
       } else if (ctx.feature === "progress") {
         el.innerHTML = progressHtml();
       } else {
@@ -933,20 +1007,6 @@
       if (!button || button.disabled || !ctx) return;
       const action = button.dataset.iaAct;
       const current = ctx;
-      if (action === "ev-toggle") {
-        if (button.checked) current.off.delete(button.dataset.iaFeature);
-        else current.off.add(button.dataset.iaFeature);
-        armedUntil = 0;
-        render();
-        return;
-      }
-      if (action === "ev-remove") {
-        if (!isArmed("all")) return arm("all");
-        const tasks = activeGroups().flatMap((group) => groupRefs(group).map((ref) => removeTask(group.feature, ref, group.item, `${providerName(ref.provider)} ${FEATURES[group.feature].noun}`, { scope: group.scope })));
-        close(true);
-        void run({ feature: "everything", item: current.item, scope: null, onChanged: current.onChanged, tasks, working: T("library.actions.job.removing", {target: plural(tasks.length, "record")}), done: (okTasks) => T("library.actions.job.removed", {target: plural(okTasks.length, "record")}) });
-        return;
-      }
       if (action.startsWith("pg-")) {
         const kind = action.includes("watched") ? "mark_watched" : "remove";
         if (action.endsWith("-one")) return runProgress(current, kind, [focusRow()].filter(Boolean));
@@ -1044,7 +1104,7 @@
     async function open(options) {
       if (!canWrite()) return false;
       ensure();
-      if (options.mode !== "everything" && !options.focus && openWhole(options)) {
+      if (!options.focus && openWhole(options)) {
         close(false);
         return true;
       }
@@ -1053,7 +1113,6 @@
       if (sameAnchor) return true;
       ctx = { ...options, refs: { present: (options.refs?.present || []).map((ref) => ({ ...ref, ...cleanRef(ref) })), missing: (options.refs?.missing || []).map(cleanRef) } };
       ctx.focus = options.focus ? cleanRef(options.focus) : null;
-      ctx.off = new Set();
       lastFocus = options.anchor;
       when = options.feature === "history" && Number(options.epoch) ? "copy" : "now";
       customDate = "";
@@ -1064,19 +1123,12 @@
       list = Object.assign([], { loading: true });
       hidden = [];
       others = [];
-      lists = {};
       options.anchor?.classList?.add("is-ia-open");
       el.hidden = false;
       render();
       const token = ctx;
       const query = targetQuery(options.item);
-      if (options.mode === "everything") {
-        const features = (options.groups || []).map((group) => group.feature);
-        const loaded = await Promise.all(features.map((feature) => targets(feature, query)));
-        if (ctx !== token) return true;
-        lists = Object.fromEntries(features.map((feature, index) => [feature, [...loaded[index].rows, ...loaded[index].others]]));
-        list = [];
-      } else if (options.feature === "progress") {
+      if (options.feature === "progress") {
         list = [];
       } else {
         const result = await targets(options.feature, query);
@@ -1285,5 +1337,5 @@
 
   const sayUndo = (text, undo) => toast.show(Symbol("undo"), { tone: "ok", text, actions: { undo } });
 
-  (window.CW ||= {}).ItemActions = { sayUndo, canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
+  (window.CW ||= {}).ItemActions = { sayUndo, canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, removeEverything, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
 })();

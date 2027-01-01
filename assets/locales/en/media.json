@@ -33,7 +33,10 @@
         "noRecord": "{{name}} has no {{noun}} record for this title",
         "stillReports": "{{name}} still reports this title",
         "originalHasRewatches": "{{name}} cannot remove the first watch while it has rewatches. Remove the rewatches first.",
-        "noResume": "No resume point on {{name}}"
+        "noResume": "No resume point on {{name}}",
+        "removedPart": "{{name}}: {{done}} of {{total}} removed",
+        "titlesChanged": "{{name}} changed since you checked. Check it again.",
+        "restoreFailed": "Could not restore {{name}}"
       },
       "keepsOne": "{{name}} keeps one play per title",
       "needsDate": "{{name}} needs a watch date",
@@ -64,7 +67,9 @@
         "loggingRewatch": "Logging the rewatch on {{target}}…",
         "markingOn": "Marking watched on {{target}}…",
         "rewatchLogged": "Rewatch logged on {{target}}",
-        "markedOn": "Marked watched on {{target}}"
+        "markedOn": "Marked watched on {{target}}",
+        "restoring": "Restoring {{target}}…",
+        "restored": "Restored: {{target}}"
       },
       "notInPair": "Not in a sync pair for {{noun}}",
       "rateOutOf": "Rate {{value}} out of {{max}}",
@@ -92,7 +97,6 @@
       "onOf": "On {{present}} of {{total}} accounts",
       "missingOn": "Missing on {{names}}",
       "noChanges": "{{name}} does not allow changes here",
-      "removeRecords": "Remove {{what}}",
       "title": "Title",
       "count": {
         "record_one": "{{count}} record",
@@ -123,10 +127,7 @@
         "progress": "No resume point"
       },
       "feature": {
-        "watchlist": "Watchlist",
-        "history": "History",
-        "ratings": "Ratings",
-        "collection": "Collection"
+        "ratings": "Ratings"
       },
       "slow": "The provider took too long to answer",
       "runPairsFirst": "Run your sync pairs first. CrossWatch only removes records it has seen in a sync",
@@ -165,11 +166,7 @@
       "watched": "Watched",
       "remove": "Remove",
       "markAllWatched": "Mark all as watched",
-      "nothingToRemove": "Nothing CrossWatch can remove",
-      "removeEverything": "Remove from everything",
       "thisTitle": "This title",
-      "clearsEvery": "Removal clears every watch on your provider(s).",
-      "nothingSelected": "Nothing selected",
       "clickConfirm": "Click again to confirm",
       "notYours": "Not one of your accounts for this",
       "onRelease": "On release",
@@ -499,7 +496,33 @@
         "notVerified": "Could not check what was saved. Look at your accounts before adding it again.",
         "partlyDone": "Not everything was saved.",
         "unairedSkipped_one": "{{count}} episode was skipped because it has not aired yet.",
-        "unairedSkipped_other": "{{count}} episodes were skipped because they have not aired yet."
+        "unairedSkipped_other": "{{count}} episodes were skipped because they have not aired yet.",
+        "kindEverything": "Everything",
+        "ev": {
+          "history_one": "{{count}} watch",
+          "history_other": "{{count}} watches",
+          "ratings_one": "{{count}} rating",
+          "ratings_other": "{{count}} ratings",
+          "watchlist_one": "{{count}} watchlist item",
+          "watchlist_other": "{{count}} watchlist items",
+          "progress_one": "{{count}} resume point",
+          "progress_other": "{{count}} resume points",
+          "collection_one": "{{count}} collection item",
+          "collection_other": "{{count}} collection items"
+        },
+        "evEpisodes_one": "Every watch of {{count}} episode",
+        "evEpisodes_other": "Every watch of {{count}} episodes",
+        "evTitles_one": "{{count}} title",
+        "evTitles_other": "{{count}} titles",
+        "evNotHere_one": "{{count}} title isn't in this tracker",
+        "evNotHere_other": "{{count}} titles aren't in this tracker",
+        "evOnly": "Only {{kind}}",
+        "evTracker": "Everything in CW Tracker",
+        "evNone": "CW Tracker has none of these titles.",
+        "evTooMany": "Everything works for up to {{limit}} titles at once. Select fewer titles.",
+        "evFailed": "Could not check your accounts. Try again.",
+        "evReturns": "The next sync can add this again from {{names}}.",
+        "evNoUndo": "You can't undo this for {{names}}."
       }
     },
     "timeline": {

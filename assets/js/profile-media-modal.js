@@ -209,22 +209,8 @@
     });
   }
 
-  function openEverything(node) {
-    const actions = itemActions();
-    if (!actions) return;
-    const keys = isMovie() ? ["watchlist", "synced", "ratings", "collection"] : ["watchlist"];
-    const groups = keys.map((key) => {
-      const entry = state.presence?.[key];
-      const { key: _recordKey, ...titleItem } = actionItem(entry);
-      return {
-        feature: LIVE_FEATURES[key],
-        present: Array.isArray(entry?.present) ? entry.present : [],
-        item: key === "synced" ? titleItem : actionItem(entry),
-        scope: () => [root?.querySelector(`[data-mm-live="${key}"]`)],
-      };
-    }).filter((group) => group.present.length);
-    if (!groups.length) return;
-    void actions.openMenu({ anchor: node, mode: "everything", item: actionItem(null), groups, onChanged: refreshPresence });
+  function openEverything() {
+    itemActions()?.openHistory({ mode: "remove", removeKind: "everything", item: actionItem(null), onChanged: refreshPresence });
   }
 
   async function openItemActions(node) {
@@ -1374,7 +1360,8 @@
 
   function removable() {
     const presence = state.presence;
-    return !!presence && !!itemActions() && (isMovie() ? ["watchlist", "synced", "ratings", "collection"] : ["watchlist"]).some((key) => (presence[key]?.present || []).length);
+    const held = (part) => !!part && [part, part.whole, ...(part.episodes || []), ...(part.seasons || [])].some((row) => (row?.present || []).length);
+    return !!presence && !!itemActions() && ["watchlist", "synced", "ratings", "collection"].some((key) => held(presence[key]));
   }
 
   function tabs() {
@@ -2198,7 +2185,7 @@
     }
     const clearAll = target?.closest?.("[data-mm-clear-all]");
     if (clearAll) {
-      openEverything(clearAll);
+      openEverything();
       return;
     }
     if (target?.closest?.("[data-mm-artwork]")) {

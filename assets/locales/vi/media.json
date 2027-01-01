@@ -33,7 +33,10 @@
         "noRecord": "{{name}} không có bản ghi {{noun}} cho tựa này",
         "stillReports": "{{name}} vẫn báo cáo tựa này",
         "originalHasRewatches": "{{name}} không thể xóa lượt xem đầu tiên khi còn lượt xem lại. Hãy xóa các lượt xem lại trước.",
-        "noResume": "Không có điểm xem tiếp trên {{name}}"
+        "noResume": "Không có điểm xem tiếp trên {{name}}",
+        "removedPart": "{{name}}: đã xóa {{done}}/{{total}}",
+        "titlesChanged": "{{name}} đã thay đổi kể từ khi bạn kiểm tra. Hãy kiểm tra lại.",
+        "restoreFailed": "Không thể khôi phục {{name}}"
       },
       "keepsOne": "{{name}} chỉ giữ một lượt phát cho mỗi tựa",
       "needsDate": "{{name}} cần ngày xem",
@@ -64,7 +67,9 @@
         "loggingRewatch": "Đang ghi nhận lần xem lại trên {{target}}…",
         "markingOn": "Đang đánh dấu đã xem trên {{target}}…",
         "rewatchLogged": "Đã ghi nhận lần xem lại trên {{target}}",
-        "markedOn": "Đã đánh dấu đã xem trên {{target}}"
+        "markedOn": "Đã đánh dấu đã xem trên {{target}}",
+        "restoring": "Đang khôi phục {{target}}…",
+        "restored": "Đã khôi phục: {{target}}"
       },
       "notInPair": "Không nằm trong cặp đồng bộ cho {{noun}}",
       "rateOutOf": "Đánh giá {{value}} trên {{max}}",
@@ -92,7 +97,6 @@
       "onOf": "Có trên {{present}}/{{total}} tài khoản",
       "missingOn": "Thiếu trên {{names}}",
       "noChanges": "{{name}} không cho phép thay đổi ở đây",
-      "removeRecords": "Gỡ {{what}}",
       "title": "Tên",
       "count": {
         "record_one": "{{count}} bản ghi",
@@ -123,10 +127,7 @@
         "progress": "Không có điểm xem tiếp"
       },
       "feature": {
-        "watchlist": "Danh sách xem",
-        "history": "Lịch sử xem",
-        "ratings": "Đánh giá",
-        "collection": "Bộ sưu tập"
+        "ratings": "Đánh giá"
       },
       "slow": "Dịch vụ phản hồi quá chậm",
       "runPairsFirst": "Hãy chạy các cặp đồng bộ trước. CrossWatch chỉ gỡ các bản ghi đã thấy trong một lần đồng bộ",
@@ -165,11 +166,7 @@
       "watched": "Đã xem",
       "remove": "Gỡ",
       "markAllWatched": "Đánh dấu tất cả đã xem",
-      "nothingToRemove": "Không có gì CrossWatch có thể gỡ",
-      "removeEverything": "Gỡ khỏi mọi nơi",
       "thisTitle": "Tựa này",
-      "clearsEvery": "Gỡ sẽ xóa mọi lượt xem trên (các) dịch vụ của bạn.",
-      "nothingSelected": "Chưa chọn gì",
       "clickConfirm": "Nhấn lần nữa để xác nhận",
       "notYours": "Không phải tài khoản của bạn cho mục này",
       "onRelease": "Ngày phát hành",
@@ -499,7 +496,33 @@
         "notVerified": "Không thể kiểm tra những gì đã lưu. Hãy xem các tài khoản của bạn trước khi thêm lại.",
         "partlyDone": "Chưa lưu được tất cả.",
         "unairedSkipped_one": "Đã bỏ qua {{count}} tập vì chưa phát sóng.",
-        "unairedSkipped_other": "Đã bỏ qua {{count}} tập vì chưa phát sóng."
+        "unairedSkipped_other": "Đã bỏ qua {{count}} tập vì chưa phát sóng.",
+        "kindEverything": "Tất cả",
+        "ev": {
+          "history_one": "{{count}} lượt xem",
+          "history_other": "{{count}} lượt xem",
+          "ratings_one": "{{count}} đánh giá",
+          "ratings_other": "{{count}} đánh giá",
+          "watchlist_one": "{{count}} mục danh sách xem",
+          "watchlist_other": "{{count}} mục danh sách xem",
+          "progress_one": "{{count}} điểm xem tiếp",
+          "progress_other": "{{count}} điểm xem tiếp",
+          "collection_one": "{{count}} mục bộ sưu tập",
+          "collection_other": "{{count}} mục bộ sưu tập"
+        },
+        "evEpisodes_one": "Mọi lượt xem của {{count}} tập",
+        "evEpisodes_other": "Mọi lượt xem của {{count}} tập",
+        "evTitles_one": "{{count}} tựa",
+        "evTitles_other": "{{count}} tựa",
+        "evNotHere_one": "{{count}} tựa không có trong trình theo dõi này",
+        "evNotHere_other": "{{count}} tựa không có trong trình theo dõi này",
+        "evOnly": "Chỉ {{kind}}",
+        "evTracker": "Tất cả trong CW Tracker",
+        "evNone": "CW Tracker không có tựa nào trong số này.",
+        "evTooMany": "Tất cả chỉ dùng được cho tối đa {{limit}} tựa mỗi lần. Hãy chọn ít tựa hơn.",
+        "evFailed": "Không thể kiểm tra các tài khoản của bạn. Hãy thử lại.",
+        "evReturns": "Lần đồng bộ tiếp theo có thể thêm lại mục này từ {{names}}.",
+        "evNoUndo": "Bạn không thể hoàn tác việc này cho {{names}}."
       }
     },
     "timeline": {
