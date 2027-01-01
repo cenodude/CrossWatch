@@ -369,7 +369,7 @@ def test_main_hub_treats_playlists_as_first_class_feature():
     assert ".lanes{grid-template-columns:repeat(6,minmax(0,1fr))}" in css
     assert ".lanes>.lane-size-large{grid-column:span 3}" in css
     assert ".lanes>.lane-size-small{grid-column:span 2}" in css
-    assert 'lane-size-${feat.layout.size}' in main
+    assert 'lane-size-${feat.size}' in main
 
 
 def test_insights_settings_enables_playlist_statistics():

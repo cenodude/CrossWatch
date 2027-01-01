@@ -1,6 +1,6 @@
 /* assets/js/downloads/library-view.js */
 /* CrossWatch - Library tab markup */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { T, P, button, chips, cover, data, emptyState, esc, icon, markText, number, sizeText, tileTags, when } from "./view.js";
 
@@ -96,7 +96,7 @@ function field(name, current, choices) {
 
 const unique = (names) => [...new Map(names.filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b)).map((name) => [name, name]);
 
-export function filterSheet({ filters, choices, shows, personal, total, saved, current }) {
+export function filterSheet({ filters, choices, shows, personal, pick = false, total, saved, current }) {
   const found = {
     quality: unique(choices.flatMap((row) => row.quality.map((entry) => entry.name))), tag: unique(choices.flatMap((row) => row.tags)), folder: unique(choices.flatMap((row) => row.folders)),
   };
@@ -104,7 +104,7 @@ export function filterSheet({ filters, choices, shows, personal, total, saved, c
   const group = (title, names) => `<section class="dlc-lib-fields"><h3>${esc(title)}</h3>${names.filter((name) => !found[name] || found[name].length > 1 || filters[name]).map((name) => field(name, filters[name] || "", found[name] || VALUES[name].map((value) => [value, valueText(name, value)]))).join("")}</section>`;
   const kept = saved.length ? `<section class="cw-hub-records dlc-lib-fields"><h3>${esc(L("saved"))}</h3>${chips("lib-preset", saved.map((row) => ({ value: String(row.id), text: row.name })), current ? String(current.id) : "", L("saved"))}</section>` : "";
   return `<article class="dlc-sheet"><div class="dlc-sheet-head"><h2 tabindex="-1">${esc(T("common.labels.filters"))}</h2><button type="button" class="cw-tool-close" data-act="sheet-close" aria-label="${esc(T("common.actions.close"))}">${icon("close")}</button></div>
-    <div class="dlc-sheet-body">${kept}${group(L("onServers"), FROM_SERVER.filter((name) => shows || !SHOWS.includes(name)))}${personal ? group(L("fromYou"), PERSONAL) : ""}</div>
+    <div class="dlc-sheet-body">${pick ? button("lib-pick", "checklist", T("common.selection.select"), {}, { cls: "dlc-sheet-pick" }) : ""}${kept}${group(L("onServers"), FROM_SERVER.filter((name) => shows || !SHOWS.includes(name)))}${personal ? group(L("fromYou"), PERSONAL) : ""}</div>
     <footer class="dlc-sheet-foot">${button("lib-clear", "filter_alt_off", T("tracker.filters.clear"), {}, { cls: "is-first" })}<button type="button" class="cw-btn primary" data-act="sheet-close"><span data-lib-total>${esc(L("show", { count: total, n: number(total) }))}</span></button></footer></article>`;
 }
 

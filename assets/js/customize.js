@@ -539,10 +539,13 @@
   window.addEventListener("cw:layout-changed", (event) => {
     if (!dragged && event.detail.source !== "device") render();
   });
-  document.addEventListener("cw:profile-page-ready", () => {
+  const loadCovers = () => {
+    if (!window.CW?.ProfilePage) return;
     covers = window.CW.ProfilePage.covers();
     renderPreview();
-  });
+  };
+  document.addEventListener("cw:profile-page-ready", loadCovers);
+  window.addEventListener("cw:auth-state-changed", loadCovers);
   if (window.CW?.ProfilePage) covers = window.CW.ProfilePage.covers();
   document.addEventListener("cw-mobile-navigation-ready", render);
   window.addEventListener("hashchange", follow);

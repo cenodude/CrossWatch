@@ -111,7 +111,10 @@ async function fixture(t, {width = 1440, theme = 'flat-dark', preferences = {}, 
       state.requests.push(`${path}${url.search}`);
       if (state.listsFail && path === '/api/dashboard/widgets') return route.fulfill({status:500, json:{ok:false, error:'broken'}});
       let json = {ok:true, items:[], notifications:[]};
-      if (path === '/api/app-auth/status') json = {authenticated:true, configured:true, user:account};
+      if (path === '/api/app-auth/status') {
+        if (state.authDelay) await new Promise(resolve => setTimeout(resolve, state.authDelay));
+        json = {authenticated:true, configured:true, user:account};
+      }
       if (path === '/api/config/meta' || path === '/api/config') json = {exists:true, auth_configured:true, tmdb_configured:true, ui:{}, pairs:[]};
       if (path === '/api/pairs') json = [{id:'p', source:'PLEX', target:'TRAKT', enabled:true, features:Object.fromEntries(LANES.map(key => [key, {enable:true}]))}];
       if (path === '/api/insights') json = {features:Object.fromEntries(LANES.map(key => [key, {now:6, week:2, month:5, added:0, removed:0, providers:{PLEX:6, TRAKT:5, SIMKL:4}, providers_active:{PLEX:true, TRAKT:true, SIMKL:true}}])), history:[], activity:[]};
@@ -378,6 +381,16 @@ test('Customize: the preview only uses the posters of this account', async t => 
   });
   await open('/profile?again=1#customize');
   assert.equal(await page.locator('.cw-cust-pv-art img').count(), 0);
+});
+
+test('Customize: the preview shows covers when the account loads later than the page', async t => {
+  const {page, open, state} = await fixture(t, {user:{id:'u1', role:'admin'}});
+  await open('/hub');
+  await settled(page);
+  await page.waitForTimeout(500);
+  state.authDelay = 700;
+  await open('/profile#customize');
+  for (const key of ['continue', 'upnext', 'airing', 'watchlist']) await page.locator(`.cw-cust-pv-art[data-art="${key}"] img`).first().waitFor();
 });
 
 test('Phone: the layout is separate from desktop', async t => {
@@ -1212,4 +1225,22 @@ test('Hub: a premiere in compact Airing soon opens its title and the rows say th
   await page.locator('#profile-airing-premieres').click();
   await page.getByRole('menuitem').first().click();
   await page.locator('[role="dialog"]').locator('visible=true').first().waitFor();
+});
+
+for (const width of [320, 360, 390]) test(`Phone ${width}: the time card in Up Next fits the screen`, async t => {
+  const {page, open} = await fixture(t, {width, shows:SHOWS, returning:RETURNING});
+  await open('/hub#upnext');
+  await page.locator('#profile-upnext-planner .cw-un-planner-actions .cw-btn').first().waitFor();
+  assert.equal(await overflow(page), false);
+  const outside = await page.locator('#profile-upnext-planner > *').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().right > node.parentElement.getBoundingClientRect().right).length);
+  assert.equal(outside, 0);
+});
+
+test('Hub: wide Artwork pictures keep the top in view and Default stays centred', async t => {
+  const {page, open} = await fixture(t, {preferences:{layout:{desktop:{hub_overview:{style:{watchlist:'artwork'}}}}}});
+  await open('/hub');
+  await settled(page);
+  const place = selector => page.locator(selector).first().evaluate(node => getComputedStyle(node).objectPosition);
+  assert.equal(await place(`${HOSTS.watchlist} .cw-ov-art img`), '50% 20%');
+  assert.equal(await place(`${HOSTS.continue} .cw-cw-art img`), '50% 50%');
 });

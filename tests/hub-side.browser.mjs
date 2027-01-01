@@ -26,10 +26,10 @@ const titles = {
     scrobble:null, ratings:{rating:null, present:[], missing:[ref("TRAKT")]}, watchlist:{count:1, present:[ref("TRAKT")], missing:[ref("SIMKL")]}, collection:null, plays:[6, 5, 4, 3, 2, 1].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400}))},
 };
 
-async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, downloads = [], held = {}, feeds = [ref("SIMKL"), ref("PLEX")]} = {}) {
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, motion = false, downloads = [], held = {}, feeds = [ref("SIMKL"), ref("PLEX")]} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
+  const page = await browser.newPage({viewport:{width, height}, reducedMotion:motion ? "no-preference" : "reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -545,6 +545,205 @@ test("phones open the block as a drawer from the edge tab, a swipe or the card m
   await side.waitFor({state:"hidden"});
   await backdrop.waitFor({state:"hidden"});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+async function finger(page) {
+  const client = await page.context().newCDPSession(page);
+  const send = (type, x, y) => client.send("Input.dispatchTouchEvent", {type, touchPoints:type === "touchEnd" ? [] : [{x, y}]});
+  return {
+    down:(x, y) => send("touchStart", x, y),
+    up:() => send("touchEnd"),
+    pair:(one, two) => client.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[one, two].map(([x, y], id) => ({x, y, id}))}),
+    async move(from, to, steps = 8, wait = 16) {
+      for (let step = 1; step <= steps; step += 1) {
+        await send("touchMove", from[0] + (to[0] - from[0]) * step / steps, from[1] + (to[1] - from[1]) * step / steps);
+        await page.waitForTimeout(wait);
+      }
+    },
+  };
+}
+
+const phone = {width:390, height:844, touch:true};
+const hintSaved = page => page.evaluate(() => localStorage.getItem("cw.hub.side_hint.v1"));
+const sideLeft = page => page.evaluate(() => { const node = document.getElementById("profile-side"); return node.hidden ? innerWidth : Math.round(node.getBoundingClientRect().left); });
+const peeking = page => page.waitForFunction(() => { const node = document.getElementById("profile-side"); return !node.hidden && node.inert && node.getBoundingClientRect().left < innerWidth - 50; });
+const resting = page => page.waitForFunction(() => document.getElementById("profile-side").hidden);
+
+test("phones show once that the side panel slides in, until the screen is touched", async t => {
+  const {page, panel, count} = await fixture(t, {...phone, motion:true});
+  await peeking(page);
+  assert.equal(await panel.locator(".cw-hist-card").evaluateAll(nodes => nodes.filter(node => node.getAnimations().length).length), 1);
+  assert.equal(await page.locator(".cw-side-backdrop").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await snapshot(page, "hint");
+  await page.waitForFunction(() => document.getElementById("profile-side").getAnimations()[0].currentTime > 3600);
+  assert.equal(await hintSaved(page), null);
+  await card(panel, 1).tap();
+  await resting(page);
+  assert.equal(await hintSaved(page), "1");
+  assert.deepEqual((await calls(page)).map(call => call.opened), ["You Can See Everything"]);
+  assert.equal(count("/api/profile/title"), 0);
+  assert.equal(await panel.locator(".cw-hist-card").evaluateAll(nodes => nodes.filter(node => node.getAnimations().length || getComputedStyle(node).translate !== "none").length), 0);
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator("#profile-side").isVisible(), false);
+});
+
+test("a hint that was cut short does not count and comes back on the next tab", async t => {
+  const {page, panel} = await fixture(t, {...phone, motion:true});
+  await peeking(page);
+  await panel.locator(".cw-hub-records-toolbar").dispatchEvent("pointerdown");
+  await resting(page);
+  assert.equal(await hintSaved(page), null);
+  await page.waitForTimeout(1300);
+  assert.equal(await page.locator("#profile-side").isVisible(), false);
+  await page.evaluate(() => { location.hash = "ratings"; });
+  await page.locator("#profile-panel-ratings .cw-hist-card").first().waitFor();
+  await peeking(page);
+});
+
+test("a tap on the peeking panel opens it for the title that moved", async t => {
+  const {page, side} = await fixture(t, {...phone, motion:true});
+  await peeking(page);
+  const touch = await finger(page);
+  await touch.down(380, 420);
+  await touch.up();
+  await side.getByRole("button", {name:/Season 29/}).waitFor();
+  assert.equal(await side.evaluate(node => node.inert), false);
+  assert.equal(await hintSaved(page), "1");
+  assert.deepEqual(await calls(page), []);
+});
+
+test("the hint stays away with a mouse, on wide screens and after the panel was opened", async t => {
+  const mouse = await fixture(t, {width:1000, motion:true});
+  await mouse.page.waitForTimeout(1500);
+  assert.equal(await mouse.page.evaluate(() => document.querySelector(".cw-side-grab").getAnimations().length), 0);
+  assert.equal(await mouse.side.isVisible(), false);
+  const used = await fixture(t, {...phone, motion:true});
+  await used.page.locator(".cw-side-grab").tap();
+  await used.side.getByText("Accounts", {exact:true}).waitFor();
+  assert.equal(await hintSaved(used.page), "1");
+});
+
+test("without motion only the handle softly lights up", async t => {
+  const {page, side} = await fixture(t, phone);
+  await page.waitForFunction(() => document.querySelector(".cw-side-grab").getAnimations().length === 1);
+  assert.equal(await side.isVisible(), false);
+});
+
+test("the side panel follows the finger both ways and a flick back cancels", async t => {
+  const {page, panel, side} = await fixture(t, {...phone, motion:true});
+  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  const touch = await finger(page);
+  const box = await panel.locator(".cw-hist-card").nth(0).boundingBox();
+  const y = box.y + box.height / 2;
+  await touch.down(330, y);
+  await touch.move([330, y], [230, y]);
+  assert.equal(await sideLeft(page), 290);
+  await snapshot(page, "pull");
+  assert.equal(await side.evaluate(node => node.inert && node.getAttribute("aria-modal")), null);
+  await touch.move([230, y], [300, y], 3, 8);
+  await touch.up();
+  await resting(page);
+  await touch.down(330, y);
+  await touch.move([330, y], [180, y]);
+  await touch.up();
+  await side.getByRole("button", {name:"Back to accounts"}).waitFor();
+  await page.waitForFunction(() => !document.getElementById("profile-side").style.transform);
+  const left = await sideLeft(page);
+  await touch.down(200, 500);
+  await touch.move([200, 500], [260, 500]);
+  assert.equal(await sideLeft(page), left + 60);
+  await touch.move([260, 500], [210, 500], 3, 8);
+  await touch.up();
+  await page.waitForFunction(() => !document.getElementById("profile-side").style.transform);
+  assert.equal(await sideLeft(page), left);
+  await touch.down(200, 500);
+  await touch.move([200, 500], [320, 500]);
+  await touch.up();
+  await resting(page);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("cw-side-drawer-open")), false);
+  assert.deepEqual((await calls(page)).filter(call => call.opened), []);
+});
+
+test("a swipe never leaves the panel halfway: second finger, refreshed list, refreshed panel", async t => {
+  const {page, panel, side} = await fixture(t, {...phone, motion:true});
+  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  await page.waitForTimeout(300);
+  const touch = await finger(page);
+  const settled = (shut) => page.waitForFunction((shut) => { const node = document.getElementById("profile-side"); return shut ? node.hidden && document.querySelector(".cw-side-backdrop").hidden : !node.hidden && !node.inert && !node.style.transform; }, shut, {timeout:2000});
+  const box = await panel.locator(".cw-hist-card").nth(0).boundingBox();
+  const y = box.y + box.height / 2;
+  await touch.down(330, y);
+  await touch.move([330, y], [250, y]);
+  await touch.pair([250, y], [100, y]);
+  await touch.up();
+  await settled(true);
+  await touch.down(330, y);
+  await touch.move([330, y], [250, y]);
+  await panel.locator("#profile-history-list").evaluate(node => { node.innerHTML = node.innerHTML; });
+  await touch.move([250, y], [240, y], 2);
+  await touch.up();
+  await settled(true);
+  await page.locator(".cw-side-grab").tap();
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  await page.waitForTimeout(450);
+  await touch.down(200, 500);
+  await touch.move([200, 500], [230, 500]);
+  await side.evaluate(node => { node.innerHTML = node.innerHTML; });
+  await touch.move([230, 500], [225, 500], 2);
+  await touch.up();
+  await settled(false);
+});
+
+test("moving the finger after a hold opened the menu does not pull the panel", async t => {
+  const {page, panel, side} = await fixture(t, {...phone, motion:true});
+  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  await page.waitForTimeout(300);
+  const touch = await finger(page);
+  const box = await panel.locator(".cw-hist-card").nth(1).locator(".cw-hist-art").boundingBox();
+  const at = [box.x + box.width / 2, box.y + box.height / 2];
+  await touch.down(...at);
+  await page.locator(".cw-card-action-menu:popover-open").waitFor();
+  await touch.move(at, [at[0] - 120, at[1]]);
+  assert.equal(await side.isVisible(), false);
+  await touch.up();
+  await page.waitForTimeout(350);
+  assert.equal(await side.isVisible(), false);
+  assert.equal(await page.locator(".cw-card-action-menu:popover-open").isVisible(), true);
+});
+
+test("the handle moves up and down after a hold, stays in view and is remembered", async t => {
+  const {page, panel, side} = await fixture(t, phone);
+  const grab = page.locator(".cw-side-grab");
+  const middle = async () => { const box = await grab.boundingBox(); return Math.round(box.y + box.height / 2); };
+  assert.ok(Math.abs(await middle() - 557) <= 2);
+  const touch = await finger(page);
+  await touch.down(382, 557);
+  await page.waitForTimeout(450);
+  assert.equal(await grab.evaluate(node => node.classList.contains("is-moving")), true);
+  await touch.move([382, 557], [370, 357]);
+  await touch.up();
+  assert.ok(Math.abs(await middle() - 357) <= 2);
+  assert.equal(await side.isVisible(), false);
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  assert.ok(Math.abs(await middle() - 357) <= 2);
+  await touch.down(382, 357);
+  await page.waitForTimeout(450);
+  await touch.move([382, 357], [382, 2]);
+  await touch.up();
+  assert.ok((await grab.boundingBox()).y >= await page.evaluate(() => document.querySelector("body > header").getBoundingClientRect().bottom));
+  await page.waitForTimeout(450);
+  await grab.tap();
+  await side.getByText("Accounts", {exact:true}).waitFor();
 });
 
 test("the card menu and the block tell what is already downloaded", async t => {
