@@ -1,5 +1,5 @@
 /* tests/dashboard-mobile-layout.test.mjs */
-/* CrossWatch dashboard layout storage isolation and recovery tests. */
+/* CrossWatch - Sync page and Hub widgets read the saved layout of the account */
 /* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,62 +8,36 @@ import vm from 'node:vm';
 import './i18n-vm-setup.mjs';
 
 const source = readFileSync(new URL('../assets/js/dashboard-widgets.js', import.meta.url), 'utf8');
-const desktopKey = 'cw.dashboardWidgets.layout.v3';
-const mobileKey = `${desktopKey}.mobile.v1`;
 
-function session(storage, mobile, profile = false) {
+function readLayout(saved, hub = false) {
   const context = vm.createContext({
-    document: {
-      readyState: 'loading',
-      getElementById: id => profile && id === 'profile-hero' ? {} : null,
-      querySelector: () => null,
+    document: {readyState: 'loading', getElementById: id => hub && id === 'profile-hero' ? {} : null, querySelector: () => null, addEventListener() {}},
+    window: {
+      matchMedia: () => ({matches: false}),
+      dispatchEvent() {},
       addEventListener() {},
+      CW: saved && {UILayout: {get: (device, surface) => saved[surface], hidden: (surface, key) => !!saved[surface]?.hidden?.includes(key)}},
     },
-    window: {matchMedia: () => ({matches: mobile}), dispatchEvent() {}},
-    localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
+    localStorage: {getItem: () => null, setItem() {}},
     CustomEvent: class {},
   });
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.layoutTest = {readLayout, saveLayout, resetLayout};})();'), context);
-  return context.window.layoutTest;
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.layoutTest = readLayout;})();'), context);
+  return JSON.parse(JSON.stringify(context.window.layoutTest()));
 }
 
-test('mobile starts with the existing layout and saves independently of desktop', () => {
-  const stored = JSON.stringify({history: {hidden: true}, scrobble: {hidden: false}});
-  const storage = new Map([[desktopKey, stored]]);
-  const mobile = session(storage, true);
-  const layout = mobile.readLayout();
-  assert.equal(layout.history.hidden, true);
-  layout.scrobble.hidden = true;
-  mobile.saveLayout(layout);
-  assert.equal(storage.get(desktopKey), stored);
-  assert.equal(session(storage, true).readLayout().scrobble.hidden, true);
-  assert.equal(session(storage, false).readLayout().scrobble.hidden, false);
+test('the Sync page uses the saved order, sizes, views and hidden widgets', () => {
+  const layout = readLayout({sync_widgets: {order: ['history', 'watchlist', 'ratings', 'scrobble'], hidden: ['scrobble'], size: {history: 'wide'}, view: {history: 'posters'}}});
+  assert.deepEqual(layout.history, {order: 0, size: 'wide', view: 'posters', hidden: false});
+  assert.deepEqual(layout.watchlist, {order: 1, size: 'large', view: 'cards', hidden: false});
+  assert.equal(layout.scrobble.hidden, true);
 });
 
-test('reset recovers all hidden mobile widgets without changing desktop', () => {
-  const storage = new Map();
-  const mobile = session(storage, true);
-  const layout = mobile.readLayout();
-  for (const row of Object.values(layout)) row.hidden = true;
-  mobile.saveLayout(layout);
-  mobile.resetLayout();
-  assert(Object.values(session(storage, true).readLayout()).every(row => !row.hidden));
-  assert.equal(storage.has(desktopKey), false);
-  assert.equal(storage.has(mobileKey), true);
-});
-
-test('invalid stored mobile data falls back to usable defaults', () => {
-  const storage = new Map([[mobileKey, '{broken']]);
-  assert.equal(session(storage, true).readLayout().history.hidden, false);
-});
-
-test('the Hub overview keeps its fixed layout and leaves the main dashboard alone', () => {
-  const storage = new Map();
-  const profile = session(storage, true, true);
-  const layout = profile.readLayout();
+test('the Hub follows its own layout and has no watchlist widget', () => {
+  const layout = readLayout({sync_widgets: {order: [], hidden: ['history'], size: {history: 'large'}}, hub_overview: {hidden: ['ratings']}}, true);
   assert.equal(layout.watchlist, undefined);
-  layout.history.hidden = true;
-  profile.saveLayout(layout);
-  assert.equal(session(storage, true).readLayout().history.hidden, false);
-  assert.equal(session(storage, true, true).readLayout().history.hidden, false);
+  assert.deepEqual([layout.history.hidden, layout.history.size, layout.ratings.hidden], [false, 'small', true]);
+});
+
+test('without a saved layout every widget is shown', () => {
+  assert.equal(Object.values(readLayout(null)).some(row => row.hidden), false);
 });

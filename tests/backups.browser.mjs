@@ -1,6 +1,6 @@
 /* tests/backups.browser.mjs */
 /* CrossWatch - Backup selections, recovery review and themed page checks */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -125,7 +125,7 @@ test('unsaved encryption edits survive returning and become clean after saving',
 
 test('backs up only selected contents and tracker instances',async t=>{
   const {page,writes}=await fixture(t);
-  await page.getByText('Settings, connections, sync state, mappings, blocks and custom anime rules.',{exact:true}).waitFor();
+  await page.getByText('Settings, connections, sync state, mappings, ignored items and custom anime rules.',{exact:true}).waitFor();
   await page.getByLabel('CrossWatch application',{exact:true}).uncheck();
   await page.getByLabel('Saved captures',{exact:true}).uncheck();
   await page.getByLabel('All trackers',{exact:true}).uncheck();

@@ -100,9 +100,6 @@
       "requests": "Yêu cầu của tôi"
     },
     "mobile": {
-      "shortcutsTitle": "Lối tắt điều hướng",
-      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa ba lối tắt cho trình duyệt này.",
-      "shortcutsHintBasic": "Thêm và Hồ sơ luôn cố định. Thêm tối đa ba lối tắt cho trình duyệt này.",
       "shortcutLabel": "Lối tắt {{n}}",
       "noShortcut": "Không có",
       "menu": "Trình đơn",
@@ -302,19 +299,12 @@
       "latestRatings": "Đánh giá mới nhất",
       "refreshLatestRatings": "Làm mới đánh giá mới nhất",
       "refreshRecentScrobble": "Làm mới ghi nhận lượt xem gần đây",
-      "switchCompact": "Chuyển {{name}} sang chế độ gọn",
-      "switchHorizontal": "Chuyển {{name}} sang chế độ ngang",
-      "switchPoster": "Chuyển {{name}} sang dạng áp phích",
-      "switchMediaCard": "Chuyển {{name}} sang dạng thẻ nội dung",
-      "switchGrid": "Chuyển {{name}} sang dạng lưới",
       "route": "Tuyến: {{route}}",
       "source": "Nguồn: {{name}}",
       "sinks": "Đích nhận: {{list}}",
       "noScrobbleRoute": "Không có tuyến ghi nhận lượt xem",
       "noScrobbleSinks": "Không có đích nhận ghi nhận lượt xem",
       "rated": "Đánh giá {{value}}",
-      "mobileHint": "Chọn những gì hiển thị trên bảng điều khiển di động của thiết bị này. Cài đặt máy tính được giữ riêng.",
-      "mainHint": "Tiện ích nội dung có trong Trung tâm nội dung của tôi. Trang Đồng bộ hiển thị hoạt động đồng bộ của bạn.",
       "empty": {
         "historyTitle": "Chưa có lịch sử",
         "historyCopy": "Các mục đã xem sẽ xuất hiện ở đây.",
@@ -327,21 +317,9 @@
         "errorTitle": "Không thể tải tiện ích này",
         "errorCopy": "Hãy thử làm mới lại sau ít phút."
       },
-      "menu": {
-        "customize": "Tùy chỉnh tiện ích",
-        "showAll": "Hiển thị tất cả tiện ích",
-        "reset": "Đặt lại bố cục tiện ích"
-      },
       "mobile": {
         "syncResults": "Kết quả đồng bộ",
-        "syncResultsHint": "Danh sách xem, đánh giá, lịch sử và các thẻ kết quả đồng bộ khác",
-        "providerStats": "Thống kê dịch vụ",
-        "providerStatsHint": "Tổng số theo dịch vụ và bộ chọn tính năng",
-        "reset": "Đặt lại tiện ích di động"
-      },
-      "watchlist": {
-        "empty": "Không có nội dung danh sách xem",
-        "disabled": "Đã tắt trong cài đặt chính"
+        "providerStats": "Thống kê dịch vụ"
       },
       "details": {
         "loading": "Đang tải chi tiết...",
@@ -366,10 +344,6 @@
         "scrobble": "Không thể tải ghi nhận lượt xem gần đây."
       },
       "loadMoreFailed": "Không thể tải thêm mục.",
-      "shrink": "Thu nhỏ {{name}}",
-      "enlarge": "Phóng to {{name}}",
-      "showNamed": "Hiện {{name}}",
-      "hideNamed": "Ẩn {{name}}",
       "providers": "Dịch vụ"
     },
     "pages": {
@@ -392,19 +366,6 @@
       "more": "+{{count}} nữa",
       "showRecent": "Hiển thị mục gần đây",
       "noItems": "Không có mục nào."
-    },
-    "layout": {
-      "unhide_one": "Bỏ ẩn {{count}} khối đã ẩn",
-      "unhide_other": "Bỏ ẩn {{count}} khối đã ẩn",
-      "dragLane": "Kéo để sắp xếp lại {{name}}",
-      "makeLarge": "Phóng to {{name}}",
-      "makeSmall": "Thu nhỏ {{name}}",
-      "hideLane": "Ẩn {{name}}",
-      "hiddenBlocks": "Các khối đã ẩn",
-      "tools": "Công cụ bố cục",
-      "toolsActions": "Thao tác bố cục",
-      "noHidden": "Không có khối nào bị ẩn",
-      "unhideAll": "Bỏ ẩn tất cả khối"
     },
     "lanes": {
       "awaiting": "Đang chờ kết quả…",
@@ -777,7 +738,6 @@
         "playingCardHint": "Hiển thị một thẻ nhỏ với nội dung bạn đang xem.",
         "quickAdd": "Nút thêm nhanh",
         "quickAddHint": "Hiển thị lối tắt để tự thêm nội dung bạn đã xem.",
-        "intro": "Chọn cách hiển thị nội dung.",
         "historyRows": "Lịch sử gần đây",
         "ratingsRows": "Đánh giá mới nhất",
         "scrobbleRows": "Ghi nhận lượt xem gần đây",
@@ -1903,11 +1863,75 @@
       "group": "Hiện tựa theo nhóm",
       "saved": "Đã lưu. Phần so sánh dùng cài đặt của bạn."
     },
-    "hubTabs": {
-      "button": "Chọn thẻ",
-      "title": "Thẻ hiển thị",
-      "intro": "Chọn các thẻ mà Hub hiển thị. Tổng quan luôn được hiển thị và liên kết vẫn mở được các thẻ đã ẩn.",
-      "saved": "Đã lưu. Hub hiển thị các thẻ đã chọn."
+    "customize": {
+      "title": "Tùy chỉnh",
+      "layout": "Bố cục",
+      "device": "Thiết bị",
+      "desktop": "Máy tính",
+      "phone": "Điện thoại",
+      "count": "{{shown}} trên {{total}}",
+      "tabs": "Các tab Hub",
+      "navigation": "Điều hướng trên điện thoại",
+      "presets": "Mẫu bố cục",
+      "preset": {
+        "watching": "Đang xem",
+        "tracking": "Theo dõi",
+        "minimal": "Tối giản"
+      },
+      "labels": {
+        "title": "Nhãn",
+        "default": "Mặc định",
+        "both": "Biểu tượng và chữ",
+        "icons": "Chỉ biểu tượng"
+      },
+      "blockMenu": "Tùy chọn cho {{name}}",
+      "moveUp": "Lên",
+      "moveDown": "Xuống",
+      "moveUpNamed": "Chuyển {{name}} lên",
+      "moveDownNamed": "Chuyển {{name}} xuống",
+      "hidden": "Đã ẩn {{name}}",
+      "empty": "Chưa có gì để hiển thị",
+      "applied": "Đã áp dụng bố cục {{name}}",
+      "copyTo": {
+        "phone": "Sao chép sang điện thoại",
+        "desktop": "Sao chép sang máy tính"
+      },
+      "copied": {
+        "phone": "Đã sao chép sang điện thoại",
+        "desktop": "Đã sao chép sang máy tính"
+      },
+      "resetDone": "Đã đặt lại bố cục {{device}}",
+      "saveFailed": "Không thể lưu. Đã khôi phục bố cục trước đó.",
+      "short": {
+        "list": "Danh sách",
+        "grid": "Lưới",
+        "timeline": "Thời gian",
+        "filter": "Lọc"
+      },
+      "page": "Trang",
+      "size": {
+        "small": "Nhỏ",
+        "wide": "Rộng",
+        "large": "Lớn"
+      },
+      "view": {
+        "posters": "Áp phích",
+        "media": "Ảnh ngang"
+      },
+      "sizeNamed": "Kích thước của {{name}}",
+      "viewNamed": "Kiểu xem của {{name}}",
+      "styleNamed": "Kiểu của {{name}}",
+      "style": {
+        "title": "Kiểu",
+        "compact": "Gọn",
+        "default": "Mặc định",
+        "artwork": "Hình ảnh"
+      },
+      "look": {
+        "title": "Ảnh bìa và hàng",
+        "covers": "Số ảnh bìa mỗi hàng",
+        "overview": "Hàng trong Tổng quan"
+      }
     },
     "journal": {
       "summary": "Tóm tắt lịch sử",

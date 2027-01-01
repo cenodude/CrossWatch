@@ -1,6 +1,6 @@
 /* assets/helpers/watchlist-preview.js */
 /* Extracted watchlist preview/wall UI from core.js */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -553,7 +553,7 @@
     const msg = document.getElementById("wall-msg");
     const row = document.getElementById("poster-row");
     if (!card || !msg || !row) return false;
-    if (!isOnMain() || profileWatchlistWidgetHidden()) return false;
+    if (!isOnMain() || watchlistWidgetHidden()) return false;
     const cached = readWallCache();
     if (!cached?.items?.length) return false;
     card.classList.remove("hidden");
@@ -806,7 +806,7 @@
     const row = document.getElementById("poster-row");
     if (!card || !msg || !row) return;
     if (!isOnMain()) { hidePreviewCard(card, row, msg, { preserve: true }); return; }
-    if (profileWatchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
+    if (watchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
 
     const myReq = ++wallReqSeq;
     const refreshVersion = window.__cwWallPreviewDirtyVersion;
@@ -836,7 +836,7 @@
       const gate = await previewGate();
       if (myReq !== wallReqSeq) return false;
       if (!isOnMain()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
-      if (profileWatchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
+      if (watchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
       if (!gate.allowed) {
         clearWallCache();
         hidePreviewCard(card, row, msg);
@@ -849,7 +849,7 @@
       const data = wallResult.data;
       if (myReq !== wallReqSeq) return false;
       if (!isOnMain()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
-      if (profileWatchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
+      if (watchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
       if (data?.not_modified && cached?.items?.length) {
         markPreviewClean(refreshVersion);
         return renderWall(row, msg, cached.items, cached.last_sync_epoch || 0, { preserveIfSame: true, total: cached.total ?? null });
@@ -916,8 +916,8 @@
     return !!document.getElementById("tab-main")?.classList.contains("active");
   }
 
-  function profileWatchlistWidgetHidden() {
-    return !!document.getElementById("profile-hero");
+  function watchlistWidgetHidden() {
+    return !!document.getElementById("profile-hero") || !!window.CW?.UILayout?.hidden("sync_widgets", "watchlist", "desktop");
   }
 
   async function isWatchlistPreviewAllowed() {
@@ -941,7 +941,7 @@
         hidePreviewCard(card, row, msg, { preserve: true });
         return false;
       }
-      if (profileWatchlistWidgetHidden()) {
+      if (watchlistWidgetHidden()) {
         hidePreviewCard(card, row, msg, { preserve: true });
         return false;
       }
@@ -962,7 +962,7 @@
         hidePreviewCard(card, row, msg, { preserve: true });
         return false;
       }
-      if (profileWatchlistWidgetHidden()) {
+      if (watchlistWidgetHidden()) {
         hidePreviewCard(card, row, msg, { preserve: true });
         return false;
       }
@@ -983,7 +983,7 @@
       if (!card) return false;
 
       if (!isOnMain()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
-      if (profileWatchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
+      if (watchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }
       card.classList.remove("hidden");
       const rendered = hasRenderedWall(row);
       if (msg && !window.wallLoaded && !rendered) {
@@ -1026,7 +1026,7 @@
     const card = document.getElementById("placeholder-card");
     const row = document.getElementById("poster-row");
     const msg = document.getElementById("wall-msg");
-    if (card && row && msg && isOnMain() && !profileWatchlistWidgetHidden()) {
+    if (card && row && msg && isOnMain() && !watchlistWidgetHidden()) {
       card.classList.remove("hidden");
       setWallEmpty(row, msg, T("library.wall.noItems"));
       return true;

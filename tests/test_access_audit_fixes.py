@@ -894,13 +894,13 @@ def test_user_shapes_expose_created_at_and_preferences() -> None:
 
     managed = _public_user("a" * 32, {"username": "Pascal", "created_at": 1770000000, "preferences": {"quick_add": False}})
     assert managed["created_at"] == 1770000000
-    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
+    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
     admin = _admin_identity({"username": "admin", "created_at": 1760000000})
     assert admin["created_at"] == 1760000000
-    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
+    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
-    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
+    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
 
 def test_managed_user_creation_stamps_created_at() -> None:
@@ -951,22 +951,14 @@ def test_profile_page_hosts_the_main_widget_grid() -> None:
     assert "cwIsAuthSetupPending" in html
 
 
-def test_profile_widget_layout_is_stored_separately_from_main() -> None:
+def test_hub_overview_has_no_watchlist_preview_of_its_own() -> None:
     import pathlib
 
     js = english_source(pathlib.Path("assets/js/dashboard-widgets.js").read_text(encoding="utf-8"))
     preview_js = english_source(pathlib.Path("assets/helpers/watchlist-preview.js").read_text(encoding="utf-8"))
     assert 'const ON_PROFILE_PAGE = !!document.getElementById("profile-hero");' in js
-    assert 'ON_PROFILE_PAGE ? "cw.profileWidgets.layout.v3" : "cw.dashboardWidgets.layout.v3"' in js
-    assert 'const ALL_WIDGETS = [' in js
     assert 'const WIDGETS = ON_PROFILE_PAGE ? ALL_WIDGETS.filter((widget) => widget.key !== "watchlist") : ALL_WIDGETS;' in js
-    assert 'watchlist: { order: 0, size: "large", span: 1, view: "icon", horizontalView: "media", hidden: false }' in js
-    assert 'ratings: { order: 2, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false }' in js
-    reset_branch = js[js.index('} else if (action === "reset") {'):js.index("markWidgetsDirty(0);", js.index('} else if (action === "reset") {'))]
-    assert "customizeOpen = false;" in reset_branch
-    assert "function profileWatchlistWidgetHidden()" in preview_js
-    assert "return !!document.getElementById(\"profile-hero\");" in preview_js
-    assert "if (profileWatchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }" in preview_js
+    assert "if (watchlistWidgetHidden()) { hidePreviewCard(card, row, msg, { preserve: true }); return false; }" in preview_js
 
 
 # Profile page rebuild: hero, layout, preferences
@@ -1000,7 +992,7 @@ def test_profile_overview_has_media_sections_and_statistics() -> None:
     assert "Recently added to watchlist" in html
     assert 'id="profile-activity"' in html
     assert 'id="profile-hub-summary"' in html
-    assert 'class="cw-hub-secondary"' in html
+    assert 'class="cw-hub-blocks"' in html
     # the old duplicated blocks are gone, the Main widget grid took over
     assert 'id="profile-history"' not in html
     assert 'id="profile-ratings"' not in html
@@ -1078,33 +1070,7 @@ def test_services_chip_counts_connected_instances_only() -> None:
     assert "providerCount(" not in js
 
 
-# Continue Watching card + widget layout controls
-def test_widget_layout_toolbar_offers_reset() -> None:
-    import pathlib
-
-    js = english_source(pathlib.Path("assets/js/dashboard-widgets.js").read_text(encoding="utf-8"))
-    body = js[js.index("function updateLayoutToolbar()"):js.index("function ensureLayoutToolbar()")]
-    assert "card.prepend(bar)" in body
-    assert "if (!ON_PROFILE_PAGE)" not in body
-    assert '"reset"' in js
-    for action in ("customize", "show-all", "reset"):
-        assert f'["{action}"' in js or f'"{action}",' in js
-
-
-def test_widget_layout_controls_are_available_on_main_too() -> None:
-    import pathlib
-
-    js = english_source(pathlib.Path("assets/js/dashboard-widgets.js").read_text(encoding="utf-8"))
-    css = pathlib.Path("assets/crosswatch.css").read_text(encoding="utf-8")
-    body = js[js.index("function ensureWidgetControls()"):js.index("function syncControlIcons()")]
-
-    assert "querySelectorAll(\".cw-dash-layout-controls\").forEach((node) => node.remove())" not in body
-    assert "if (!ON_PROFILE_PAGE)" not in body
-    assert ".cw-dash-layout-controls{position:absolute;right:104px" in css
-    assert "display:flex;align-items:center;gap:10px" in css
-    assert "#placeholder-card .cw-dash-layout-controls{right:104px" in css
-
-
+# Continue Watching card
 def test_profile_widget_items_open_the_profile_preview_drawer() -> None:
     import pathlib
 
@@ -1126,7 +1092,7 @@ def test_profile_widgets_adopt_the_profile_card_style() -> None:
     theme = pathlib.Path("assets/css/page-theme.css").read_text(encoding="utf-8")
     pages = pathlib.Path("assets/css/pages.css").read_text(encoding="utf-8")
     assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-widget{" in theme
-    assert "body.cw-profile-page #dashboard-widgets-card{--cw-widget-cols:3" in pages
+    assert '.cw-hub-blocks>[data-w="third"]{flex-basis:calc((100% - 40px)/3 - 1px)}' in pages
 
 
 def test_profile_widget_skin_is_scoped_and_unmuted() -> None:
@@ -1183,8 +1149,7 @@ def test_main_dashboard_styles_are_not_touched() -> None:
     import pathlib
 
     main_css = pathlib.Path("assets/crosswatch.css").read_text(encoding="utf-8")
-    assert main_css.count("cw-profile-page") == 1
-    assert "body:not(.cw-profile-page) .cw-dashboard-layout-toolbar{display:none}" in main_css
+    assert "cw-profile-page" not in main_css
 
 
 def test_settings_interface_limits_read_only_users_to_display_preferences() -> None:

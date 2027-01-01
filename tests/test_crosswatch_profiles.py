@@ -2242,7 +2242,8 @@ def test_profile_media_rows_fall_back_to_poster_art() -> None:
     assert 'const cover = poster(item, "w342");' in timeline
     assert 'const art = watchlistPreviewArt(item, "w300") || cover;' in timeline
     assert "backdrop(item)" not in timeline
-    rows = js[js.index("function mediaRowPoster(item)"):js.index("const mediaRowLabel =")]
+    rows = js[js.index("const coverArt = (item)"):js.index("const mediaRowLabel =")]
+    assert "return coverArt(item);" in rows
     assert "this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'" in rows
     assert 'const src = watchlistPreviewArt(item, "w300");' in rows
 
@@ -2257,12 +2258,6 @@ def test_watchlist_widget_hides_stacked_meta_everywhere() -> None:
     assert '<small class="wl-meta-stacked-updated">${TH("updated {{when}}", {when: timeLabel})}</small>' in helper
     assert "#placeholder-card .poster .cap small.wl-meta-stacked,#placeholder-card .poster .cap small.wl-meta-stacked-updated{display:none !important}" in shared_css
     assert "wl-meta-stacked" not in css
-
-
-def test_dashboard_layout_tools_are_profile_page_only() -> None:
-    shared_css = Path("assets/crosswatch.css").read_text("utf-8")
-
-    assert "body:not(.cw-profile-page) .cw-dashboard-layout-toolbar{display:none}" in shared_css
 
 
 def test_overview_profile_helper_locks_managed_shell_to_profile() -> None:

@@ -1,6 +1,6 @@
 /* assets/helpers/airing-card.js */
 /* CrossWatch - Shared airing episode watch status cards */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -31,10 +31,10 @@
     return `data-airing-key="${esc(row.key)}" data-airing-episodes="${esc(JSON.stringify(row.season_progress?.episodes || []))}" data-airing-season="${esc(row.season)}" data-airing-episode="${esc(row.episode)}"`;
   }
 
-  function render(row, {image = "", dateHtml, label, openAttributes, ariaLabel, title = row.title}) {
+  function render(row, {image = "", dateHtml, label, openAttributes, ariaLabel, title = row.title, logo = ""}) {
     const art = image ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async">` : "";
     return `<article class="trk-calendar-release cw-airing-card" ${attributes(row)}>
-      <div class="cw-airing-turn"><button type="button" class="cw-airing-face cw-airing-front" data-airing-flip aria-expanded="false" aria-label="${TH("library.airing.showStatus", {label: ariaLabel})}">${art}<span class="trk-calendar-date">${dateHtml}<span class="trk-calendar-label">${esc(label)}</span><span class="cw-airing-hint">${icon("flip")}</span></span><span class="trk-calendar-copy"><strong>${esc(title)}</strong><span>${esc([`S${pad(row.season)} · E${pad(row.episode)}`, row.episode_title].filter(Boolean).join(" · "))}</span></span></button>
+      <div class="cw-airing-turn"><button type="button" class="cw-airing-face cw-airing-front" data-airing-flip aria-expanded="false" aria-label="${TH("library.airing.showStatus", {label: ariaLabel})}">${art}<span class="trk-calendar-date">${dateHtml}<span class="trk-calendar-label">${esc(label)}</span><span class="cw-airing-hint">${icon("flip")}</span></span><span class="trk-calendar-copy">${logo}<strong>${esc(title)}</strong><span>${esc([`S${pad(row.season)} · E${pad(row.episode)}`, row.episode_title].filter(Boolean).join(" · "))}</span></span></button>
       ${back(row, {image, openAttributes, title})}</div></article>`;
   }
 

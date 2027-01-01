@@ -1,6 +1,6 @@
 /* assets/js/dashboard-widgets.js */
 /* CrossWatch dashboard media widgets */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -52,10 +52,7 @@
     error: { title: T("dashboard.widgets.empty.errorTitle"), copy: T("dashboard.widgets.empty.errorCopy") },
   };
   const ON_PROFILE_PAGE = !!document.getElementById("profile-hero");
-  const LAYOUT_KEY = ON_PROFILE_PAGE ? "cw.profileWidgets.layout.v3" : "cw.dashboardWidgets.layout.v3";
   const mobileViewport = window.matchMedia("(max-width: 760px)");
-  const mobileLayoutKey = `${LAYOUT_KEY}.mobile.v1`;
-  let layoutKey = mobileViewport.matches ? mobileLayoutKey : LAYOUT_KEY;
   const SETTINGS_KEY = "cw.dashboardWidgets.settings.v1";
   const DATA_CACHE_KEY = ON_PROFILE_PAGE ? "cw.profileWidgets.data.v1" : "cw.dashboardWidgets.data.v1";
   const ALL_WIDGETS = [
@@ -66,17 +63,7 @@
   ];
   const WIDGETS = ON_PROFILE_PAGE ? ALL_WIDGETS.filter((widget) => widget.key !== "watchlist") : ALL_WIDGETS;
   const WIDGET_KEYS = WIDGETS.map((widget) => widget.key);
-  const DEFAULT_LAYOUT = {
-    watchlist: { order: 0, size: "large", span: 1, view: "icon", horizontalView: "media", hidden: false },
-    history: { order: 1, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
-    ratings: { order: 2, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
-    scrobble: { order: 3, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
-  };
   let widgetLayout = readLayout();
-  let customizeOpen = false;
-  let dragWidgetKey = "";
-  let dragScrollFrame = 0;
-  let dragScrollDelta = 0;
   let masonryFrame = 0;
   let masonryObserver = null;
   let detailCard = null;
@@ -88,39 +75,17 @@
     return String(e?.message || e || "").includes("auth setup pending");
   }
 
-  function normalizeLayout(raw) {
-    const out = {};
-    for (const widget of WIDGETS) {
-      const base = DEFAULT_LAYOUT[widget.key];
-      const row = raw?.[widget.key] && typeof raw[widget.key] === "object" ? raw[widget.key] : {};
-      const allowedSizes = ["small", "large"];
-      out[widget.key] = {
-        order: Number.isFinite(+row.order) ? +row.order : base.order,
-        size: allowedSizes.includes(row.size) ? row.size : base.size,
-        span: +row.span === 2 ? 2 : 1,
-        view: ["grid", "icon"].includes(row.view) ? row.view : base.view,
-        horizontalView: ["media", "poster"].includes(row.horizontalView) ? row.horizontalView : base.horizontalView,
-        hidden: row.hidden === true,
-      };
-    }
-    return Object.fromEntries(
-      Object.entries(out)
-        .sort((a, b) => a[1].order - b[1].order || WIDGET_KEYS.indexOf(a[0]) - WIDGET_KEYS.indexOf(b[0]))
-        .map(([key, row], order) => [key, { ...row, order }])
-    );
-  }
-
   function readLayout() {
-    if (ON_PROFILE_PAGE) return normalizeLayout(null);
-    try { return normalizeLayout(JSON.parse(localStorage.getItem(layoutKey) || localStorage.getItem(LAYOUT_KEY) || "null")); }
-    catch { return normalizeLayout(null); }
-  }
-
-  function saveLayout(nextLayout) {
-    widgetLayout = normalizeLayout(nextLayout);
-    try { localStorage.setItem(layoutKey, JSON.stringify(widgetLayout)); } catch {}
-    window.dispatchEvent(new CustomEvent("cw:dashboard-widgets-layout-changed"));
-    applyVisibility(lastSettings || {});
+    const layout = window.CW?.UILayout;
+    const surface = ON_PROFILE_PAGE ? "hub_overview" : "sync_widgets";
+    const saved = ON_PROFILE_PAGE ? null : layout?.get("desktop", surface);
+    const order = saved?.order || WIDGET_KEYS;
+    return Object.fromEntries(WIDGET_KEYS.map((key) => [key, {
+      order: order.indexOf(key),
+      size: saved?.size?.[key] || (key === "watchlist" ? "large" : "small"),
+      view: saved?.view?.[key] || "cards",
+      hidden: !!layout?.hidden(surface, key),
+    }]));
   }
 
   function readCachedSettings() {
@@ -158,7 +123,8 @@
   }
 
   function widgetDataCacheScope() {
-    return `${ON_PROFILE_PAGE ? "profile" : "main"}:${overviewProfileId() || "all"}`;
+    const username = document.querySelector(".cw-profile-shell")?.dataset.username;
+    return `${ON_PROFILE_PAGE ? "profile" : "main"}:${overviewProfileId() || "all"}${username ? `:${username}` : ""}`;
   }
 
   let widgetScope = widgetDataCacheScope();
@@ -200,6 +166,21 @@
     return out.length ? new Set(out) : new Set();
   }
 
+  function markHubEmpty(kind, empty) {
+    const node = widgetNode(kind);
+    if (!node) return;
+    node.toggleAttribute("data-empty", empty);
+    if (overviewProfileId()) return;
+    const key = `cw.hub.empty.${document.querySelector(".cw-profile-shell")?.dataset.username || "default"}`;
+    try {
+      const saved = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+      if (saved.has(kind) === empty) return;
+      if (empty) saved.add(kind);
+      else saved.delete(kind);
+      localStorage.setItem(key, JSON.stringify([...saved]));
+    } catch {}
+  }
+
   function applyWidgetPayload(data, active, kinds = null) {
     const wanted = normalizeRefreshKinds(kinds);
     let applied = 0;
@@ -224,6 +205,7 @@
       latestItems[kind] = items;
       loadedWidgetKinds.add(kind);
       renderWidget(kind);
+      if (ON_PROFILE_PAGE) markHubEmpty(kind, !items.length);
       applied += 1;
     }
     if (applied) {
@@ -233,36 +215,13 @@
     return applied;
   }
 
-  function resetLayout() {
-    widgetLayout = normalizeLayout(null);
-    try { localStorage.setItem(layoutKey, JSON.stringify(widgetLayout)); } catch {}
-    window.dispatchEvent(new CustomEvent("cw:dashboard-widgets-layout-changed"));
-    applyVisibility(lastSettings || {});
-  }
-
-  function patchLayout(key, patch) {
-    if (!widgetLayout[key]) return;
-    saveLayout({ ...widgetLayout, [key]: { ...widgetLayout[key], ...patch } });
-  }
-
   function widgetNode(key) {
     const id = ALL_WIDGETS.find((widget) => widget.key === key)?.id;
     return id ? document.getElementById(id) : null;
   }
 
-  function orderedWidgets(includeHidden = true) {
-    return WIDGETS
-      .map((widget) => ({ ...widget, layout: widgetLayout[widget.key] || DEFAULT_LAYOUT[widget.key] }))
-      .filter((widget) => includeHidden || !widget.layout.hidden)
-      .sort((a, b) => a.layout.order - b.layout.order);
-  }
-
-  function moveWidgetTo(sourceKey, targetKey, after = false) {
-    if (!sourceKey || !targetKey || sourceKey === targetKey || !widgetLayout[sourceKey] || !widgetLayout[targetKey]) return;
-    const keys = orderedWidgets(true).map((widget) => widget.key).filter((key) => key !== sourceKey);
-    const targetIdx = keys.indexOf(targetKey);
-    keys.splice(targetIdx < 0 ? keys.length : targetIdx + (after ? 1 : 0), 0, sourceKey);
-    saveLayout(Object.fromEntries(keys.map((key, order) => [key, { ...widgetLayout[key], order }])));
+  function orderedWidgets() {
+    return [...WIDGETS].sort((a, b) => widgetLayout[a.key].order - widgetLayout[b.key].order);
   }
 
   function watchlistPosterCount() {
@@ -274,22 +233,16 @@
   }
 
   function effectiveSize(key) {
-    const size = widgetLayout[key]?.size || DEFAULT_LAYOUT[key]?.size || "small";
-    return size === "large" ? "large" : "small";
+    return widgetLayout[key]?.size === "large" ? "large" : "small";
   }
 
   function effectiveSpan(key) {
-    if (effectiveSize(key) === "large") return 1;
-    return widgetLayout[key]?.span === 2 ? 2 : 1;
+    return widgetLayout[key]?.size === "wide" ? 2 : 1;
   }
 
   function widgetView(key) {
-    if (effectiveSize(key) === "large") {
-      const horizontalView = widgetLayout[key]?.horizontalView || DEFAULT_LAYOUT[key]?.horizontalView || "media";
-      return horizontalView === "poster" ? "icon" : "media";
-    }
-    const view = widgetLayout[key]?.view || DEFAULT_LAYOUT[key]?.view || "grid";
-    return view === "icon" ? "icon" : "grid";
+    if (widgetLayout[key]?.view === "posters") return "icon";
+    return effectiveSize(key) === "large" ? "media" : "grid";
   }
 
   function widgetPageStep(key) {
@@ -373,7 +326,7 @@
     const node = widgetNode(key);
     if (!node) return;
     node.classList.toggle("is-empty-widget", !!empty);
-    node.classList.toggle("is-auto-collapsed", !!empty && !customizeOpen);
+    node.classList.toggle("is-auto-collapsed", !!empty);
     scheduleMasonry();
   }
 
@@ -400,7 +353,7 @@
 
   function assignWidgetColumns(cols, singleColumn) {
     let used = 0;
-    for (const widget of orderedWidgets(true)) {
+    for (const widget of orderedWidgets()) {
       const node = widgetNode(widget.key);
       if (!node) continue;
       if (singleColumn || node.classList.contains("hidden")) {
@@ -421,6 +374,7 @@
 
   function updateMasonry() {
     masonryFrame = 0;
+    if (ON_PROFILE_PAGE) return;
     const card = $("#dashboard-widgets-card");
     if (!card || card.classList.contains("hidden")) return;
     const singleColumn = window.matchMedia?.("(max-width: 1180px)")?.matches;
@@ -457,7 +411,7 @@
   }
 
   function scheduleMasonry() {
-    if (masonryFrame) return;
+    if (ON_PROFILE_PAGE || masonryFrame) return;
     masonryFrame = window.requestAnimationFrame(() => {
       updateMasonry();
       window.setTimeout(updateMasonry, 80);
@@ -684,312 +638,16 @@
   }
 
   function hideDashboardWidgets() {
+    if (ON_PROFILE_PAGE) return void WIDGET_KEYS.forEach((key) => widgetNode(key)?.classList.add("hidden"));
     $("#dashboard-widgets-card")?.classList.add("hidden");
   }
 
-  const LAYOUT_TOOLS = [
-    ["customize", "tune", T("dashboard.widgets.menu.customize")],
-    ["show-all", "visibility", T("dashboard.widgets.menu.showAll")],
-    ["reset", "restart_alt", T("dashboard.widgets.menu.reset")],
-  ];
-
-  function updateLayoutToolbar() {
-    const card = $("#dashboard-widgets-card");
-    if (!card) return;
-    if (ON_PROFILE_PAGE) return void card.querySelector(".cw-dashboard-layout-toolbar")?.remove();
-    card.classList.toggle("is-customizing", customizeOpen);
-    let bar = card.querySelector(".cw-dashboard-layout-toolbar");
-    if (!bar) {
-      bar = document.createElement("div");
-      bar.className = "cw-dashboard-layout-toolbar";
-      bar.innerHTML = `<div class="cw-dashboard-layout-tools">${LAYOUT_TOOLS.map(([action, icon, label]) => `
-        <button type="button" class="cw-dashboard-layout-btn" data-cw-dashboard-layout="${action}" title="${label}" aria-label="${label}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></button>`).join("")}</div>`;
-      card.prepend(bar);
-    }
-    let hidden = 0;
-    try { hidden = hiddenWidgetCount(); } catch { hidden = 0; }
-    bar.classList.toggle("has-hidden", hidden > 0);
-    bar.querySelector('[data-cw-dashboard-layout="show-all"]')?.toggleAttribute("disabled", hidden === 0);
-  }
-
-  function ensureLayoutToolbar() {
-    updateLayoutToolbar();
-  }
-
-  function updateMobilePicker(settings = lastSettings || {}) {
-    if (ON_PROFILE_PAGE) return;
-    const picker = window.CW?.MobileSettings?.ensure({config:currentConfig});
-    if (!picker || !$("#dashboard-widgets-card")) return;
-    if (!picker.querySelector('.cw-mobile-dashboard-options')) {
-      const section = document.createElement('div');
-      section.className = 'cw-mobile-widget-options cw-mobile-dashboard-options';
-      section.innerHTML = `
-          <h3>${TH("settings.ui.widgets.title")}</h3><p>${ON_PROFILE_PAGE ? TH("dashboard.widgets.mobileHint") : TH("dashboard.widgets.mainHint")}</p>
-          <label><input type="checkbox" data-mobile-sync-results><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">sync_alt</span><span>${TH("dashboard.widgets.mobile.syncResults")}</span><small>${TH("dashboard.widgets.mobile.syncResultsHint")}</small></label>
-          <label><input type="checkbox" data-mobile-provider-stats><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">bar_chart</span><span>${TH("dashboard.widgets.mobile.providerStats")}</span><small>${TH("dashboard.widgets.mobile.providerStatsHint")}</small></label>
-          ${WIDGETS.map(({ key, label }) => `<label><input type="checkbox" data-mobile-widget="${key}"><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">${({watchlist:"movie",history:"history",ratings:"star",scrobble:"sensors"})[key]}</span><span>${esc(label)}</span><small></small></label>`).join("")}
-          <button type="button" class="cw-mobile-widget-reset">${TH("dashboard.widgets.mobile.reset")}</button>
-`;
-      picker.appendChild(section);
-      const providerStats = picker.querySelector('[data-mobile-provider-stats]');
-      providerStats.checked = true;
-      try { providerStats.checked = localStorage.getItem('cw.mobile.providerStats') !== '0'; } catch {}
-      document.body.classList.toggle('cw-mobile-hide-provider-stats', !providerStats.checked);
-      providerStats.addEventListener('change', () => {
-        document.body.classList.toggle('cw-mobile-hide-provider-stats', !providerStats.checked);
-        try { localStorage.setItem('cw.mobile.providerStats', providerStats.checked ? '1' : '0'); } catch {}
-        window.dispatchEvent(new Event('resize'));
-      });
-      const syncResults = picker.querySelector('[data-mobile-sync-results]');
-      try { syncResults.checked = localStorage.getItem('cw.mobile.syncResults') === '1'; } catch {}
-      document.body.classList.toggle('cw-mobile-sync-results', syncResults.checked);
-      syncResults.addEventListener('change', () => {
-        document.body.classList.toggle('cw-mobile-sync-results', syncResults.checked);
-        try { localStorage.setItem('cw.mobile.syncResults', syncResults.checked ? '1' : '0'); } catch {}
-      });
-      picker.addEventListener("change", (event) => {
-        const input = event.target.closest("[data-mobile-widget]");
-        if (!input || !mobileViewport.matches) return;
-        patchLayout(input.dataset.mobileWidget, { hidden: !input.checked });
-        if (input.checked) markWidgetsDirty(0);
-      });
-      picker.querySelector(".cw-mobile-widget-reset").addEventListener("click", () => {
-        if (!mobileViewport.matches) return;
-        resetLayout();
-        markWidgetsDirty(0);
-      });
-    }
-    const cfg = window._cfgCache || currentConfig || {};
-    for (const input of picker.querySelectorAll("[data-mobile-widget]")) {
-      const key = input.dataset.mobileWidget;
-      const enabled = settings[key] !== false;
-      input.checked = enabled && !widgetLayout[key]?.hidden;
-      input.disabled = !enabled;
-      input.parentElement.querySelector("small").textContent = enabled ? "" : key === 'watchlist' && cfg.ui?.show_watchlist_preview !== false ? T("dashboard.widgets.watchlist.empty") : T("dashboard.widgets.watchlist.disabled");
-    }
-  }
-
-  function showAllWidgets() {
-    saveLayout(Object.fromEntries(WIDGET_KEYS.map((key) => [key, { ...widgetLayout[key], hidden: false }])));
-    markWidgetsDirty(0);
-  }
-
-  function hiddenWidgetCount() {
-    return WIDGET_KEYS.filter((key) => widgetLayout[key]?.hidden).length;
-  }
-
-  function createWidgetControls(key, label) {
-    const controls = document.createElement("div");
-    controls.className = "cw-dash-layout-controls";
-    controls.innerHTML = `
-      <button type="button" class="cw-dash-layout-control cw-dash-widget-drag" draggable="true" data-cw-widget-key="${esc(key)}" title="Drag ${esc(label)}" aria-label="Drag ${esc(label)}">
-        <span class="material-symbols-rounded" aria-hidden="true">drag_indicator</span>
-      </button>
-      <button type="button" class="cw-dash-layout-control" data-cw-widget-action="size" data-cw-widget-key="${esc(key)}" title="Switch ${esc(label)} mode" aria-label="Switch ${esc(label)} mode">
-        <span class="material-symbols-rounded" aria-hidden="true">view_agenda</span>
-      </button>
-      <button type="button" class="cw-dash-layout-control cw-dash-widget-view-toggle" data-cw-widget-action="view" data-cw-widget-key="${esc(key)}" title="Toggle ${esc(label)} view" aria-label="Toggle ${esc(label)} view">
-        <span class="material-symbols-rounded" aria-hidden="true">grid_view</span>
-      </button>
-      <button type="button" class="cw-dash-layout-control cw-dash-widget-span-toggle" data-cw-widget-action="span" data-cw-widget-key="${esc(key)}" title="Enlarge ${esc(label)}" aria-label="Enlarge ${esc(label)}">
-        <span class="material-symbols-rounded" aria-hidden="true">open_in_full</span>
-      </button>
-      <button type="button" class="cw-dash-layout-control" data-cw-widget-action="hide" data-cw-widget-key="${esc(key)}" title="Hide ${esc(label)}" aria-label="Hide ${esc(label)}">
-        <span class="material-symbols-rounded" aria-hidden="true">visibility_off</span>
-      </button>`;
-    const drag = controls.querySelector(".cw-dash-widget-drag");
-    drag?.addEventListener("dragstart", (ev) => {
-      dragWidgetKey = key;
-      ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", key);
-      widgetNode(key)?.classList.add("is-dragging");
-    });
-    drag?.addEventListener("dragend", () => {
-      dragWidgetKey = "";
-      stopDashboardDragScroll();
-      clearDashboardDropTargets();
-    });
-    return controls;
-  }
-
-  function dashboardDropTopGuard() {
-    const headerBottom = document.querySelector("header")?.getBoundingClientRect?.().bottom || 0;
-    return Math.max(72, headerBottom + 18);
-  }
-
-  function dashboardDropAfterForNode(ev, node) {
-    const rect = node.getBoundingClientRect();
-    const visibleTop = Math.max(rect.top, dashboardDropTopGuard());
-    const visibleHeight = Math.max(24, rect.bottom - visibleTop);
-    return ev.clientY > visibleTop + visibleHeight / 2;
-  }
-
-  function runDashboardDragScroll() {
-    if (!dragWidgetKey || !dragScrollDelta) {
-      dragScrollFrame = 0;
-      return;
-    }
-    window.scrollBy(0, dragScrollDelta);
-    dragScrollFrame = window.requestAnimationFrame(runDashboardDragScroll);
-  }
-
-  function updateDashboardDragScroll(ev) {
-    if (!dragWidgetKey) return;
-    const topZone = dashboardDropTopGuard() + 34;
-    const bottomZone = window.innerHeight - 76;
-    let nextDelta = 0;
-    if (ev.clientY < topZone) nextDelta = -Math.min(34, Math.max(10, Math.round((topZone - ev.clientY) / 2)));
-    else if (ev.clientY > bottomZone) nextDelta = Math.min(34, Math.max(10, Math.round((ev.clientY - bottomZone) / 2)));
-    dragScrollDelta = nextDelta;
-    if (dragScrollDelta && !dragScrollFrame) dragScrollFrame = window.requestAnimationFrame(runDashboardDragScroll);
-  }
-
-  function stopDashboardDragScroll() {
-    dragScrollDelta = 0;
-    if (dragScrollFrame) window.cancelAnimationFrame(dragScrollFrame);
-    dragScrollFrame = 0;
-  }
-
-  function clearDashboardDropTargets() {
-    document.querySelectorAll(".cw-dash-widget").forEach((node) => {
-      node.classList.remove("is-dragging", "is-drop-target");
-      delete node.dataset.dropPosition;
-    });
-  }
-
-  function markDashboardDropTarget(targetKey, after = false) {
-    document.querySelectorAll(".cw-dash-widget.is-drop-target").forEach((node) => {
-      if (node.dataset.widgetKey === targetKey) return;
-      node.classList.remove("is-drop-target");
-      delete node.dataset.dropPosition;
-    });
-    const node = widgetNode(targetKey);
-    if (!node) return;
-    node.dataset.dropPosition = after ? "after" : "before";
-    node.classList.add("is-drop-target");
-  }
-
-  function resolveDashboardDrop(ev) {
-    const nodes = orderedWidgets(false)
-      .map((widget) => widgetNode(widget.key))
-      .filter((node) => node && node.dataset.widgetKey !== dragWidgetKey && !node.classList.contains("hidden"));
-    if (!nodes.length) return null;
-    const pointerY = ev.clientY;
-    const topGuard = dashboardDropTopGuard();
-    for (const node of nodes) {
-      const rect = node.getBoundingClientRect();
-      const visibleTop = Math.max(rect.top, topGuard);
-      const visibleHeight = Math.max(24, rect.bottom - visibleTop);
-      if (pointerY < visibleTop + visibleHeight / 2) {
-        return { targetKey: node.dataset.widgetKey, after: false };
-      }
-    }
-    return { targetKey: nodes[nodes.length - 1].dataset.widgetKey, after: true };
-  }
-
-  function ensureWidgetControls() {
-    const card = $("#dashboard-widgets-card");
-    if (card && !card.__cwDashboardDropWired) {
-      card.addEventListener("dragover", (ev) => {
-        if (dragWidgetKey) updateDashboardDragScroll(ev);
-        if (!dragWidgetKey || ev.target?.closest?.(".cw-dash-widget")) return;
-        const drop = resolveDashboardDrop(ev);
-        if (!drop) return;
-        ev.preventDefault();
-        ev.dataTransfer.dropEffect = "move";
-        markDashboardDropTarget(drop.targetKey, drop.after);
-      });
-      card.addEventListener("dragleave", (ev) => {
-        if (card.contains(ev.relatedTarget)) return;
-        clearDashboardDropTargets();
-      });
-      card.addEventListener("drop", (ev) => {
-        if (!dragWidgetKey || ev.target?.closest?.(".cw-dash-widget")) return;
-        const drop = resolveDashboardDrop(ev);
-        if (!drop) return;
-        ev.preventDefault();
-        clearDashboardDropTargets();
-        moveWidgetTo(dragWidgetKey || ev.dataTransfer.getData("text/plain"), drop.targetKey, drop.after);
-      });
-      card.__cwDashboardDropWired = true;
-    }
+  function prepareWidgets() {
     for (const widget of WIDGETS) {
       const node = widgetNode(widget.key);
       if (!node) continue;
       node.dataset.widgetKey = widget.key;
       observeWidgetHeight(node);
-      if (!node.querySelector(".cw-dash-layout-controls")) {
-        node.appendChild(createWidgetControls(widget.key, widget.label));
-      }
-      if (!node.__cwDashboardDropWired) {
-        node.addEventListener("dragover", (ev) => {
-          if (!dragWidgetKey || dragWidgetKey === widget.key) return;
-          ev.preventDefault();
-          updateDashboardDragScroll(ev);
-          ev.dataTransfer.dropEffect = "move";
-          const after = dashboardDropAfterForNode(ev, node);
-          markDashboardDropTarget(widget.key, after);
-        });
-        node.addEventListener("dragleave", () => {
-          node.classList.remove("is-drop-target");
-          delete node.dataset.dropPosition;
-        });
-        node.addEventListener("drop", (ev) => {
-          ev.preventDefault();
-          const after = node.dataset.dropPosition === "after";
-          node.classList.remove("is-drop-target");
-          delete node.dataset.dropPosition;
-          moveWidgetTo(dragWidgetKey || ev.dataTransfer.getData("text/plain"), widget.key, after);
-        });
-        node.__cwDashboardDropWired = true;
-      }
-    }
-  }
-
-  function syncControlIcons() {
-    for (const widget of WIDGETS) {
-      const node = widgetNode(widget.key);
-      const sizeBtn = node?.querySelector("[data-cw-widget-action='size'] .material-symbols-rounded");
-      const viewBtn = node?.querySelector("[data-cw-widget-action='view']");
-      const viewIcon = viewBtn?.querySelector(".material-symbols-rounded");
-      const hideBtn = node?.querySelector("[data-cw-widget-action='hide']");
-      const hideIcon = hideBtn?.querySelector(".material-symbols-rounded");
-      const spanBtn = node?.querySelector("[data-cw-widget-action='span']");
-      const spanIcon = spanBtn?.querySelector(".material-symbols-rounded");
-      const size = effectiveSize(widget.key);
-      if (spanBtn && spanIcon) {
-        spanBtn.hidden = size === "large";
-        const wide = effectiveSpan(widget.key) === 2;
-        spanIcon.textContent = wide ? "close_fullscreen" : "open_in_full";
-        spanBtn.title = T(wide ? "dashboard.widgets.shrink" : "dashboard.widgets.enlarge", {name: widget.label});
-        spanBtn.setAttribute("aria-label", spanBtn.title);
-      }
-      if (sizeBtn) {
-        sizeBtn.textContent = size === "large" ? "view_compact" : "view_agenda";
-        const sizeButton = sizeBtn.closest("button");
-        if (sizeButton) {
-          sizeButton.title = T(size === "large" ? "dashboard.widgets.switchCompact" : "dashboard.widgets.switchHorizontal", { name: widget.label });
-          sizeButton.setAttribute("aria-label", sizeButton.title);
-        }
-      }
-      if (viewBtn && viewIcon) {
-        viewBtn.hidden = false;
-        const view = widgetView(widget.key);
-        if (size === "large") {
-          viewIcon.textContent = view === "media" ? "view_module" : "view_carousel";
-          viewBtn.title = T(view === "media" ? "dashboard.widgets.switchPoster" : "dashboard.widgets.switchMediaCard", { name: widget.label });
-        } else {
-          viewIcon.textContent = view === "icon" ? "view_list" : "grid_view";
-          viewBtn.title = T(view === "icon" ? "dashboard.widgets.switchGrid" : "dashboard.widgets.switchPoster", { name: widget.label });
-        }
-        viewBtn.setAttribute("aria-label", viewBtn.title);
-      }
-      if (hideBtn && hideIcon) {
-        const hidden = !!widgetLayout[widget.key]?.hidden;
-        hideIcon.textContent = hidden ? "visibility" : "visibility_off";
-        hideBtn.title = T(hidden ? "dashboard.widgets.showNamed" : "dashboard.widgets.hideNamed", {name: widget.label});
-        hideBtn.setAttribute("aria-label", hideBtn.title);
-      }
     }
   }
 
@@ -1583,6 +1241,7 @@
   function setWidgetLoadError(host, message, preserve) {
     if (preserve && hasPreservableContent(host)) return;
     setEmpty(host, "error", message);
+    host?.closest("[data-empty]")?.removeAttribute("data-empty");
   }
 
   function showWidgetToast(message, ok = false) {
@@ -1766,35 +1425,25 @@
   function applyVisibility(settings) {
     const card = $("#dashboard-widgets-card");
     if (!card) return;
-    updateMobilePicker(settings);
-    ensureLayoutToolbar();
-    ensureWidgetControls();
+    prepareWidgets();
     let anyVisible = false;
-    let anyEnabled = false;
     for (const widget of WIDGETS) {
       const node = widgetNode(widget.key);
       if (!node) continue;
-      const layout = widgetLayout[widget.key] || DEFAULT_LAYOUT[widget.key];
-      const enabled = settings?.[widget.key] !== false;
-      const visible = enabled && (!layout.hidden || customizeOpen);
-      anyEnabled = anyEnabled || enabled;
+      const visible = settings?.[widget.key] !== false && !widgetLayout[widget.key].hidden;
       const size = effectiveSize(widget.key);
       node.classList.toggle("hidden", !visible);
       node.classList.toggle("cw-dash-widget--wide", size === "large");
       node.classList.toggle("cw-dash-widget--compact", size === "small");
-      node.classList.toggle("is-layout-hidden", !!layout.hidden);
       node.dataset.widgetSize = size;
       node.dataset.widgetSpan = String(effectiveSpan(widget.key));
       node.dataset.widgetView = widgetView(widget.key);
       if (widget.key === "watchlist") window.CW?.WatchlistPreview?.applyWidgetView?.(node.dataset.widgetView);
-      node.style.order = String(layout.order);
       setWidgetEmpty(widget.key, isWidgetEmpty(widget.key));
-      anyVisible = anyVisible || (enabled && !layout.hidden);
+      anyVisible = anyVisible || visible;
     }
-    syncControlIcons();
-    updateLayoutToolbar();
-    card.classList.toggle("has-only-hidden-widgets", anyEnabled && !anyVisible);
-    card.classList.toggle("hidden", !anyEnabled || !isOnMain());
+    if (ON_PROFILE_PAGE) return;
+    card.classList.toggle("hidden", !anyVisible || !isOnMain());
     scheduleMasonry();
   }
 
@@ -1820,6 +1469,7 @@
     let cfg;
     let widgetUrl = "";
     let widgetStartedAt = 0;
+    let source = null;
     try {
       cfg = await getConfig(forceConfig);
     } catch (e) {
@@ -1886,7 +1536,10 @@
       if (!forceConfig && !anyWidgetBlank && !partialRefresh && cachedPayload?.version) params.set("known_version", cachedPayload.version);
       widgetUrl = `/api/dashboard/widgets?${params.toString()}`;
       widgetStartedAt = Date.now();
+      source = window.CW?.HubSources?.start(widgetUrl);
       const data = await fetchWidgetPayload(widgetUrl);
+      window.CW?.HubSources?.finish(source, data.checked_at ? { checked_at: data.checked_at } : {});
+      source = null;
       stopSlowLoading();
       if (seq !== loadSeq) return null;
       if (!isOnMain()) return false;
@@ -1906,6 +1559,7 @@
       }
       return applied > 0;
     } catch (e) {
+      window.CW?.HubSources?.finish(source, null, true);
       stopSlowLoading();
       if (authPendingError(e)) {
         scheduleAuthReadyRefresh();
@@ -1986,76 +1640,27 @@
   }
 
   function initDashboardWidgets() {
-    ensureLayoutToolbar();
-    ensureWidgetControls();
-    updateMobilePicker();
+    prepareWidgets();
     mobileViewport.addEventListener("change", () => {
-      layoutKey = mobileViewport.matches ? mobileLayoutKey : LAYOUT_KEY;
+      applyVisibility(lastSettings || {});
+      markWidgetsDirty(0);
+    });
+    window.addEventListener("cw:layout-changed", () => {
+      const before = widgetLayout;
       widgetLayout = readLayout();
-      customizeOpen = false;
       for (const kind of REFRESHABLE_WIDGETS) {
+        if (before[kind].size === widgetLayout[kind].size && before[kind].view === widgetLayout[kind].view) continue;
         resetVisibleCount(kind);
         renderWidget(kind);
       }
       applyVisibility(lastSettings || {});
-      window.dispatchEvent(new CustomEvent("cw:dashboard-widgets-layout-changed"));
-      markWidgetsDirty(0);
+      if (WIDGET_KEYS.some((key) => before[key].hidden && !widgetLayout[key].hidden)) markWidgetsDirty(0);
     });
     revealFromCache();
-    window.dispatchEvent(new CustomEvent("cw:dashboard-widgets-layout-changed"));
     $("#recent-history-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
     $("#latest-ratings-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
     $("#recent-scrobble-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
-    document.addEventListener("dragover", (event) => updateDashboardDragScroll(event), true);
-    document.addEventListener("drop", stopDashboardDragScroll, true);
     $("#dashboard-widgets-card")?.addEventListener("click", (event) => {
-      const dashboardLayoutBtn = event.target?.closest?.("[data-cw-dashboard-layout]");
-      if (dashboardLayoutBtn) {
-        const action = String(dashboardLayoutBtn.dataset.cwDashboardLayout || "");
-        if (action === "customize") {
-          customizeOpen = !customizeOpen;
-          applyVisibility(lastSettings || {});
-        } else if (action === "show-all") {
-          saveLayout(Object.fromEntries(WIDGET_KEYS.map((key) => [key, { ...widgetLayout[key], hidden: false }])));
-          markWidgetsDirty(0);
-        } else if (action === "reset") {
-          customizeOpen = false;
-          resetLayout();
-          markWidgetsDirty(0);
-        }
-        return;
-      }
-      const widgetActionBtn = event.target?.closest?.("[data-cw-widget-action]");
-      if (widgetActionBtn) {
-        const key = String(widgetActionBtn.dataset.cwWidgetKey || "");
-        const action = String(widgetActionBtn.dataset.cwWidgetAction || "");
-        if (!widgetLayout[key]) return;
-        if (action === "hide") {
-          const wasHidden = !!widgetLayout[key].hidden;
-          patchLayout(key, { hidden: !wasHidden });
-          if (wasHidden) markWidgetsDirty(0);
-        } else if (action === "size") {
-          const current = effectiveSize(key);
-          patchLayout(key, { size: current === "large" ? "small" : "large" });
-          resetVisibleCount(key);
-          if (key !== "watchlist") renderWidget(key);
-        } else if (action === "span") {
-          if (effectiveSize(key) === "large") return;
-          patchLayout(key, { span: effectiveSpan(key) === 2 ? 1 : 2 });
-          resetVisibleCount(key);
-          if (key !== "watchlist") renderWidget(key);
-        } else if (action === "view") {
-          const current = widgetView(key);
-          if (effectiveSize(key) === "large") {
-            patchLayout(key, { horizontalView: current === "media" ? "poster" : "media" });
-          } else {
-            patchLayout(key, { view: current === "icon" ? "grid" : "icon" });
-          }
-          resetVisibleCount(key);
-          if (key !== "watchlist") renderWidget(key);
-        }
-        return;
-      }
       const scrollBtn = event.target?.closest?.("[data-cw-widget-scroll]");
       if (scrollBtn) {
         const carousel = scrollBtn.closest(".cw-widget-carousel");
@@ -2096,16 +1701,12 @@
         }
       }
     });
-    document.addEventListener("cw-mobile-navigation-ready", () => updateMobilePicker());
     window.addEventListener('cw:auth-state-changed', () => {
-      updateMobilePicker();
       const next = ownDisplaySignature();
       if (next === ownDisplay) return;
       ownDisplay = next;
       if (!ON_PROFILE_PAGE) markWidgetsDirty(0, { preserve: hasLoaded });
     });
-    window.addEventListener('storage', event => { if (event.key === 'cw.mobile.playingCard' || event.key === null) updateMobilePicker(); });
-    document.addEventListener('config-saved', () => updateMobilePicker());
     document.addEventListener("tab-changed", (event) => {
       const id = event?.detail?.id || event?.detail?.tab;
 
@@ -2146,7 +1747,7 @@
   }
 
   window.CW = window.CW || {};
-  window.CW.DashboardWidgets = { refresh: refreshDashboardWidgets, clear: clearDashboardWidgetState, showAll: showAllWidgets, hiddenCount: hiddenWidgetCount };
+  window.CW.DashboardWidgets = { refresh: refreshDashboardWidgets, clear: clearDashboardWidgetState };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initDashboardWidgets, { once: true });

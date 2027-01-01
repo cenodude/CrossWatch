@@ -272,6 +272,7 @@
       item.addEventListener("click", async (ev) => {
         ev.preventDefault();
         if (item.disabled) return;
+        if (menu.contains(d.activeElement)) wrap.querySelector(".cw-icon-select-btn")?.focus({ preventScroll: true });
         const dismissed = closeAll(null);
         if (dismissed) await dismissed;
         if (!wrap.isConnected) return;

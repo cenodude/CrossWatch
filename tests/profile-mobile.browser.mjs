@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {readFile, mkdir} from "node:fs/promises";
 import {chromium, webkit} from "playwright";
+import {savedLayout} from "./ui-layout-test-helper.mjs";
 
 const template = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_hub_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
 const profileTemplate = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_profile_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
@@ -19,7 +20,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobil
   await more.click();
   const menu = page.locator('.cw-mobile-context-destinations');
   const names=await page.locator('.cw-profile-tabs [data-profile-tab]').evaluateAll(nodes=>nodes.map(node=>node.querySelector('.material-symbols-rounded').textContent+node.querySelector('[data-tab-label]').textContent));
-  assert.deepEqual(await menu.getByRole('button').allTextContents(),[...names,'dashboard_customizeChoose tabs']);
+  assert.deepEqual(await menu.getByRole('button').allTextContents(),names);
+  assert.equal(await menu.getByRole('link').textContent(),'dashboard_customizeCustomize');
   assert.equal(await page.locator('#tab-tools').isVisible(),false);
   if (process.env.CW_MENU_SCREENSHOTS) {
     await mkdir(process.env.CW_MENU_SCREENSHOTS,{recursive:true});
@@ -56,7 +58,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
     const bootstrap=doc.createElement('script');
     bootstrap.textContent='window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},Meta:{peek:()=>null,get:async()=>({year:2026,runtime_minutes:58,genres:["Drama","Mystery"],detail:{number_of_seasons:2,status:"Returning Series"}})}};';
     doc.body.append(bootstrap);
-    for(const path of [...(activity?['helpers/provider-meta']:[]),'helpers/mobile-experience','helpers/card-actions','helpers/airing-card','helpers/selection-bar','helpers/profile-datetime','helpers/month-bar','helpers/icon-select','helpers/account-menu','helpers/mobile-settings',...(hero?['helpers/profile-select','js/overview-profile']:[]),'js/profile-page']) {
+    for(const path of [...(activity?['helpers/provider-meta']:[]),'helpers/mobile-experience','helpers/card-actions','helpers/airing-card','helpers/selection-bar','helpers/profile-datetime','helpers/month-bar','helpers/icon-select','helpers/ui-layout','helpers/account-menu','helpers/mobile-settings',...(hero?['helpers/profile-select','js/overview-profile']:[]),'js/profile-page']) {
       const script=doc.createElement('script');
       script.src=`/assets/${path}.js`;
       doc.body.append(script);
@@ -855,6 +857,7 @@ for (const width of [390,1440]) test(`Account menu opens dedicated Profile and r
 
 test('My Media Hub shortcut stays selected and preserves the current section on reload', async t => {
   const {page} = await fixture(t,'flat-dark',390);
+  await page.route('**/api/profile',route=>route.fulfill({json:savedLayout(['profile/overview','settings/sync']).save()}));
   await page.evaluate(()=>localStorage.setItem('cw.mobile.shortcuts.v1',JSON.stringify(['profile/overview','settings/sync'])));
   await page.reload();
   const hub = page.locator('#cw-mobile-bottom-nav [data-mobile-route="profile/overview"]');
@@ -986,7 +989,7 @@ test('Hub Overview shows trending titles when the watchlist is empty', async t =
   assert.match(await page.locator('#profile-watchlist .cw-hub-feature-note').innerText(),/TMDB/);
   assert.equal(await page.locator('#profile-side-flip').getAttribute('data-face'),'activity');
   assert.equal(await page.locator('.cw-hub-flip-front [data-hub-flip]').isHidden(),true);
-  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('.cw-hub-secondary').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-empty.png`});
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('.cw-hub-blocks').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-empty.png`});
 });
 
 for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions and bounded previews at ${width}px`, async t => {

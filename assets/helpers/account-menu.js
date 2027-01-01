@@ -1,5 +1,6 @@
 /* assets/helpers/account-menu.js */
 /* CrossWatch - header account menu */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -135,13 +136,21 @@
     const storageKey = 'cw.mobile.shortcuts.v1';
     const knownRoute = route => choices.some(item => item[0] === route);
     const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', knownRoute('calendar') ? 'calendar' : '', ''];
-    const readShortcuts = () => {
-      let saved;
-      try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+    const pageLayout = window.CW?.UILayout;
+    const cleanShortcuts = saved => {
       const valid = Array.isArray(saved) ? [...new Set(saved.filter(knownRoute))].slice(0, 3) : [];
       return valid.length ? [valid[0], valid[1] || '', valid[2] || ''] : defaults.slice();
     };
-    const shortcuts = readShortcuts();
+    const readShortcuts = () => cleanShortcuts(pageLayout?.get('phone', 'phone_nav')?.shortcuts);
+    const importShortcuts = () => {
+      if (!pageLayout?.ready || pageLayout.isSet('phone.phone_nav')) return;
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+      const own = cleanShortcuts(saved);
+      if (own.join() !== defaults.join()) void pageLayout.save({phone:{phone_nav:{shortcuts:own}}}).catch(() => {});
+    };
+    importShortcuts();
+    let shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
     const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : OWN_PAGES.includes(route) ? `/${route}` : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
     nav.innerHTML =
@@ -293,14 +302,10 @@
         });
         return [node];
       });
-      const chooser = nodes.length ? document.querySelector('[data-hub-tabs-choose]') : null;
-      if (chooser) {
-        const node = tileNode('button', 'dashboard_customize', T("profile.hubTabs.button"));
-        node.type = 'button';
-        node.addEventListener('click', () => {
-          if ($('cw-mobile-nav-toggle').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
-          chooser.click();
-        });
+      const customize = nodes.length ? document.querySelector('.cw-hub-tabbar-end [data-hub-customize]') : null;
+      if (customize) {
+        const node = tileNode('a', 'dashboard_customize', T("profile.customize.title"));
+        node.href = customize.getAttribute('href');
         nodes.push(node);
       }
       contextual.replaceChildren(...(nodes.length ? [group(nodes)] : []));
@@ -382,31 +387,14 @@
       $('cw-mobile-more').insertAdjacentHTML('beforebegin', items.map(link).join(''));
       update();
     };
-    const installShortcuts = () => {
-      const picker = $('cw-mobile-widgets');
-      if (!picker || picker.querySelector('.cw-mobile-shortcuts') || choices.length < 2) return;
-      const controls = document.createElement('div');
-      controls.className = 'cw-mobile-shortcuts';
-      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${fixed.length ? TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') }) : TH("navigation.mobile.shortcutsHintBasic")}</p>` + [0, 1, 2].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
-      picker.querySelector('summary').after(controls);
-      const selects = [...controls.querySelectorAll('select')];
-      const sync = () => selects.forEach((select, index) => {
-        select.value = shortcuts[index];
-        [...select.options].forEach(option => { option.disabled = !!option.value && shortcuts.some((route, other) => other !== index && route === option.value); });
-      });
-      controls.addEventListener('change', event => {
-        const index = selects.indexOf(event.target);
-        if (index < 0) return;
-        const value = event.target.value;
-        if (value ? shortcuts.some((route, other) => other !== index && route === value) || !knownRoute(value) : !index) return sync();
-        shortcuts[index] = event.target.value;
-        try { localStorage.setItem(storageKey, JSON.stringify(shortcuts)); } catch {}
-        sync();
-        renderShortcuts();
-      });
-      sync();
-    };
-    document.addEventListener('cw-mobile-settings-ready', installShortcuts);
+    window.addEventListener('cw:layout-changed', () => {
+      const next = readShortcuts();
+      if (next.join() === shortcuts.join()) return;
+      shortcuts = next;
+      renderShortcuts();
+    });
+    window.CW = window.CW || {};
+    window.CW.PhoneNav = {fixed, choices, current:readShortcuts};
     document.dispatchEvent(new Event('cw-mobile-navigation-ready'));
 
     $('cw-mobile-more').addEventListener('click', () => {
@@ -451,7 +439,6 @@
     renderMain();
     window.matchMedia('(max-width: 760px)').addEventListener('change', () => setTimeout(renderPages));
     renderShortcuts();
-    installShortcuts();
     showView('main', false);
     initMobileSwipeNavigation(nav);
   }

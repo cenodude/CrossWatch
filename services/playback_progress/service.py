@@ -1,6 +1,6 @@
 # /services/playback_progress/service.py
 # CrossWatch - Playback Progress Service
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import replace
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Mapping, cast
+from typing import Any, Callable, Iterable, Mapping, cast
 
 from _logging import log as BASE_LOG
 from cw_platform.config_base import load_config, save_config
@@ -780,6 +780,19 @@ def _paused_month(item: Mapping[str, Any], display_tz: str = "UTC") -> str:
     return dt.astimezone(display_timezone(display_tz)).strftime("%Y-%m") if dt else ""
 
 
+def _shelf_group(item: Mapping[str, Any], now: float) -> str:
+    if str(item.get("live_state") or "").strip().lower() in {"playing", "buffering"}:
+        return "live"
+    progress = item.get("live_progress_percent") if item.get("live_progress_percent") is not None else item.get("progress_percent")
+    if 0 < float(item.get("remaining_seconds") or 0) <= 600 or float(progress or 0) >= 90:
+        return "almost"
+    paused = float(item.get("live_updated") or 0)
+    if not paused:
+        stamp = _parse_iso(item.get("updated_at") or item.get("progress_at"))
+        paused = stamp.timestamp() if stamp else 0
+    return "forgotten" if paused and now - paused > 30 * 86400 else "progress"
+
+
 def _playback_summary(rows: list[dict[str, Any]]) -> dict[str, int]:
     stale_before = datetime.now(timezone.utc) - timedelta(days=30)
     summary = {"total": len(rows), "movies": 0, "episodes": 0, "anime": 0, "almost_done": 0, "stale": 0}
@@ -1347,6 +1360,8 @@ class PlaybackProgressService:
         rating_min: float | None = None,
         search: str | None = None,
         sort: str = "last_updated",
+        hide: Iterable[str] = (),
+        hidden_records: bool = False,
         page: int = 1,
         page_size: int = 50,
         force_refresh: bool = False,
@@ -1436,10 +1451,23 @@ class PlaybackProgressService:
         _overlay_live_streams(items, cfg=cfg, user_filter=user_filter)
         items = _without_completed_progress(items)
         summary_rows = [dict(item) for item in items]
-        account_counts = Counter((str(item["provider"]), str(item["instance_id"])) for item in items)
+        hidden = set(hide)
+        now = time.time()
+
+        def visible(item: Mapping[str, Any]) -> bool:
+            return not hidden or _shelf_group(item, now) not in hidden
+
+        account_counts = Counter((str(item["provider"]), str(item["instance_id"])) for item in items if visible(item))
         grouping = not provider_filter and _grouping_mode(cfg) == "automatic"
         scopes = _grouping_scopes(cfg, readable_specs, user_filter)
-        summary = _playback_summary(_group_records(summary_rows, scopes) if grouping else summary_rows)
+        if grouping:
+            summary_rows = _group_records(summary_rows, scopes)
+        summary = _playback_summary([item for item in summary_rows if visible(item)])
+        hidden_ids = [
+            f"{record.get('provider')}:{record.get('instance_id')}:{record.get('remote_id')}"
+            for item in summary_rows if hidden_records and not visible(item)
+            for record in item.get("records") or [item]
+        ]
         filtered = self._apply_filters(items, media_type=media_type, progress_min=progress_min, progress_max=progress_max, age=age, rating_min=rating_min, search=search)
         wanted_tmdb = str(tmdb or "").strip()
         if wanted_tmdb:
@@ -1451,6 +1479,7 @@ class PlaybackProgressService:
             filtered = [item for item in filtered if keep(item)]
         if grouping:
             filtered = _group_records(filtered, scopes)
+        filtered = [item for item in filtered if visible(item)]
         sorted_items = self._sort(filtered, sort)
         page = max(1, int(page or 1))
         page_size = max(1, min(250, int(page_size or 50)))
@@ -1486,6 +1515,7 @@ class PlaybackProgressService:
             "errors": errors,
             "loading": loading,
             "summary": summary,
+            **({"hidden_records": hidden_ids} if hidden_records else {}),
             "accounts": [{"provider": key[0], "instance_id": key[1], "count": count} for key, count in account_counts.most_common()],
             "partial": bool((errors or loading) and items),
             "refreshed_at": utc_now_iso(),

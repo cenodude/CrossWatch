@@ -1,13 +1,11 @@
 /* assets/helpers/mobile-settings.js */
 /* CrossWatch - Shared mobile preferences across all pages */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const $ = selector => document.querySelector(selector);
-  let config = {};
-  function ensure(options = {}) {
-    if (options.config) config = options.config;
+  function ensure() {
     const menu = $("#cw-mobile-navigation");
     if (!menu) return null;
     let picker = $("#cw-mobile-widgets");
@@ -17,6 +15,7 @@
       picker.className = "cw-mobile-widgets";
       picker.innerHTML = `<summary><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">smartphone</span><span>${TH("common.mobileSettings.title")}</span></summary>
         <div class="cw-mobile-widget-options">
+          ${window.CW?.UILayout?.ready ? `<a class="cw-mobile-customize" href="/profile#customize-nav"><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">dashboard_customize</span><span>${TH("profile.customize.title")}</span><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></a>` : ""}
           <h3>${TH("common.mobileSettings.visibility")}</h3>
           <label><input type="checkbox" data-mobile-playing-card><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">play_circle</span><span>${TH("common.mobileSettings.playingCard")}</span><small>${TH("common.mobileSettings.showOnDevice")}</small></label>
           <h3>${TH("common.mobileSettings.notifications")}</h3>
@@ -26,6 +25,12 @@
           <label><input type="checkbox" data-mobile-haptics><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">vibration</span><span>${TH("common.mobileSettings.haptics")}</span><small>${TH("common.mobileSettings.hapticsSub")}</small></label>
         </div>`;
       menu.appendChild(picker);
+      picker.querySelector("summary").addEventListener("click", ensure);
+      picker.querySelector(".cw-mobile-customize")?.addEventListener("click", event => {
+        const target = new URL(event.currentTarget.href);
+        target.searchParams.set("returnTo", `${location.pathname}${location.search}${location.hash}`);
+        event.currentTarget.href = `${target.pathname}${target.search}${target.hash}`;
+      });
       const playingCard = picker.querySelector('[data-mobile-playing-card]');
       playingCard.addEventListener('change', () => {
         try { localStorage.setItem('cw.mobile.playingCard', playingCard.checked ? '1' : '0'); } catch {}
@@ -85,7 +90,7 @@
       });
     }
     const playingCard = picker.querySelector('[data-mobile-playing-card]');
-    const cfg = window._cfgCache || config;
+    const cfg = window._cfgCache || {};
     const auth = window.CW?.AuthState?.read?.();
     const prefs = auth?.preferences || auth?.user?.preferences || {};
     const reason = cfg.ui?.show_playingcard === false ? T("common.mobileSettings.disabledMain") : prefs.playing_card === false ? T("common.mobileSettings.disabledProfile") : '';

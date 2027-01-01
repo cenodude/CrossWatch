@@ -100,9 +100,6 @@
       "requests": "我的请求"
     },
     "mobile": {
-      "shortcutsTitle": "导航快捷方式",
-      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
-      "shortcutsHintBasic": "更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
       "shortcutLabel": "快捷方式 {{n}}",
       "noShortcut": "无",
       "menu": "菜单",
@@ -302,19 +299,12 @@
       "latestRatings": "最新评分",
       "refreshLatestRatings": "刷新最新评分",
       "refreshRecentScrobble": "刷新最近的播放记录上报",
-      "switchCompact": "将 {{name}} 切换为精简模式",
-      "switchHorizontal": "将 {{name}} 切换为水平模式",
-      "switchPoster": "将 {{name}} 切换为海报查看",
-      "switchMediaCard": "将 {{name}} 切换为媒体卡片查看",
-      "switchGrid": "将 {{name}} 切换为格状查看",
       "route": "路由：{{route}}",
       "source": "来源：{{name}}",
       "sinks": "接收端：{{list}}",
       "noScrobbleRoute": "没有播放记录上报路由",
       "noScrobbleSinks": "没有播放记录上报接收端",
       "rated": "评分 {{value}}",
-      "mobileHint": "选择要在此设备的移动版仪表板上显示的内容。桌面版设置会分开保存。",
-      "mainHint": "媒体小组件位于「我的媒体中心」。同步页面显示你的同步活动。",
       "empty": {
         "historyTitle": "尚无观看记录",
         "historyCopy": "已看的项目会显示在这里。",
@@ -327,21 +317,9 @@
         "errorTitle": "无法加载此小组件",
         "errorCopy": "请稍后再刷新。"
       },
-      "menu": {
-        "customize": "自订小组件",
-        "showAll": "显示所有小组件",
-        "reset": "重置小组件布局"
-      },
       "mobile": {
         "syncResults": "同步结果",
-        "syncResultsHint": "待看清单、评分、观看记录和其他同步结果卡片",
-        "providerStats": "服务统计",
-        "providerStatsHint": "服务总数与功能选择器",
-        "reset": "重置移动版小组件"
-      },
-      "watchlist": {
-        "empty": "没有可用的待看清单内容",
-        "disabled": "已在主设置中禁用"
+        "providerStats": "服务统计"
       },
       "details": {
         "loading": "正在加载详细信息...",
@@ -366,10 +344,6 @@
         "scrobble": "无法加载最近的播放记录上报。"
       },
       "loadMoreFailed": "无法加载更多项目。",
-      "shrink": "缩小 {{name}}",
-      "enlarge": "放大 {{name}}",
-      "showNamed": "显示 {{name}}",
-      "hideNamed": "隐藏 {{name}}",
       "providers": "服务"
     },
     "pages": {
@@ -392,19 +366,6 @@
       "more": "还有 {{count}} 个",
       "showRecent": "显示最近项目",
       "noItems": "没有项目。"
-    },
-    "layout": {
-      "unhide_one": "取消隐藏 {{count}} 个隐藏区块",
-      "unhide_other": "取消隐藏 {{count}} 个隐藏区块",
-      "dragLane": "拖动以重新排序 {{name}}",
-      "makeLarge": "将 {{name}} 放大",
-      "makeSmall": "将 {{name}} 缩小",
-      "hideLane": "隐藏 {{name}}",
-      "hiddenBlocks": "已隐藏的区块",
-      "tools": "布局工具",
-      "toolsActions": "布局操作",
-      "noHidden": "没有隐藏的区块",
-      "unhideAll": "取消隐藏所有区块"
     },
     "lanes": {
       "awaiting": "等待结果中…",
@@ -777,7 +738,6 @@
         "playingCardHint": "显示一张你正在观看内容的小卡片。",
         "quickAdd": "快速添加按钮",
         "quickAddHint": "显示一个快捷方式，用来手动添加你看过的内容。",
-        "intro": "选择媒体的显示方式。",
         "historyRows": "最近观看记录",
         "ratingsRows": "最新评分",
         "scrobbleRows": "最近的播放记录上报",
@@ -1903,11 +1863,75 @@
       "group": "分组显示作品",
       "saved": "已保存。对比将使用你的设置。"
     },
-    "hubTabs": {
-      "button": "选择标签页",
-      "title": "显示的标签页",
-      "intro": "选择 Hub 显示哪些标签页。总览始终显示，链接仍可打开隐藏的标签页。",
-      "saved": "已保存。Hub 现在显示所选标签页。"
+    "customize": {
+      "title": "自定义",
+      "layout": "布局",
+      "device": "设备",
+      "desktop": "桌面",
+      "phone": "手机",
+      "count": "{{shown}} / {{total}}",
+      "tabs": "Hub 标签页",
+      "navigation": "手机导航",
+      "presets": "布局方案",
+      "preset": {
+        "watching": "观看",
+        "tracking": "记录",
+        "minimal": "简洁"
+      },
+      "labels": {
+        "title": "标签",
+        "default": "默认",
+        "both": "图标和文字",
+        "icons": "仅图标"
+      },
+      "blockMenu": "{{name}} 的选项",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "moveUpNamed": "上移 {{name}}",
+      "moveDownNamed": "下移 {{name}}",
+      "hidden": "已隐藏 {{name}}",
+      "empty": "暂无内容",
+      "applied": "已应用 {{name}} 布局",
+      "copyTo": {
+        "phone": "复制到手机",
+        "desktop": "复制到桌面"
+      },
+      "copied": {
+        "phone": "已复制到手机",
+        "desktop": "已复制到桌面"
+      },
+      "resetDone": "已重置 {{device}} 布局",
+      "saveFailed": "无法保存，已恢复之前的布局。",
+      "short": {
+        "list": "列表",
+        "grid": "网格",
+        "timeline": "时间线",
+        "filter": "筛选"
+      },
+      "page": "页面",
+      "size": {
+        "small": "小",
+        "wide": "宽",
+        "large": "大"
+      },
+      "view": {
+        "posters": "海报",
+        "media": "横图"
+      },
+      "sizeNamed": "{{name}} 的大小",
+      "viewNamed": "{{name}} 的视图",
+      "styleNamed": "{{name}}的样式",
+      "style": {
+        "title": "样式",
+        "compact": "紧凑",
+        "default": "默认",
+        "artwork": "大图"
+      },
+      "look": {
+        "title": "封面和行",
+        "covers": "每行封面数",
+        "overview": "概览中的行"
+      }
     },
     "journal": {
       "summary": "观看记录摘要",

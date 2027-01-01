@@ -17,8 +17,8 @@
     if (holder) return {card:holder,button:holder,open:() => holder.dispatchEvent(new CustomEvent('cw:hold',{bubbles:true}))};
     if (!(target instanceof Element) || !target.closest('.cw-profile-shell')) return null;
     if (target.closest('input,select,textarea,label,.cw-card-actions,[data-provider-overflow]')) return null;
-    const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-tape-art,.cw-cw-open');
-    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape,.cw-cw-card');
+    const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-tape-art,.cw-cw-open,.cw-ov-open');
+    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape,.cw-cw-card,.cw-ov-card');
     const button = card?.querySelector('button.cw-card-actions');
     return button && !button.disabled && button.checkVisibility() ? {card,button,open:() => button.click()} : null;
   };
@@ -29,7 +29,7 @@
     held = null;
     if (!event.isPrimary || !['touch','pen'].includes(event.pointerType) || event.button !== 0) return;
     const action = coverAction(event.target);
-    if (!action || !touchLayout.matches && !action.card.matches('#profile-progress .cw-cw-card')) return;
+    if (!action || !touchLayout.matches && !action.card.matches('#profile-progress :is(.cw-cw-card,.cw-ov-card)')) return;
     const gesture = {...action, id:event.pointerId, x:event.clientX, y:event.clientY};
     press = gesture;
     gesture.timer = setTimeout(() => {
@@ -101,7 +101,7 @@
     active?.hidePopover();
     const menu = document.createElement("div");
     const mobile = matchMedia("(max-width:760px), (pointer:coarse) and (max-height:600px)").matches;
-    const card = anchor.closest(".trk-grid-card,.trk-overview-card,.cw-cw-card,[data-playback-key],[data-timeline-key],[data-collection-key]");
+    const card = anchor.closest(".trk-grid-card,.trk-overview-card,.cw-cw-card,.cw-ov-card,[data-playback-key],[data-timeline-key],[data-collection-key]");
     const title = options.title || card?.querySelector("strong,h3,.cw-collection-name")?.textContent || T("common.cardActions.actions");
     menu.className = `cw-card-action-menu${mobile ? " is-sheet" : ""}`;
     const holdMenu = openingFromHold;
