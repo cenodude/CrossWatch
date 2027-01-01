@@ -186,6 +186,7 @@ function filterEntries() {
   const entries = [];
   const radio = (label, on, run) => ({ label, icon: on ? "radio_button_checked" : "radio_button_unchecked", run });
   if (S.tab === "missing") {
+    if (phone() && S.list.mode !== "soon" && missingGroups().some((group) => group.coming < group.items.length)) entries.push({ label: T("common.selection.select"), icon: "checklist", run: () => startPicking() });
     entries.push({ label: P("onlyFollowed"), icon: list.follow ? "check_box" : "check_box_outline_blank", run: () => { list.follow = !list.follow; unpick(); fill("missing"); } });
     entries.push({ section: T("common.labels.sort") }, ...ORDERS.map((order) => radio(P(`sort.${order}`), list.order === order, () => { list.order = order; restart(); })));
   }

@@ -1,6 +1,6 @@
 /* tests/downloads-library.browser.mjs */
 /* CrossWatch - Library tab behaviour with large libraries, changes for many titles and outages */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import "./i18n-browser-setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -370,4 +370,20 @@ test("a cover that is there is used again", async (t) => {
     await page.locator(`[data-act="lib-mode"][data-value="${mode}"]`).click();
     assert.equal(await same(), true);
   }
+});
+
+test("selecting starts from the filters on a phone and that button stays away on a desktop", async (t) => {
+  const { page } = await fixture(t, { phone: true });
+  await page.evaluate(() => { window.CW.MobileUI = { mobile: () => true, layer: (close) => ({ dismiss: close }) }; });
+  await page.locator('[data-act="lib-filters"]').tap();
+  await page.locator('dialog [data-act="lib-pick"]').tap();
+  await page.locator("#page-downloads .has-selection").first().waitFor();
+  await page.locator(".dlc-tile-open,.dlc-lib-title").first().tap();
+  assert.equal(await page.locator("#page-downloads .is-on[data-cell]").count(), 1);
+  await page.locator('[data-act="pick-none"]').tap();
+  await page.waitForFunction(() => !document.querySelector("#page-downloads .has-selection"));
+  const wide = await fixture(t);
+  await wide.page.locator('[data-act="lib-filters"]').click();
+  await wide.page.locator("dialog[open]").waitFor();
+  assert.equal(await wide.page.locator('[data-act="lib-pick"]').count(), 0);
 });

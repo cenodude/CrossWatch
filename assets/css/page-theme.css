@@ -3617,3 +3617,6 @@ button.cw-compare-cell:hover{border-color:var(--cw-theme-accent)}
 .cw-compare-fact.is-diff .cw-compare-value :is(b:only-child,small){color:var(--cw-theme-warning)}
 .cw-compare-choice{border-bottom:1px solid var(--cw-theme-border)}
 .cw-compare-choice:last-child{border-bottom:0}
+#cw-app-start{background:#090b10}
+#cw-app-start i{background:radial-gradient(closest-side,rgba(124,92,255,.3),rgba(124,92,255,0))}
+#cw-app-start .cw-start-light{stroke:#fff}

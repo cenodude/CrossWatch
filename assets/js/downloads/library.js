@@ -1,6 +1,6 @@
 /* assets/js/downloads/library.js */
 /* CrossWatch - Library tab: every title on Radarr and Sonarr, with filters and changes for many at once */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { searchParts } from "./finder.js";
 import * as ui from "./library-view.js";
@@ -384,7 +384,7 @@ export function createLibrary(page) {
 
   function openFilters() {
     const choices = info.choices.filter((row) => page.servers().some((server) => server.id === row.server));
-    page.openSheet(ui.filterSheet({ filters, choices, shows: page.servers().some((server) => server.media_type === "show"), personal: info.personal, total, saved: info.filters, current: saved() }));
+    page.openSheet(ui.filterSheet({ filters, choices, shows: page.servers().some((server) => server.media_type === "show"), personal: info.personal, pick: phone() && total > 0, total, saved: info.filters, current: saved() }));
   }
 
   function openSave() {
@@ -408,7 +408,8 @@ export function createLibrary(page) {
       if (!row) return true;
       if (picked.size || picking) togglePick(node.dataset.cell);
       else page.openTitle(row, null, true);
-    } else if (what === "lib-preset") useSaved(node.dataset.value);
+    } else if (what === "lib-pick") startPicking();
+    else if (what === "lib-preset") useSaved(node.dataset.value);
     else if (what === "lib-watch") void toggleWatch(node.dataset.cell);
     else if (what === "lib-drop") { const { [node.dataset.name]: _gone, ...rest } = filters; set({ filters: rest, order, down }); }
     else if (what === "lib-clear") set({ filters: {}, order, down });

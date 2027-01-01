@@ -492,6 +492,19 @@ test("on a phone missing titles are selected by holding one", async (t) => {
   assert.equal(await page.locator(".cw-selection-bar").count(), 0);
 });
 
+test("on a phone selecting missing titles also starts from the filter menu", async (t) => {
+  const { page } = await fixture(t, { phone: true, view: "missing" });
+  await page.waitForSelector(".dlc-tile.is-coming");
+  await page.locator('[data-act="filter-menu"]').tap();
+  await page.locator(".cw-card-action-menu").getByRole("menuitem", { name: "Select", exact: true }).tap();
+  await page.locator(".dlc-tile .cw-tl-select:visible").first().waitFor();
+  assert.equal(await page.locator(".dlc-tile.is-on").count(), 0);
+  await page.locator('.dlc-tile[data-hold]:has(strong:text-is("Alien")) .dlc-tile-open').tap();
+  assert.equal(await page.locator(".dlc-tile.is-on").count(), 1);
+  await page.goBack();
+  await page.waitForFunction(() => !document.querySelector(".cw-selection-bar") && !document.querySelector(".dlc-tile.is-on"));
+});
+
 test("on a phone the filter menu orders titles and tabs remember their place", async (t) => {
   const second = { ...films, id: "FILMS:4K", label: "Films · 4K" };
   const { page, state } = await fixture(t, { phone: true, view: "missing", servers: [films, second, shows] });

@@ -11,14 +11,29 @@
   let lastPlacement = null;
   const touchLayout = matchMedia('(max-width:760px), (pointer:coarse) and (max-height:600px)');
   let press = null, held = null, openingFromHold = false;
-  const cancelPress = () => { clearTimeout(press?.timer); press = null; };
+  const stillMotion = matchMedia('(prefers-reduced-motion:reduce)');
+  const pressIn = card => card.animate(stillMotion.matches ? [{opacity:1},{opacity:.75}] : [{scale:'1'},{scale:'.97'}], {delay:90,duration:310,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'});
+  const pressOut = (card, motion) => {
+    if (!motion) return;
+    const {scale, opacity} = getComputedStyle(card);
+    motion.cancel();
+    if (scale === 'none' && opacity === '1') return;
+    if (!stillMotion.matches) return void card.animate([{scale},{scale:'1'}], {duration:160,easing:'cubic-bezier(.2,.8,.2,1)'});
+    card.animate([{opacity},{}], {duration:160});
+  };
+  const cancelPress = () => {
+    clearTimeout(press?.timer);
+    if (press) pressOut(press.card, press.motion);
+    press = null;
+  };
   const coverAction = target => {
     const holder = target instanceof Element && !target.closest('input,select,textarea,label,summary') ? target.closest('[data-hold]') : null;
     if (holder) return {card:holder,button:holder,open:() => holder.dispatchEvent(new CustomEvent('cw:hold',{bubbles:true}))};
     if (!(target instanceof Element) || !target.closest('.cw-profile-shell')) return null;
     if (target.closest('input,select,textarea,label,.cw-card-actions,[data-provider-overflow]')) return null;
     const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-tape-art,.cw-cw-open,.cw-ov-open');
-    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape,.cw-cw-card,.cw-ov-card');
+    const row = target.closest('button:not([data-profile-poster-key]),a,[data-playback-seek]') ? null : target.closest('.cw-hist-row:not([data-binge]),article.cw-collection-row');
+    const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-tape,.cw-cw-card,.cw-ov-card') || row;
     const button = card?.querySelector('button.cw-card-actions');
     return button && !button.disabled && button.checkVisibility() ? {card,button,open:() => button.click()} : null;
   };
@@ -31,6 +46,7 @@
     const action = coverAction(event.target);
     if (!action || !touchLayout.matches && !action.card.matches('#profile-progress :is(.cw-cw-card,.cw-ov-card)')) return;
     const gesture = {...action, id:event.pointerId, x:event.clientX, y:event.clientY};
+    gesture.motion = pressIn(action.card);
     press = gesture;
     gesture.timer = setTimeout(() => {
       cancelPress();

@@ -1316,6 +1316,36 @@ test('Mobile Hub cover long press opens existing actions without activating the 
   assert.equal(await page.evaluate(()=>window.__openedMedia.title),items[0].title);
 });
 
+test('Hub list rows open the same menu after a hold anywhere on the row and shrink while pressed',async t=>{
+  const {page}=await fixture(t,'flat-dark',390,{playback:true,history:true});
+  await page.locator('[data-profile-tab="history"]').click();
+  await page.evaluate(()=>document.querySelector('#profile-panel-history [data-timeline-view="list"]')?.click());
+  const row=page.locator('#profile-panel-history article.cw-hist-row').first();
+  await row.waitFor();
+  await row.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await page.waitForTimeout(250);
+  const sheet=page.locator('.cw-card-action-menu:popover-open');
+  const title=row.locator('strong').first();
+  const press={pointerId:31,pointerType:'touch',isPrimary:true,button:0,clientX:200,clientY:300};
+  await title.dispatchEvent('pointerdown',press);
+  assert.equal(await row.evaluate(node=>node.getAnimations().length),1);
+  await title.dispatchEvent('pointermove',{...press,clientY:330});
+  await page.waitForTimeout(600);
+  assert.equal(await sheet.count(),0);
+  assert.equal(await row.evaluate(node=>node.getAnimations().length),0);
+  const chip=row.locator('[data-ia-chip]').first();
+  if(await chip.count()){
+    await chip.dispatchEvent('pointerdown',press);
+    await page.waitForTimeout(450);
+    assert.equal(await sheet.count(),0);
+    await chip.dispatchEvent('pointerup',press);
+  }
+  await title.dispatchEvent('pointerdown',press);
+  await sheet.waitFor();
+  await title.dispatchEvent('pointerup',press);
+  assert.equal(await sheet.getByRole('menuitem',{name:'View media details',exact:true}).count(),1);
+});
+
 test('Mobile card action sheets dismiss without navigating or changing playback',async t=>{
   const {page}=await fixture(t,'flat-dark',390,{playback:true});
   await page.locator('[data-profile-tab="playback"]').click();

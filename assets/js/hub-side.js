@@ -1,6 +1,6 @@
 /* assets/js/hub-side.js */
 /* CrossWatch - Hub side block with account overview and title details */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -31,10 +31,28 @@
   const prefs = readPrefs();
   const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, closed: new Set(Array.isArray(prefs.closed) ? prefs.closed : []), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "", drawer: false, pushed: false, opener: null, token: "" };
   const SWIPE_OPEN = 64;
+  const GRAB_KEY = "cw.hub.side_grab.v1";
+  const HINT_KEY = "cw.hub.side_hint.v1";
+  const HINT_MS = 3200;
+  const HINT_REACH = 56;
+  const SLIDE_MS = 260;
+  const SLIDE_EASE = "cubic-bezier(.2,.8,.2,1)";
+  const coarse = window.matchMedia("(pointer:coarse)");
+  const still = window.matchMedia("(prefers-reduced-motion:reduce)");
+  const hint = { timer: 0, moves: null, card: null, edge: 0, leaving: false, played: false, blocked: "", seen: saved(HINT_KEY, "1") === "1" };
+  let settling = 0;
   let deps = null;
   let host = null;
   let backdrop = null;
   let grab = null;
+
+  function saved(key, fallback = "") {
+    try { return window.localStorage.getItem(key) || ""; } catch { return fallback; }
+  }
+
+  function keep(key, value) {
+    try { window.localStorage.setItem(key, value); } catch {}
+  }
 
   function readPrefs() {
     try {
@@ -223,6 +241,7 @@
     mark();
     render();
     if (now && visible() && !fresh(entryFor(now.item) || {})) request(now);
+    if (!hint.moves || !hint.card?.isConnected) restartHint();
   }
 
   function section(title, body, extra = "") {
@@ -577,10 +596,12 @@
 
   function render() {
     if (!host) return;
-    const show = visible();
-    const drawer = show && !wide.matches;
+    const pulled = !!state.pull && !wide.matches;
+    const drawer = visible() && !wide.matches;
+    const show = visible() || pulled;
     host.hidden = !show;
-    host.classList.toggle("is-drawer", drawer);
+    host.inert = pulled;
+    host.classList.toggle("is-drawer", drawer || pulled);
     if (drawer) {
       host.setAttribute("role", "dialog");
       host.setAttribute("aria-modal", "true");
@@ -588,7 +609,7 @@
       host.removeAttribute("role");
       host.removeAttribute("aria-modal");
     }
-    if (backdrop) backdrop.hidden = !drawer;
+    if (backdrop) backdrop.hidden = !drawer && !(pulled && state.pull === "finger");
     document.body.toggleAttribute("data-hub-side", show && wide.matches);
     document.documentElement.classList.toggle("cw-side-drawer-open", drawer);
     renderGrab();
@@ -605,7 +626,7 @@
     const now = current();
     const close = TH("common.actions.close");
     const back = now ? `<button type="button" class="cw-side-icon" data-side-act="back" title="${TH("profile.side.back")}" aria-label="${TH("profile.side.back")}">${icon("arrow_back")}</button>` : "<span></span>";
-    const bar = drawer ? `<div class="cw-side-drawer-bar">${back}<button type="button" class="cw-side-icon" data-side-close title="${close}" aria-label="${close}">${icon("close")}</button></div>` : "";
+    const bar = drawer || pulled ? `<div class="cw-side-drawer-bar">${back}<button type="button" class="cw-side-icon" data-side-close title="${close}" aria-label="${close}">${icon("close")}</button></div>` : "";
     const html = bar + (now ? titleHtml(now) : overviewHtml());
     if (html === state.html) return;
     state.html = html;
@@ -747,7 +768,13 @@
   }
 
   function show(tab) {
+    if (tab !== state.tab) hint.blocked = "";
+    if (state.pull && (tab !== state.tab || wide.matches)) {
+      dropPull();
+      selected.delete(state.tab);
+    }
     if (state.drawer && (tab !== state.tab || wide.matches)) {
+      dropPull();
       state.drawer = false;
       selected.delete(state.tab);
       if (state.pushed && tab === state.tab) window.history.back();
@@ -761,6 +788,7 @@
     render();
     const now = current();
     if (now && visible()) request(now);
+    queueHint();
   }
 
   function toggle() {
@@ -771,10 +799,97 @@
 
   const drawerReady = () => !!host && !wide.matches && tabs.has(state.tab);
 
+  const slideNodes = () => [host, backdrop, grab];
+  const shiftOf = (node) => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41;
+
+  function slideTo(shift) {
+    const width = host.offsetWidth || 1;
+    const at = Math.max(0, Math.min(width, shift));
+    host.style.transform = `translateX(${at}px)`;
+    grab.style.transform = `translateX(${at - width}px)`;
+    backdrop.style.opacity = String(1 - at / width);
+  }
+
+  function dropPull() {
+    clearTimeout(settling);
+    settling = 0;
+    hint.moves?.forEach((move) => move.cancel());
+    hint.moves = null;
+    hint.leaving = false;
+    state.pull = "";
+    for (const node of slideNodes()) {
+      node.classList.remove("is-pulled", "is-settling");
+      node.style.removeProperty("transform");
+      node.style.removeProperty("opacity");
+    }
+  }
+
+  function endPull() {
+    if (!state.pull) return dropPull();
+    dropPull();
+    if (!state.drawer) selected.delete(state.tab);
+    render();
+  }
+
+  function startPull(card) {
+    const from = state.pull ? Math.max(0, host.offsetWidth - shiftOf(host)) : 0;
+    dropPull();
+    const next = card ? readPick(card) : null;
+    if (next) selected.set(state.tab, next);
+    else selected.delete(state.tab);
+    state.playsOpen = false;
+    state.seasonsOpen = false;
+    state.pull = "finger";
+    slideNodes().forEach((node) => node.classList.add("is-pulled"));
+    render();
+    host.scrollTop = 0;
+    slideTo(host.offsetWidth - from);
+    return from;
+  }
+
+  function holdSlide() {
+    const shift = shiftOf(host);
+    clearTimeout(settling);
+    settling = 0;
+    slideNodes().forEach((node) => {
+      node.classList.remove("is-settling");
+      node.classList.add("is-pulled");
+    });
+    slideTo(shift);
+    return shift;
+  }
+
+  function glide(shift, done) {
+    clearTimeout(settling);
+    settling = 0;
+    if (still.matches) {
+      slideTo(shift);
+      return done();
+    }
+    host.getBoundingClientRect();
+    slideNodes().forEach((node) => node.classList.add("is-settling"));
+    slideTo(shift);
+    settling = setTimeout(() => {
+      settling = 0;
+      done();
+    }, SLIDE_MS);
+  }
+
+  function settled() {
+    for (const node of slideNodes()) {
+      node.classList.remove("is-settling");
+      node.style.removeProperty("transform");
+      node.style.removeProperty("opacity");
+    }
+  }
+
   function openDrawer(card = null) {
     if (!drawerReady()) return false;
     const next = card ? readPick(card) : null;
     if (card && !next) return false;
+    if (state.pull === "finger") state.pull = "";
+    else dropPull();
+    hintDone();
     if (!state.drawer) {
       state.drawer = true;
       state.opener = card?.querySelector("[data-profile-poster-key]") || grab;
@@ -796,6 +911,7 @@
   }
 
   function shut() {
+    dropPull();
     state.drawer = false;
     selected.delete(state.tab);
     state.seq += 1;
@@ -833,11 +949,118 @@
       || (accounts.length > 1 && accounts.some((row) => Number(row.missing) > 0));
   }
 
+  function grabRange() {
+    const nav = document.getElementById("cw-mobile-bottom-nav")?.getBoundingClientRect();
+    const top = Math.max(0, document.querySelector("body > header")?.getBoundingClientRect().bottom || 0) + 44;
+    return [top, Math.max(top, (nav?.height ? nav.top : window.innerHeight) - 44)];
+  }
+
+  function placeGrab(middle = window.innerHeight * (Number(saved(GRAB_KEY)) || 66) / 100) {
+    const [top, bottom] = grabRange();
+    const at = Math.max(top, Math.min(bottom, middle));
+    grab.style.top = `${at}px`;
+    return at;
+  }
+
+  const keepGrab = (middle) => keep(GRAB_KEY, String(Math.round(placeGrab(middle) / window.innerHeight * 1000) / 10));
+
+  function hintDone() {
+    clearTimeout(hint.timer);
+    if (hint.seen) return;
+    hint.seen = true;
+    keep(HINT_KEY, "1");
+  }
+
+  function hintCard() {
+    const [top, bottom] = grabRange();
+    return cards().find((card) => {
+      const box = card.getBoundingClientRect();
+      return box.height && box.top >= top - 44 && box.bottom <= bottom + 44 && readPick(card);
+    });
+  }
+
+  function queueHint() {
+    clearTimeout(hint.timer);
+    if (hint.seen || hint.moves || !host || !coarse.matches || !drawerReady() || state.drawer || hint.blocked === state.tab) return;
+    hint.timer = setTimeout(startHint, 900);
+  }
+
+  function startHint() {
+    if (hint.seen || hint.moves || state.pull || state.drawer || !drawerReady() || grab.hidden || document.hidden) return;
+    if (document.body.dataset.cxModalOpen || document.querySelector(`${OVERLAYS},.cw-nav-open,.cw-ia-sheet-open,.cw-profile-panel.active .has-selection`)) return;
+    if (document.activeElement?.matches?.("input,textarea,select")) return;
+    const card = hintCard();
+    if (!card) return;
+    hint.card = card;
+    hint.leaving = false;
+    const timing = { duration: HINT_MS, iterations: Infinity };
+    if (still.matches) {
+      hint.moves = [grab.animate([{ opacity: 1 }, { opacity: 0.35, offset: 0.2 }, { opacity: 1, offset: 0.42 }, { opacity: 1 }], timing)];
+      return;
+    }
+    const steps = (rest, out) => [{ ...rest, offset: 0, easing: SLIDE_EASE }, { ...out, offset: 0.16 }, { ...out, offset: 0.26, easing: "cubic-bezier(.77,0,.175,1)" }, { ...rest, offset: 0.42 }, { ...rest, offset: 1 }];
+    state.pull = "hint";
+    [host, grab].forEach((node) => node.classList.add("is-pulled"));
+    render();
+    host.scrollTop = 0;
+    const width = host.offsetWidth;
+    hint.moves = [
+      host.animate(steps({ transform: `translateX(${width}px)`, visibility: "hidden" }, { transform: `translateX(${width - HINT_REACH}px)`, visibility: "visible" }), timing),
+      grab.animate(steps({ transform: "translateX(0)" }, { transform: `translateX(${-HINT_REACH}px)` }), timing),
+      card.animate(steps({ translate: "0" }, { translate: "-36px" }), timing),
+    ];
+  }
+
+  const hintPlayed = () => !hint.leaving && Number(hint.moves?.[0].currentTime) >= HINT_MS * 0.42;
+
+  function restartHint() {
+    if (hintPlayed()) hint.played = true;
+    if (hint.moves) endPull();
+    queueHint();
+  }
+
+  function answerHint() {
+    hint.edge = 0;
+    clearTimeout(hint.timer);
+    if (hintPlayed()) hint.played = true;
+    if (hint.played) hintDone();
+    if (!hint.moves || hint.leaving) return;
+    if (!hint.played) hint.blocked = state.tab;
+    if (still.matches) return endPull();
+    hint.leaving = true;
+    const card = hint.card;
+    const shift = shiftOf(host);
+    const moved = shiftOf(grab);
+    const along = getComputedStyle(card).translate;
+    hint.edge = moved < -4 ? window.innerWidth + moved : 0;
+    hint.moves.forEach((move) => move.cancel());
+    const timing = { duration: 200, easing: SLIDE_EASE, fill: "forwards" };
+    const width = host.offsetWidth;
+    hint.moves = [
+      host.animate([{ transform: `translateX(${shift}px)` }, { transform: `translateX(${width}px)` }], timing),
+      grab.animate([{ transform: `translateX(${moved}px)` }, { transform: "translateX(0)" }], timing),
+      card.animate([{ translate: along === "none" ? "0" : along }, { translate: "0" }], timing),
+    ];
+    hint.moves[0].onfinish = () => { if (state.pull === "hint") endPull(); };
+  }
+
+  function wireHint() {
+    document.addEventListener("pointerdown", answerHint, { capture: true, passive: true });
+    document.addEventListener("keydown", answerHint, true);
+    for (const name of ["pointerup", "pointercancel", "scroll"]) document.addEventListener(name, queueHint, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (hint.moves) endPull();
+      queueHint();
+    });
+    window.addEventListener("resize", restartHint);
+  }
+
   function renderGrab() {
     if (!grab) return;
     const show = drawerReady() && !state.drawer && !!panelOf()?.classList.contains("active");
     grab.hidden = !show;
     if (!show) return;
+    if (!grab.classList.contains("is-moving")) placeGrab();
     grab.classList.toggle("has-attention", needsAttention());
     grab.title = T("profile.side.show");
     grab.setAttribute("aria-label", T("profile.side.show"));
@@ -855,6 +1078,9 @@
     let swipe = null;
     const finish = () => {
       const card = swipe?.card;
+      for (const type of Object.keys(steps)) swipe?.target.removeEventListener(type, relay);
+      clearTimeout(swipe?.timer);
+      grab.classList.remove("is-moving");
       if (card) {
         card.classList.remove("is-swiping", "is-swipe-armed");
         card.classList.add("is-swipe-return");
@@ -862,6 +1088,12 @@
         setTimeout(() => card.classList.remove("is-swipe-return"), 220);
       }
       swipe = null;
+    };
+    const stop = () => {
+      const was = swipe;
+      finish();
+      if (was?.drawer && (was.on || was.from)) glide(0, settled);
+      else if (was?.on) glide(host.offsetWidth, endPull);
     };
     const eatClick = (scope) => {
       const eat = (event) => {
@@ -872,56 +1104,103 @@
       window.addEventListener("click", eat, true);
       setTimeout(() => window.removeEventListener("click", eat, true), 400);
     };
-    document.addEventListener("touchstart", (event) => {
-      finish();
+    const begin = (event) => {
+      stop();
       if (event.touches.length !== 1 || !(event.target instanceof Element)) return;
       const touch = event.touches[0];
+      const start = { target: event.target, x: touch.clientX, y: touch.clientY, dx: 0, on: false, from: 0, speed: 0, at: event.timeStamp };
       if (state.drawer) {
-        if (host.contains(event.target) && !scrolls(event.target, host)) swipe = { drawer: true, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
+        if (host.contains(event.target) && !scrolls(event.target, host)) swipe = { ...start, drawer: true, from: settling ? holdSlide() : 0 };
         return;
       }
       if (!drawerReady()) return;
       if (grab && grab.contains(event.target)) {
-        swipe = { grab: true, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
+        const gesture = { ...start, grab: true, tap: !!hint.edge };
+        gesture.timer = setTimeout(() => {
+          gesture.move = true;
+          gesture.top = placeGrab();
+          grab.classList.add("is-moving");
+          window.CW?.MobileUI?.feedback?.();
+        }, 350);
+        swipe = gesture;
+        return;
+      }
+      if (hint.edge && touch.clientX >= hint.edge && hint.card?.isConnected) {
+        swipe = { ...start, card: hint.card, tap: true };
         return;
       }
       const card = event.target.closest(CARDS);
-      if (!card || !panelOf()?.contains(card) || event.target.closest("input,select,textarea,label,[data-no-swipe],[data-playback-seek]") || scrolls(event.target, card)) return;
-      swipe = { card, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
-    }, { passive: true });
-    document.addEventListener("touchmove", (event) => {
+      if (!card || !panelOf()?.contains(card) || event.target.closest("input,select,textarea,label,[data-no-swipe],[data-playback-seek]") || scrolls(event.target, card) || !readPick(card)) return;
+      swipe = { ...start, card };
+    };
+    const move = (event) => {
       if (!swipe || event.touches.length !== 1) return;
       const touch = event.touches[0];
       const dx = touch.clientX - swipe.x;
       const dy = touch.clientY - swipe.y;
       const want = swipe.drawer ? dx : -dx;
+      if (swipe.move) {
+        if (event.cancelable) event.preventDefault();
+        if (Math.abs(dy) > 2) swipe.moved = true;
+        if (swipe.moved) swipe.middle = placeGrab(swipe.top + dy);
+        return;
+      }
       if (!swipe.on) {
-        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return finish();
+        if (document.querySelector(".cw-card-action-menu:popover-open")) return stop();
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return stop();
         if (want < 12) {
-          if (want < -12) finish();
+          if (want < -12) stop();
           return;
         }
-        if (want < Math.abs(dy) * 1.5) return finish();
+        if (want < Math.abs(dy) * 1.5) return stop();
         swipe.on = true;
+        clearTimeout(swipe.timer);
+        if (swipe.drawer) slideNodes().forEach((node) => node.classList.add("is-pulled"));
+        else swipe.from = startPull(swipe.card);
         swipe.card?.classList.add("is-swiping");
       }
       if (event.cancelable) event.preventDefault();
+      swipe.speed = (want - swipe.dx) / Math.max(8, event.timeStamp - swipe.at);
+      swipe.at = event.timeStamp;
       swipe.dx = Math.max(0, want);
+      slideTo(swipe.drawer ? swipe.from + swipe.dx : host.offsetWidth - swipe.from - swipe.dx);
       if (swipe.card) {
         swipe.card.style.setProperty("--swipe-x", `${-Math.min(swipe.dx * 0.6, 120)}px`);
         swipe.card.classList.toggle("is-swipe-armed", swipe.dx >= SWIPE_OPEN);
       }
-    }, { passive: false });
-    document.addEventListener("touchend", () => {
+    };
+    const end = (event) => {
       const done = swipe;
       finish();
-      if (!done?.on) return;
+      if (!done) return;
+      if (done.move) {
+        if (!done.moved) return;
+        eatClick(grab);
+        return keepGrab(done.middle);
+      }
+      if (!done.on) {
+        if (done.drawer && done.from) return glide(0, settled);
+        if (!done.tap) return;
+        eatClick(document);
+        openDrawer(done.card || null);
+        return;
+      }
       eatClick(done.card || (done.grab ? grab : host));
-      if (done.dx < (done.grab ? 24 : SWIPE_OPEN)) return;
-      if (done.drawer) void closeDrawer();
-      else openDrawer(done.card || null);
+      const speed = event.timeStamp - done.at > 50 ? 0 : done.speed;
+      const through = speed >= -0.2 && (done.dx >= (done.grab ? 24 : SWIPE_OPEN) || speed > 0.5 && done.dx >= 40);
+      if (done.drawer) return through ? glide(host.offsetWidth, () => void closeDrawer()) : glide(0, settled);
+      if (through && openDrawer(done.card || null)) return glide(0, settled);
+      glide(host.offsetWidth, endPull);
+    };
+    const steps = { touchmove: move, touchend: end, touchcancel: stop };
+    const relay = (event) => {
+      if (!event.currentTarget.isConnected) steps[event.type](event);
+    };
+    document.addEventListener("touchstart", (event) => {
+      begin(event);
+      for (const type of Object.keys(steps)) swipe?.target.addEventListener(type, relay, { passive: type !== "touchmove" });
     }, { passive: true });
-    document.addEventListener("touchcancel", finish, { passive: true });
+    for (const [type, step] of Object.entries(steps)) document.addEventListener(type, step, { passive: type !== "touchmove" });
   }
 
   const OVERLAYS = 'dialog[open], :popover-open, #cw-media-modal:not([hidden]), [aria-haspopup][aria-expanded="true"], [data-timeline-filters-toggle][aria-expanded="true"], [data-playback-filters-toggle][aria-expanded="true"]';
@@ -999,6 +1278,12 @@
     grab.hidden = true;
     grab.innerHTML = `${icon("chevron_left")}<i aria-hidden="true"></i>`;
     grab.addEventListener("click", () => openDrawer());
+    grab.addEventListener("contextmenu", (event) => event.preventDefault());
+    grab.addEventListener("keydown", (event) => {
+      if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      keepGrab(placeGrab() + window.innerHeight * (event.key === "ArrowUp" ? -0.05 : 0.05));
+    });
     document.body.append(grab);
     window.addEventListener("popstate", () => {
       if (!state.pushed || window.history.state?.cwSideDrawer === state.token) return;
@@ -1006,6 +1291,7 @@
       if (state.drawer) shut();
     });
     wireSwipe();
+    wireHint();
     wide.addEventListener("change", () => show(state.tab));
     const header = document.querySelector("body > header");
     const place = () => {
@@ -1015,9 +1301,10 @@
     const observer = new ResizeObserver(place);
     [host, header].filter(Boolean).forEach((node) => observer.observe(node));
     window.addEventListener("resize", place);
+    window.addEventListener("resize", () => { if (!grab.hidden) placeGrab(); });
     window.addEventListener("cw:sync-state-cleared", reset);
     window.addEventListener("cw:overview-profile-changed", reset);
   }
 
-  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, compare: (node) => openDrawer(node?.closest?.(CARDS) || null), canCompare, listChanged, release: (keys) => { if (keys.includes(current()?.key)) clear(); }, markStale, render };
+  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, compare: (node) => openDrawer(node?.closest?.(CARDS) || null), canCompare, ownsSwipe: drawerReady, listChanged, release: (keys) => { if (keys.includes(current()?.key)) clear(); }, markStale, render };
 })();

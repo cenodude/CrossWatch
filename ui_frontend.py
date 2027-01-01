@@ -58,6 +58,37 @@ self.addEventListener("fetch", (event) => {
 });
 """
 
+APP_START: str = r"""<script>
+(() => {
+  try {
+    const app = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    if (!app || !window.matchMedia("(pointer:coarse)").matches || document.referrer.startsWith(location.origin) || sessionStorage.getItem("cw.app.started")) return;
+    sessionStorage.setItem("cw.app.started", "1");
+    const bars = screen.height - innerHeight;
+    const shift = innerHeight > innerWidth && bars > 20 && bars < 160 ? Math.max(-24, Math.min(24, (bars > 70 ? 48 : 20) - bars / 2)) : 0;
+    const node = document.createElement("div");
+    node.id = "cw-app-start";
+    node.setAttribute("aria-hidden", "true");
+    node.style.setProperty("--cw-start-shift", `${shift}px`);
+    node.innerHTML = `<div class="cw-start-logo"><i></i><svg viewBox="0 0 24 24"><defs><linearGradient id="cw-start-g" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2de2ff"/><stop offset=".5" stop-color="#7c5cff"/><stop offset="1" stop-color="#ff7ae0"/></linearGradient></defs><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="url(#cw-start-g)" stroke-width="1.7"/><rect class="cw-start-foot" x="8" y="18" width="8" height="1.6" rx=".8" fill="url(#cw-start-g)"/><g fill="url(#cw-start-g)"><circle cx="8" cy="9" r="1"/><circle cx="12" cy="11" r="1"/><circle cx="16" cy="8" r="1"/></g><path d="M8 9 12 11 16 8" fill="none" stroke="url(#cw-start-g)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path class="cw-start-light" d="M8 9 12 11 16 8" pathLength="1"/></svg></div>`;
+    document.body.prepend(node);
+    let played = false, ready = document.readyState !== "loading", left = false;
+    const leave = (force) => {
+      if (left || !force && !(played && ready)) return;
+      left = true;
+      node.classList.add("is-leaving");
+      setTimeout(() => node.remove(), 200);
+    };
+    document.addEventListener("DOMContentLoaded", () => { ready = true; leave(); }, { once: true });
+    setTimeout(() => leave(true), 2500);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      node.classList.add("is-on");
+      setTimeout(() => { played = true; leave(); }, 520);
+    }));
+  } catch {}
+})();
+</script>"""
+
 _REVALIDATE_SUFFIXES = {".js", ".mjs", ".css", ".html"}
 
 
@@ -1495,6 +1526,7 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
 })();
 </script>
 </head><body>
+__CW_APP_START__
 
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goMain]]" onclick="showTab('main')" onkeypress="if(event.key==='Enter'||event.key===' ')showTab('main')">
@@ -3041,7 +3073,7 @@ def _localize_page(html: str, user: dict | None, language: str | None) -> str:
     lang = i18n.clean_language(language) if language else i18n.request_language(None, user)
     signed_in = isinstance(user, dict) and bool(user.get("username") or user.get("id"))
     head = i18n.head_tags(lang, "__CW_VERSION__", signed_in=signed_in)
-    html = _with_asset_versions(html.replace("__CW_I18N_HEAD__", head, 1)).replace('<html lang="en"', f'<html lang="{lang}"', 1)
+    html = _with_asset_versions(html.replace("__CW_I18N_HEAD__", head, 1).replace("__CW_APP_START__", APP_START, 1)).replace('<html lang="en"', f'<html lang="{lang}"', 1)
     html = html.replace("__CW_LANGUAGE_OPTIONS__", i18n.language_options_html(lang))
     html = html.replace("__CW_LANGUAGE_HINT__", "[[t:common.language.hintAccount]]" if signed_in else "[[t:common.language.hintBrowser]]")
     return i18n.localize_html(html, lang)
@@ -3832,6 +3864,7 @@ __CW_I18N_HEAD__
 </script>
 </head>
 <body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}{' cw-calendar-page' if calendar else ''}{' cw-requests-page' if requests else ''}">
+__CW_APP_START__
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goHub]]" onclick="location.href='/hub'" onkeypress="if(event.key==='Enter'||event.key===' ')location.href='/hub'">
     <img class="logo" src="/assets/img/CROSSWATCH.svg?v=__CW_VERSION__" alt="CrossWatch">
