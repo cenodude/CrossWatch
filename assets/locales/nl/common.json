@@ -210,6 +210,19 @@
       "disabledMain": "Uitgeschakeld in de hoofdinstellingen",
       "disabledProfile": "Uitgeschakeld in je profielinstellingen"
     },
+    "gestures": {
+      "title": "Aanraakgebaren",
+      "next": "Volgende",
+      "done": "Begrepen",
+      "pages": "Veeg tussen pagina's",
+      "pagesText": "Veeg naar links of rechts om naar de volgende of vorige pagina in de onderste balk te gaan.",
+      "titleName": "Veeg over een titel",
+      "titleNameText": "Veeg in de lijsten van de Hub een titel naar links om de details te zien. Veeg naar rechts om ze te sluiten.",
+      "hold": "Ingedrukt houden",
+      "holdText": "Houd een cover ingedrukt om te zien wat je met die titel kunt doen.",
+      "pull": "Trek om te vernieuwen",
+      "pullText": "Trek in de Hub de pagina omlaag om de nieuwste gegevens op te halen."
+    },
     "pwa": {
       "install": "CrossWatch installeren",
       "addHome": "Voeg CrossWatch toe aan je beginscherm.",

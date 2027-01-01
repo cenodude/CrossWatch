@@ -210,6 +210,19 @@
       "disabledMain": "Disabled in main settings",
       "disabledProfile": "Disabled in your profile settings"
     },
+    "gestures": {
+      "title": "Touch gestures",
+      "next": "Next",
+      "done": "Got it",
+      "pages": "Swipe between pages",
+      "pagesText": "Swipe left or right to go to the next or previous page in the bottom bar.",
+      "titleName": "Swipe a title",
+      "titleNameText": "In the Hub lists, swipe a title to the left to see its details. Swipe right to close them.",
+      "hold": "Press and hold",
+      "holdText": "Hold a cover to see everything you can do with that title.",
+      "pull": "Pull to refresh",
+      "pullText": "In the Hub, pull the page down to get the latest data."
+    },
     "pwa": {
       "install": "Install CrossWatch",
       "addHome": "Add CrossWatch to your Home Screen.",

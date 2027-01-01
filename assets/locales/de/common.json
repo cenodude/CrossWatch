@@ -210,6 +210,19 @@
       "disabledMain": "In den Haupteinstellungen ausgeschaltet",
       "disabledProfile": "In deinen Profileinstellungen ausgeschaltet"
     },
+    "gestures": {
+      "title": "Touch-Gesten",
+      "next": "Weiter",
+      "done": "Verstanden",
+      "pages": "Zwischen Seiten wischen",
+      "pagesText": "Wische nach links oder rechts, um zur nächsten oder vorherigen Seite in der unteren Leiste zu gehen.",
+      "titleName": "Über einen Titel wischen",
+      "titleNameText": "Wische in den Listen im Hub einen Titel nach links, um die Details zu sehen. Wische nach rechts, um sie zu schließen.",
+      "hold": "Gedrückt halten",
+      "holdText": "Halte ein Cover gedrückt, um zu sehen, was du mit dem Titel machen kannst.",
+      "pull": "Zum Aktualisieren ziehen",
+      "pullText": "Ziehe die Seite im Hub nach unten, um die neuesten Daten zu laden."
+    },
     "pwa": {
       "install": "CrossWatch installieren",
       "addHome": "Füge CrossWatch zu deinem Startbildschirm hinzu.",

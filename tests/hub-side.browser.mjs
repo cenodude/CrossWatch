@@ -564,78 +564,11 @@ async function finger(page) {
 }
 
 const phone = {width:390, height:844, touch:true};
-const hintSaved = page => page.evaluate(() => localStorage.getItem("cw.hub.side_hint.v1"));
 const sideLeft = page => page.evaluate(() => { const node = document.getElementById("profile-side"); return node.hidden ? innerWidth : Math.round(node.getBoundingClientRect().left); });
-const peeking = page => page.waitForFunction(() => { const node = document.getElementById("profile-side"); return !node.hidden && node.inert && node.getBoundingClientRect().left < innerWidth - 50; });
 const resting = page => page.waitForFunction(() => document.getElementById("profile-side").hidden);
-
-test("phones show once that the side panel slides in, until the screen is touched", async t => {
-  const {page, panel, count} = await fixture(t, {...phone, motion:true});
-  await peeking(page);
-  assert.equal(await panel.locator(".cw-hist-card").evaluateAll(nodes => nodes.filter(node => node.getAnimations().length).length), 1);
-  assert.equal(await page.locator(".cw-side-backdrop").isVisible(), false);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await snapshot(page, "hint");
-  await page.waitForFunction(() => document.getElementById("profile-side").getAnimations()[0].currentTime > 3600);
-  assert.equal(await hintSaved(page), null);
-  await card(panel, 1).tap();
-  await resting(page);
-  assert.equal(await hintSaved(page), "1");
-  assert.deepEqual((await calls(page)).map(call => call.opened), ["You Can See Everything"]);
-  assert.equal(count("/api/profile/title"), 0);
-  assert.equal(await panel.locator(".cw-hist-card").evaluateAll(nodes => nodes.filter(node => node.getAnimations().length || getComputedStyle(node).translate !== "none").length), 0);
-  await page.reload();
-  await panel.locator(".cw-hist-card").first().waitFor();
-  await page.waitForTimeout(1500);
-  assert.equal(await page.locator("#profile-side").isVisible(), false);
-});
-
-test("a hint that was cut short does not count and comes back on the next tab", async t => {
-  const {page, panel} = await fixture(t, {...phone, motion:true});
-  await peeking(page);
-  await panel.locator(".cw-hub-records-toolbar").dispatchEvent("pointerdown");
-  await resting(page);
-  assert.equal(await hintSaved(page), null);
-  await page.waitForTimeout(1300);
-  assert.equal(await page.locator("#profile-side").isVisible(), false);
-  await page.evaluate(() => { location.hash = "ratings"; });
-  await page.locator("#profile-panel-ratings .cw-hist-card").first().waitFor();
-  await peeking(page);
-});
-
-test("a tap on the peeking panel opens it for the title that moved", async t => {
-  const {page, side} = await fixture(t, {...phone, motion:true});
-  await peeking(page);
-  const touch = await finger(page);
-  await touch.down(380, 420);
-  await touch.up();
-  await side.getByRole("button", {name:/Season 29/}).waitFor();
-  assert.equal(await side.evaluate(node => node.inert), false);
-  assert.equal(await hintSaved(page), "1");
-  assert.deepEqual(await calls(page), []);
-});
-
-test("the hint stays away with a mouse, on wide screens and after the panel was opened", async t => {
-  const mouse = await fixture(t, {width:1000, motion:true});
-  await mouse.page.waitForTimeout(1500);
-  assert.equal(await mouse.page.evaluate(() => document.querySelector(".cw-side-grab").getAnimations().length), 0);
-  assert.equal(await mouse.side.isVisible(), false);
-  const used = await fixture(t, {...phone, motion:true});
-  await used.page.locator(".cw-side-grab").tap();
-  await used.side.getByText("Accounts", {exact:true}).waitFor();
-  assert.equal(await hintSaved(used.page), "1");
-});
-
-test("without motion only the handle softly lights up", async t => {
-  const {page, side} = await fixture(t, phone);
-  await page.waitForFunction(() => document.querySelector(".cw-side-grab").getAnimations().length === 1);
-  assert.equal(await side.isVisible(), false);
-});
 
 test("the side panel follows the finger both ways and a flick back cancels", async t => {
   const {page, panel, side} = await fixture(t, {...phone, motion:true});
-  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
-  await page.reload();
   await panel.locator(".cw-hist-card").first().waitFor();
   const touch = await finger(page);
   const box = await panel.locator(".cw-hist-card").nth(0).boundingBox();
@@ -671,8 +604,6 @@ test("the side panel follows the finger both ways and a flick back cancels", asy
 
 test("a swipe never leaves the panel halfway: second finger, refreshed list, refreshed panel", async t => {
   const {page, panel, side} = await fixture(t, {...phone, motion:true});
-  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
-  await page.reload();
   await panel.locator(".cw-hist-card").first().waitFor();
   await page.waitForTimeout(300);
   const touch = await finger(page);
@@ -703,8 +634,6 @@ test("a swipe never leaves the panel halfway: second finger, refreshed list, ref
 
 test("moving the finger after a hold opened the menu does not pull the panel", async t => {
   const {page, panel, side} = await fixture(t, {...phone, motion:true});
-  await page.evaluate(() => localStorage.setItem("cw.hub.side_hint.v1", "1"));
-  await page.reload();
   await panel.locator(".cw-hist-card").first().waitFor();
   await page.waitForTimeout(300);
   const touch = await finger(page);
@@ -718,6 +647,78 @@ test("moving the finger after a hold opened the menu does not pull the panel", a
   await page.waitForTimeout(350);
   assert.equal(await side.isVisible(), false);
   assert.equal(await page.locator(".cw-card-action-menu:popover-open").isVisible(), true);
+});
+
+test("on the Hub lists a left swipe on a title opens it and every other swipe changes the page", async t => {
+  const {page, panel, side} = await fixture(t, {...phone, motion:true});
+  const touch = await finger(page);
+  const path = () => page.evaluate(() => location.pathname);
+  const begin = async (tab = "history") => {
+    await page.goto("about:blank");
+    await page.goto(`https://hub-side.test/hub#${tab}`);
+    await page.locator(`#profile-panel-${tab} article`).first().waitFor();
+    await page.addScriptTag({url:"/assets/helpers/account-menu.js"});
+    await page.waitForFunction(() => document.querySelectorAll("#cw-mobile-bottom-nav a[data-mobile-route]").length === 3);
+    const places = () => page.locator(`#profile-panel-${tab} article`).evaluateAll(nodes => JSON.stringify(nodes.map(node => Math.round(node.getBoundingClientRect().top))));
+    for (let before = "", same = 0; same < 3;) {
+      const next = await places();
+      same = next === before ? same + 1 : 0;
+      before = next;
+      await page.waitForTimeout(150);
+    }
+    const box = await page.locator(`#profile-panel-${tab} article`).first().boundingBox();
+    return box.y + box.height / 2;
+  };
+  const swipe = async (from, to, y) => {
+    await touch.down(from, y);
+    await touch.move([from, y], [to, y]);
+    await touch.up();
+  };
+  for (const tab of ["history", "ratings", "collection"]) {
+    let y = await begin(tab);
+    await swipe(330, 90, y);
+    await side.getByRole("button", {name:"Back to accounts"}).waitFor();
+    await page.waitForFunction(() => !document.getElementById("profile-side").style.transform);
+    await swipe(200, 360, 500);
+    await resting(page);
+    await page.waitForTimeout(300);
+    assert.equal(await path(), "/hub", tab);
+    y = await begin(tab);
+    await swipe(60, 320, y);
+    await page.waitForURL(url => url.pathname === "/");
+    await begin(tab);
+    const empty = await page.evaluate(() => {
+      const free = (x, y) => {
+        const node = document.elementFromPoint(x, y);
+        return !!node?.closest(".cw-profile-shell") && !node.closest("article,button,a,input,select,summary,header,nav,[aria-haspopup],[data-no-swipe]");
+      };
+      for (let y = innerHeight - 110; y > 120; y -= 1) if ([-14, 0, 14].every(up => free(286, y + up) && free(300, y + up) && free(314, y + up))) return y;
+      return 0;
+    });
+    assert.ok(empty, tab);
+    await swipe(300, 60, empty);
+    await page.waitForURL(url => url.pathname === "/calendar");
+  }
+  let y = await begin();
+  const pick = () => panel.locator('.cw-hist-card input[type="checkbox"]').first().evaluate(node => node.click());
+  await pick();
+  await panel.locator(".has-selection").or(page.locator("#profile-history-list.has-selection")).first().waitFor();
+  await swipe(60, 320, y);
+  await page.waitForTimeout(700);
+  assert.equal(await path(), "/hub");
+  assert.equal(await panel.locator(".cw-hist-card input:checked").count(), 1);
+  await pick();
+  await swipe(60, 320, y);
+  await page.waitForURL(url => url.pathname === "/");
+  y = await begin();
+  await swipe(330, 300, y);
+  await swipe(330, 300, y);
+  await touch.down(330, y);
+  await touch.move([330, y], [300, y], 2, 8);
+  await touch.up();
+  await swipe(330, 90, y);
+  await page.waitForTimeout(700);
+  assert.equal(await path(), "/hub");
 });
 
 test("the handle moves up and down after a hold, stays in view and is remembered", async t => {

@@ -449,7 +449,7 @@
     let gesture = null;
     const blocked = () => !mobile.matches || !nav.getClientRects().length || (window.visualViewport?.scale || 1) > 1.05 ||
       document.querySelector('.cw-nav-open, .cw-card-sheet-open, .cw-ia-sheet-open, .cw-mm-open, .cx-modal-open') ||
-      [...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [popover]:popover-open')].some(node => node.getClientRects().length);
+      [...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [popover]:popover-open, .has-selection')].some(node => node.getClientRects().length);
     const currentRoute = () => window.location.pathname === '/hub' ? 'profile/overview' :
       window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : ownPage();
     const destination = dx => {
@@ -460,14 +460,14 @@
     const reset = () => { gesture = null; };
     document.addEventListener('touchstart', event => {
       reset();
-      if (event.touches.length !== 1 || blocked() || !(event.target instanceof Element) || event.target.closest(excluded) || window.CW?.HubSide?.ownsSwipe?.()) return;
+      if (event.touches.length !== 1 || blocked() || !(event.target instanceof Element) || event.target.closest(excluded)) return;
       const touch = event.touches[0];
       if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
       for (let node = event.target; node && node !== document.body; node = node.parentElement) {
         const style = getComputedStyle(node);
         if ((node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(style.overflowX)) || /none|pan-x/.test(style.touchAction)) return;
       }
-      gesture = {id:touch.identifier, x:touch.clientX, y:touch.clientY, route:currentRoute(), horizontal:false};
+      gesture = {id:touch.identifier, x:touch.clientX, y:touch.clientY, route:currentRoute(), horizontal:false, details:!!window.CW?.HubSide?.ownsSwipe?.(event.target)};
     }, {passive:true});
     document.addEventListener('touchmove', event => {
       if (!gesture) return;
@@ -476,7 +476,7 @@
       const dx = touch.clientX - gesture.x, dy = touch.clientY - gesture.y;
       if (!gesture.horizontal && Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) return reset();
       if (!gesture.horizontal && Math.abs(dx) > 4 && Math.abs(dx) > Math.abs(dy) * 1.7) {
-        if (!destination(dx) || !event.cancelable) return reset();
+        if (dx < 0 && gesture.details || !destination(dx) || !event.cancelable) return reset();
         gesture.horizontal = true;
       }
       if (gesture.horizontal && event.cancelable) event.preventDefault();
@@ -489,7 +489,7 @@
       if (!touch) return;
       if (event.cancelable) event.preventDefault();
       const dx = touch.clientX - start.x, dy = touch.clientY - start.y;
-      if (event.touches.length || blocked() || currentRoute() !== start.route ||
+      if (event.touches.length || blocked() || currentRoute() !== start.route || dx < 0 && start.details ||
           Math.abs(dx) < Math.max(70, window.innerWidth * .18) || Math.abs(dx) < Math.abs(dy) * 1.7) return;
       destination(dx)?.click();
     }, {passive:false});
