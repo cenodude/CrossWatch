@@ -729,6 +729,7 @@
       "apiNotFound": "Keine {{provider}}-API unter dieser URL gefunden",
       "apiPrefixMismatch": "{{provider}}-API unter dieser URL nicht erreichbar",
       "tracearrV2": "{{provider}} 2.0 oder neuer ist nötig",
+      "scrobVersion": "Aktualisiere {{provider}} auf v2.45.0 oder höher oder nutze die veraltete Anmeldung",
       "timeout": "Zeitüberschreitung bei der Prüfung von {{provider}}",
       "connectFailed": "Verbindung zu {{provider}} nicht möglich",
       "reachFailed": "{{provider}} nicht erreichbar",
@@ -887,12 +888,18 @@
         "scrobAuthentication": "Scrob-Anmeldung",
         "connectYourSelfHostedScrobServer": "Selbst gehosteten Scrob-Server verbinden.",
         "connectToScrob": "Mit Scrob verbinden",
-        "copyTheApiKeyFromScrob": "Kopiere den API-Schlüssel aus Scrob > Connections > API Key und gib dann dieselbe URL ein, mit der du Scrob öffnest, dazu deinen Scrob-Benutzernamen und dein Passwort.",
+        "copyTheApiKeyFromScrob": "Kopiere den API-Schlüssel aus Scrob > Connections > API Key und gib dann dieselbe URL ein, mit der du Scrob öffnest.",
         "enterServerUrl": "Server-URL eingeben",
         "theAddressYouOpenScrobWith": "Die Adresse, mit der du Scrob öffnest",
         "pasteTheApiKey": "API-Schlüssel einfügen",
         "scrobConnectionsApiKey": "Scrob > Connections > API Key",
-        "scrobOnlyAcceptsWritesFromA": "Scrob nimmt Schreibvorgänge nur von einer angemeldeten Sitzung an"
+        "crosswatchConfirmsScrobAccess": "CrossWatch bestätigt den Zugriff auf Scrob",
+        "apiKey": "API-Schlüssel",
+        "recommended": "Empfohlen",
+        "usernameAndPassword": "Benutzername und Passwort",
+        "legacy": "Veraltet",
+        "requiresScrobVersion": "Erfordert Scrob v2.45.0 oder höher.",
+        "forLowerScrobVersions": "Für Scrob-Versionen unter v2.45.0."
       },
       "myanimelist": {
         "myanimelistAuthentication": "MyAnimeList-Anmeldung",

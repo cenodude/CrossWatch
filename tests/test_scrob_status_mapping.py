@@ -1,6 +1,6 @@
 # tests/test_scrob_status_mapping.py
-# CrossWatch - Scrob status mapping, hidden playback and forwarding safeguards.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# CrossWatch - Scrob status mapping, hidden playback and write safeguards.
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
@@ -32,8 +32,7 @@ def server(monkeypatch):
         "history/dropped": {"shows": [], "movies": []}, "ratings": {"results": []},
         "history/continue-watching": {"continue_watching": []}, "history/now-playing": {"now_playing": []},
         "lists": {"lists": [{"id": 7, "name": "Watchlist", "item_count": 0}]},
-        "lists/7": {"id": 7, "name": "Watchlist", "item_count": 0, "privacy_level": "private", "items": []},
-        "auth/settings": {"trakt_push_dropped": False, "simkl_push_dropped": False, "mdblist_push_dropped": False}},
+        "lists/7": {"id": 7, "name": "Watchlist", "item_count": 0, "privacy_level": "private", "items": []}},
         shows={i: {"id": 100 + i, "tmdb_id": i, "watched": i != 1, "watch_started": True,
                    "watch_pct": 25 if i == 1 else 100, "rewatch": None, "dropped": False, "user_rating": 7.5,
                    "season_states": {"1": {"watch_pct": 25 if i == 1 else 100}}, "status": "Ended" if i == 2 else "Returning Series",
@@ -106,15 +105,12 @@ def test_native_show_ids_and_preservation_round_trip(server):
                              ("DELETE", "history/drop/show", {"params": {"show_id": 101}})]
 
 
-def test_cancellation_during_forwarding_preflight_prevents_mutation(server):
+def test_cancellation_before_a_write_prevents_mutation(server):
     from cw_platform.run_control import SyncCancelled, clear_cancel, request_cancel
     record = server.adapter.read()["show:1"]
-    def hook(method, path, kwargs):
-        if method == "GET" and path == "auth/settings":
-            request_cancel()
-    server.hook = hook
     clear_cancel()
     try:
+        request_cancel()
         with pytest.raises(SyncCancelled):
             server.adapter.write(record, Status.DROPPED)
         assert server.writes == []
@@ -132,14 +128,10 @@ def test_repeated_plays_do_not_block_a_status_write(server):
     assert server.writes
 
 
-@pytest.mark.parametrize("case", ["rewatch", "forwarding", "unknown_forwarding", "playback", "playing", "planned", "completed", "numbering", "zero_history"])
+@pytest.mark.parametrize("case", ["rewatch", "playback", "playing", "planned", "completed", "numbering", "zero_history"])
 def test_guarded_transitions_never_write(server, case):
     if case == "rewatch":
         server.shows[1]["rewatch"] = {"started_at": "now", "watched": 0}
-    elif case == "forwarding":
-        server.data["auth/settings"]["trakt_push_dropped"] = True
-    elif case == "unknown_forwarding":
-        server.data["auth/settings"].pop("simkl_push_dropped")
     elif case in {"playback", "playing"}:
         path, bucket = ("history/continue-watching", "continue_watching") if case == "playback" else ("history/now-playing", "now_playing")
         server.data[path][bucket] = [{"id": 9, "media": episode(1), "progress_seconds": 400}]
@@ -160,12 +152,10 @@ def test_guarded_transitions_never_write(server, case):
     assert not server.writes
 
 
-def test_forwarding_is_rechecked_immediately_before_write(server):
-    row = server.adapter.read()["show:1"]
-    server.data["auth/settings"]["mdblist_push_dropped"] = True
-    with pytest.raises(RuntimeError, match="forwarding_enabled"):
-        server.adapter.write(row, Status.DROPPED)
-    assert not server.writes
+def test_a_dropped_show_never_reads_the_login_only_settings(server):
+    server.adapter.write(server.adapter.read()["show:1"], Status.DROPPED)
+    assert server.writes == [("POST", "history/drop/show", {"json": {"show_id": 101}})]
+    assert not [path for _, path, _ in server.calls if path.startswith("auth/")]
 
 
 def test_hidden_resume_reads_grow_without_fixed_cap(server):

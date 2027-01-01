@@ -546,10 +546,11 @@ DEFAULT_CFG: dict[str, Any] = {
     },
 
     "scrob": {
+        "auth_method": "",                              # "api_key" (Scrob v2.45.0 or higher) or "password" (legacy)
         "server_url": "",                               # http(s)://host:7330 (the URL you open Scrob with)
         "api_key": "",                                  # Scrob API key from Connections > API Key
-        "username": "",                                 # Scrob account username (writes need a signed in session)
-        "password": "",                                 # Scrob account password
+        "username": "",                                 # Scrob account username (legacy login only)
+        "password": "",                                 # Scrob account password (legacy login only)
         "api_prefix": "",                               # Detected on connect: "" direct backend, "/api/proxy" behind the Scrob frontend
         "access_token": "",                             # Short lived Scrob JWT, re-issued from username/password
         "expires_at": 0,                                # Unix seconds the access token expires at
@@ -2184,6 +2185,12 @@ def _normalize_scrob(cfg: dict[str, Any]) -> None:
         block["password"] = str(block.get("password") or "")
         prefix = str(block.get("api_prefix") or "").strip().strip("/")
         block["api_prefix"] = f"/{prefix}" if prefix else ""
+        method = str(block.get("auth_method") or "").strip().lower()
+        if method not in {"api_key", "password"}:
+            method = "password" if block["username"] and block["password"] else ""
+        block["auth_method"] = method
+        if method == "api_key":
+            block.update(username="", password="", access_token="", expires_at=0, totp_enabled=False, reauth_required=False)
         block["totp_enabled"] = bool(block.get("totp_enabled"))
         block["reauth_required"] = bool(block.get("reauth_required"))
         block["access_token"] = str(block.get("access_token") or "").strip()

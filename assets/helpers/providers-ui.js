@@ -356,7 +356,7 @@
     if (p === "bingebase") return hasConfiguredValue(b.access_token) && b.auth_error !== "reconnect_required";
     if (p === "flicklist") return hasConfiguredValue(b.api_key) || hasConfiguredValue(b.access_token) || hasConfiguredValue(b.token);
     if (p === "floppy") return hasConfiguredValue(b.server_url || b.server) && hasConfiguredValue(b.api_token || b.token);
-    if (p === "scrob") return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.api_key) && hasConfiguredValue(b.username) && hasConfiguredValue(b.password);
+    if (p === "scrob") return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.api_key) && (b.auth_method === "api_key" || (hasConfiguredValue(b.username) && hasConfiguredValue(b.password)));
     if (p === "nuvio") return (hasConfiguredValue(b.access_token) || hasConfiguredValue(b.refresh_token)) && hasConfiguredValue(b.profile_id);
     if (p === "silo") return hasConfiguredValue(b.server_url) && (hasConfiguredValue(b.access_token) || hasConfiguredValue(b.refresh_token)) && hasConfiguredValue(b.profile_id) && b.auth_error !== "reconnect_required";
     if (p === "tofa") return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.server_id) && (hasConfiguredValue(b.access_token) || hasConfiguredValue(b.refresh_token)) && hasConfiguredValue(b.profile_id) && b.auth_error !== "reconnect_required";
@@ -932,8 +932,8 @@
       tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.scrob.connectYourScrobServer")] },
       copy: { auth: [T("connections.modal.scrob.scrobAuthentication"), T("connections.modal.scrob.connectYourSelfHostedScrobServer")] },
       journey: [T("connections.modal.scrob.connectToScrob"), T("connections.modal.scrob.copyTheApiKeyFromScrob"), "111,54,204", "174,69,200", "SCROB"],
-      steps: [["1", T("connections.modal.scrob.enterServerUrl"), T("connections.modal.scrob.theAddressYouOpenScrobWith")], ["2", T("connections.modal.scrob.pasteTheApiKey"), T("connections.modal.scrob.scrobConnectionsApiKey")], ["3", T("connections.modal.shared.signIn"), T("connections.modal.scrob.scrobOnlyAcceptsWritesFromA")]],
-      order: [".grid2", "#scrob_totp_row", "#scrob_reauth", ".verify", "#scrob_actions_row"],
+      steps: [["1", T("connections.modal.scrob.enterServerUrl"), T("connections.modal.scrob.theAddressYouOpenScrobWith")], ["2", T("connections.modal.scrob.pasteTheApiKey"), T("connections.modal.scrob.scrobConnectionsApiKey")], ["3", T("connections.modal.shared.validateAccount"), T("connections.modal.scrob.crosswatchConfirmsScrobAccess")]],
+      order: [".scrob-method-row", ".scrob-version", ".grid2", "#scrob_totp_row", "#scrob_reauth", ".verify", "#scrob_actions_row"],
       actions: [{ row: "#scrob_actions_row", status: "#scrob_msg", buttons: "#scrob_connect" }]
     },
     MYANIMELIST: {

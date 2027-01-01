@@ -1,6 +1,6 @@
 # providers/sync/scrob/_status.py
-# CrossWatch - Scrob dropped mappings with native progress and forwarding protection.
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# CrossWatch - Scrob dropped mappings with native progress protection.
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -41,12 +41,6 @@ def preserved(value):
             "id", "tmdb_id", "tvdb_id", "imdb_id", "type", "show_tmdb_id", "show_tvdb_id", "season_number", "episode_number",
             "watched", "watch_started", "watch_pct", "rewatch", "play_count", "last_watched_at", "user_rating", "in_lists", "in_library"}}
     return result
-
-
-def forwarding(adapter):
-    settings = status_object(adapter, "auth/settings")
-    keys = {"trakt_push_dropped", "simkl_push_dropped", "mdblist_push_dropped"} | {k for k in settings if k.endswith("_push_dropped")}
-    return {k: settings.get(k) if type(settings.get(k)) is bool else None for k in keys}
 
 
 def progress_rows(adapter):
@@ -90,8 +84,7 @@ def title_fingerprints(data):
             found = None
         owned[found[0] if found else None][name].append(digest(preserved(row)))
     shared = owned.get(None, {})
-    base = digest({"forwarding": data["forwarding"],
-                   "lists": sorted(f"{row.get('id')}|{row.get('name')}|{row.get('is_watchlist')}" for row in data["lists"])})
+    base = digest({"lists": sorted(f"{row.get('id')}|{row.get('name')}|{row.get('is_watchlist')}" for row in data["lists"])})
 
     def protected(key):
         own = owned.get(key, {})
@@ -116,7 +109,7 @@ def snapshot(adapter):
               "ratings": status_rows(status_object(adapter, "ratings"), "results"),
               "resume": status_resume(adapter),
               "playing": status_rows(status_object(adapter, "history/now-playing"), "now_playing"),
-              "lists": status_rows(status_object(adapter, "lists"), "lists"), "forwarding": forwarding(adapter),
+              "lists": status_rows(status_object(adapter, "lists"), "lists"),
               "progress": progress_rows(adapter)}
     for bucket in ("shows", "movies"):
         status_rows(result["dropped"], bucket)
@@ -144,7 +137,7 @@ class StatusAdapter(NativeStatusAdapter):
         "movies": Capabilities(frozenset({Status.PLANNED, Status.COMPLETED, Status.DROPPED}), frozenset({Status.DROPPED})),
     }
     effects = {
-        "dropped": "Sets Scrob's Dropped flag on an existing title. Show writes require incomplete progress and Scrob's Dropped forwarding switched off.",
+        "dropped": "Sets Scrob's Dropped flag on an existing title. Show writes require incomplete progress.",
         "watching": "Restores an existing Dropped show with verified partial progress. Active rewatches, resume points and Watchlist entries are preserved.",
         "completed": "Read-only watched state. Completion creates history and is unavailable as a destination. Caught-up returning shows remain unknown.",
     }
@@ -257,7 +250,7 @@ class StatusAdapter(NativeStatusAdapter):
                 obs = Observation(ReadState.ABSENT, protected_token=digest(token), watchlisted=False, rewatching=repeat)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
                 {"id": state["id"], "partial": partial, "watched": watched, "has_playback": key in active,
-                 "forwarding": data["forwarding"], "order": state.get("episode_order")})
+                 "order": state.get("episode_order")})
         return result
 
     def blockers(self, record, desired):
@@ -268,8 +261,6 @@ class StatusAdapter(NativeStatusAdapter):
         if record.raw.get("has_playback"):
             return ("This title has playback in progress, including hidden resume points.",)
         if record.media == "shows":
-            if any(value is not False for value in record.raw["forwarding"].values()):
-                return ("Turn off Scrob's Dropped forwarding before mapping show statuses.",)
             if not record.raw.get("partial") or record.raw.get("order") not in {"aired", "tmdb:aired"}:
                 return ("This transition requires verified partial progress in aired episode order.",)
             if desired == Status.WATCHING and record.observation.status != Status.DROPPED:
@@ -283,8 +274,6 @@ class StatusAdapter(NativeStatusAdapter):
             raise RuntimeError("scrob_status_transition_blocked")
         adapter = self.adapter()
         show = record.media == "shows"
-        if show and any(value is not False for value in forwarding(adapter).values()):
-            raise RuntimeError("scrob_status_forwarding_enabled")
         path = "history/drop/show" if show else "history/drop/movie"
         payload = {"show_id" if show else "media_id": record.raw["id"]}
         method, kwargs = ("DELETE", {"params": payload}) if desired == Status.WATCHING else ("POST", {"json": payload})

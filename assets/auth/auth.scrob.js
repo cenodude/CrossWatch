@@ -1,6 +1,6 @@
 // assets/auth/auth.scrob.js
 // CrossWatch - Scrob auth UI
-// Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+// Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -25,6 +25,55 @@
   const cfgBlock = (cfg) => profile ? profile.cfgBlock(cfg, true) : {};
   window.__cwScrobPendingAuth = window.__cwScrobPendingAuth || {};
 
+  let savedMethod = "";
+  let savedTotp = false;
+  let savedReauth = false;
+
+  const method = () => el("scrob_auth_method")?.value === "password" ? "password" : "api_key";
+
+  function methodFromBlock(block) {
+    const value = txt(block?.auth_method || "");
+    if (value === "api_key" || value === "password") return value;
+    return txt(block?.username || "") || txt(block?.password || "") ? "password" : "api_key";
+  }
+
+  function setMethod(value) {
+    const next = value === "password" ? "password" : "api_key";
+    const input = el("scrob_auth_method");
+    if (input) input.value = next;
+    document.querySelectorAll("#sec-scrob .scrob-method").forEach((button) => {
+      const on = button.dataset.method === next;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("#sec-scrob [data-method]:not(.scrob-method)").forEach((node) => {
+      node.classList.toggle("hidden", node.dataset.method !== next);
+    });
+    if (next === "api_key") {
+      el("scrob_totp_row")?.classList.add("hidden");
+      el("scrob_reauth")?.classList.add("hidden");
+    }
+  }
+
+  function markMethod() {
+    const input = el("scrob_auth_method");
+    if (input) input.dataset.touched = el("scrob_key")?.dataset.hasKey === "1" && method() !== savedMethod ? "1" : "";
+  }
+
+  function translateForm() {
+    for (const [id, key] of Object.entries({
+      scrob_method_key_label: "apiKey",
+      scrob_method_key_badge: "recommended",
+      scrob_method_login_label: "usernameAndPassword",
+      scrob_method_login_badge: "legacy",
+      scrob_version_key: "requiresScrobVersion",
+      scrob_version_login: "forLowerScrobVersions",
+    })) {
+      const node = el(id);
+      if (node) node.textContent = T(`connections.modal.scrob.${key}`);
+    }
+  }
+
   function friendlyError(code) {
     const key = String(code || "").trim();
     switch (key) {
@@ -36,6 +85,7 @@
       case "invalid_credentials": return T("connections.validation.invalidCredentials", {provider: "Scrob"});
       case "totp_required": return T("connections.auth.totpRequired");
       case "invalid_totp_code": return T("connections.auth.totpInvalid");
+      case "scrob_version_required": return T("connections.validation.scrobVersion", {provider: "Scrob"});
       case "credentials_mismatch": return T("connections.validation.credentialsMismatch", {provider: "Scrob"});
       case "password_login_disabled": return T("connections.validation.passwordLoginDisabled", {provider: "Scrob"});
       case "email_not_confirmed": return T("connections.validation.emailNotConfirmed", {provider: "Scrob"});
@@ -52,13 +102,15 @@
     }
   }
 
-  function showTotp(show) {
+  function showTotp(wanted) {
+    const show = wanted && method() === "password";
     const row = el("scrob_totp_row");
     if (row) row.classList.toggle("hidden", !show);
     if (show) el("scrob_totp")?.focus();
   }
 
-  function showReauth(show) {
+  function showReauth(wanted) {
+    const show = wanted && method() === "password";
     el("scrob_reauth")?.classList.toggle("hidden", !show);
     if (show) showTotp(true);
   }
@@ -71,13 +123,15 @@
   function currentSignature() {
     const keyInput = el("scrob_key");
     const passInput = el("scrob_password");
+    const login = method() === "password";
     return JSON.stringify({
+      auth_method: method(),
       server_url: txt(el("scrob_server")?.value || ""),
       api_key: keyInput?.dataset?.masked === "1" ? "" : txt(keyInput?.value || ""),
       has_key: keyInput?.dataset?.hasKey === "1",
-      username: txt(el("scrob_username")?.value || ""),
-      password: passInput?.dataset?.masked === "1" ? "" : String(passInput?.value || ""),
-      has_password: passInput?.dataset?.hasKey === "1",
+      username: login ? txt(el("scrob_username")?.value || "") : "",
+      password: !login || passInput?.dataset?.masked === "1" ? "" : String(passInput?.value || ""),
+      has_password: login && passInput?.dataset?.hasKey === "1",
       verify_ssl: !!el("scrob_verify_ssl")?.checked,
     });
   }
@@ -104,6 +158,7 @@
       const r = await Shared.fetchJSON(api("/api/scrob/status?verify=1"), { cache: "no-store" });
       const ok = !!(r.ok && r.data && r.data.connected);
       const reauth = !!(r.data && r.data.reauth_required);
+      savedReauth = reauth;
       showReauth(reauth);
       if (!reauth && r.data && r.data.totp_enabled) showTotp(true);
       setConn(ok && !reauth, reauth ? T("connections.auth.twoFactorRequired") : ok ? T("connections.auth.connected") : friendlyError(r.data && r.data.reason));
@@ -116,6 +171,12 @@
     ensureUI();
     const cfg = window._cfgCache || await Shared.getConfig();
     const s = cfgBlock(cfg);
+    savedMethod = methodFromBlock(s);
+    savedTotp = !!s?.totp_enabled;
+    savedReauth = !!s?.reauth_required;
+    translateForm();
+    setMethod(savedMethod);
+    markMethod();
     const serverEl = el("scrob_server");
     if (serverEl) {
       serverEl.value = txt(s?.server_url || "");
@@ -150,24 +211,40 @@
     const username = txt(el("scrob_username")?.value || "");
     const password = passInput?.value || "";
     const verify_ssl = !!el("scrob_verify_ssl")?.checked;
+    const auth_method = method();
+    const login = auth_method === "password";
 
     if (!server) { note(T("connections.validation.serverUrlRequired", {provider: "Scrob"})); return; }
     if (!key && !(keyInput && keyInput.dataset.hasKey === "1")) { note(T("connections.validation.apiKeyRequired", {provider: "Scrob"})); return; }
-    if (!username) { note(T("connections.validation.usernameRequired", {provider: "Scrob"})); return; }
-    if (!password && !(passInput && passInput.dataset.hasKey === "1")) { note(T("connections.validation.passwordRequired", {provider: "Scrob"})); return; }
+    if (login && !username) { note(T("connections.validation.usernameRequired", {provider: "Scrob"})); return; }
+    if (login && !password && !(passInput && passInput.dataset.hasKey === "1")) { note(T("connections.validation.passwordRequired", {provider: "Scrob"})); return; }
 
     try {
       const r = await Shared.fetchJSON(api("/api/scrob/save?validate_only=1"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ server_url: server, api_key: key, username, password, verify_ssl, totp_code: txt(el("scrob_totp")?.value || ""), validate_only: true }),
+        body: JSON.stringify({
+          auth_method,
+          server_url: server,
+          api_key: key,
+          ...(login ? { username, password, totp_code: txt(el("scrob_totp")?.value || "") } : {}),
+          verify_ssl,
+          validate_only: true,
+        }),
       });
       if (!r.ok || (r.data && r.data.ok === false)) {
         if (r.data?.requires_2fa) showTotp(true);
         throw new Error(friendlyError(r.data?.error || "validation_failed"));
       }
       if (key) Shared.maskSecret(keyInput, true);
-      if (password) Shared.maskSecret(passInput, true);
+      if (!login) {
+        if (el("scrob_username")) el("scrob_username").value = "";
+        Shared.maskSecret(passInput, false);
+      } else if (password) Shared.maskSecret(passInput, true);
+      savedMethod = auth_method;
+      savedTotp = !!r.data?.totp_enabled;
+      savedReauth = false;
+      markMethod();
       if (el("scrob_totp")) el("scrob_totp").value = "";
       showReauth(false);
       showTotp(!!r.data?.totp_enabled);
@@ -190,6 +267,11 @@
       if (el("scrob_username")) el("scrob_username").value = "";
       Shared.maskSecret(el("scrob_key"), false);
       Shared.maskSecret(el("scrob_password"), false);
+      savedMethod = "";
+      savedTotp = false;
+      savedReauth = false;
+      setMethod("api_key");
+      markMethod();
       setConn(false);
       note(T("connections.auth.gen.disconnected", {provider: "Scrob"}));
     } catch (e) {
@@ -216,6 +298,18 @@
     if (save && !save.__wired) { save.addEventListener("click", onSave); save.__wired = true; }
     const disconnect = el("scrob_disconnect");
     if (disconnect && !disconnect.__wired) { disconnect.addEventListener("click", onDisconnect); disconnect.__wired = true; }
+    document.querySelectorAll("#sec-scrob .scrob-method").forEach((button) => {
+      if (button.__wired) return;
+      button.__wired = true;
+      button.addEventListener("click", () => {
+        setMethod(button.dataset.method);
+        markMethod();
+        if (method() === savedMethod) {
+          showTotp(savedTotp);
+          showReauth(savedReauth);
+        } else try { Shared.setConnectLocked("scrob_connect", false); } catch {}
+      });
+    });
     for (const id of ["scrob_key", "scrob_password"]) {
       const node = el(id);
       if (node && !node.__wiredSecret) {
@@ -242,6 +336,13 @@
       ? cfg.scrob
       : ((cfg.scrob.instances ||= {}), (cfg.scrob.instances[inst] ||= {}));
     Object.assign(target, pending.data);
+  });
+
+  document.addEventListener("cw-auth-modal-closed", (event) => {
+    if (event.detail?.provider !== "scrob") return;
+    savedMethod = methodFromBlock(cfgBlock(window._cfgCache || {}));
+    setMethod(savedMethod);
+    markMethod();
   });
 
   function boot() {

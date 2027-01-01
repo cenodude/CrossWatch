@@ -4009,14 +4009,16 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         final_user = user_in or str(current.get("username") or "").strip()
         final_pass = str(current.get("password") or "") if _masked(pass_in) or not pass_in else pass_in
         verify_ssl = coerce_bool(raw.get("verify_ssl", current.get("verify_ssl", False)), False)
+        method = scrob_auth.requested_method(raw, current)
+        with_login = method == scrob_auth.AUTH_METHOD_PASSWORD
 
         if not final_server:
             return {"ok": False, "error": "server_url_required", "instance": inst}
         if not final_key:
             return {"ok": False, "error": "api_key_required", "instance": inst}
-        if not final_user:
+        if with_login and not final_user:
             return {"ok": False, "error": "username_required", "instance": inst}
-        if not final_pass:
+        if with_login and not final_pass:
             return {"ok": False, "error": "password_required", "instance": inst}
 
         ok, reason, detail = scrob_auth.validate_credentials(
@@ -4024,6 +4026,7 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             final_key,
             final_user,
             final_pass,
+            method=method,
             totp_code=totp_in,
             timeout=float(current.get("timeout", 12.0) or 12.0),
             verify_ssl=verify_ssl,
@@ -4032,38 +4035,15 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             _safe_log(log_fn, "SCROB", f"[SCROB] validation failed reason={reason} instance={inst}")
             return {"ok": False, "error": reason, "instance": inst, "requires_2fa": reason in ("totp_required", "invalid_totp_code")}
 
-        result = {
-            "ok": True,
-            "server_url": final_server,
-            "api_key": final_key,
-            "has_key": True,
-            "username": final_user,
-            "password": final_pass,
-            "has_password": True,
-            "verify_ssl": verify_ssl,
-            "instance": inst,
-            "api_prefix": str(detail.get("api_prefix") or ""),
-            "access_token": str(detail.get("access_token") or ""),
-            "expires_at": int(detail.get("expires_at") or 0),
-            "capabilities": dict(detail.get("capabilities") or {}),
-            "totp_enabled": bool(detail.get("totp_enabled")),
-            "reauth_required": False,
-        }
+        values = scrob_auth.connection_values(
+            final_server, final_key, final_user, final_pass, method=method, verify_ssl=verify_ssl, detail=detail
+        )
+        result = {"ok": True, **values, "has_key": True, "has_password": with_login, "instance": inst}
         if validate_only:
             _safe_log(log_fn, "SCROB", f"[SCROB] validated instance={inst} prefix={result['api_prefix'] or '/'}")
             return result
 
-        current["server_url"] = final_server
-        current["api_key"] = final_key
-        current["username"] = final_user
-        current["password"] = final_pass
-        current["verify_ssl"] = verify_ssl
-        current["api_prefix"] = str(detail.get("api_prefix") or "")
-        current["access_token"] = str(detail.get("access_token") or "")
-        current["expires_at"] = int(detail.get("expires_at") or 0)
-        current["capabilities"] = dict(detail.get("capabilities") or {})
-        current["totp_enabled"] = bool(detail.get("totp_enabled"))
-        current["reauth_required"] = False
+        current.update(values)
         save_config(cfg)
         _safe_log(log_fn, "SCROB", f"[SCROB] saved instance={inst} prefix={current['api_prefix'] or '/'}")
         if isinstance(probe_cache, dict):
@@ -4082,6 +4062,7 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             return {"connected": False, "instance": inst}
         base = {
             "connected": True,
+            "auth_method": scrob_auth.auth_method(s),
             "server_url": server,
             "has_key": True,
             "username": str(s.get("username") or ""),
@@ -4098,6 +4079,8 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             str(s.get("api_key") or ""),
             str(s.get("username") or ""),
             str(s.get("password") or ""),
+            method=scrob_auth.auth_method(s),
+            check_version=False,
             timeout=float(s.get("timeout", 12.0) or 12.0),
             verify_ssl=coerce_bool(s.get("verify_ssl", False), False),
         )
@@ -4112,23 +4095,15 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
 
     @app.post("/api/scrob/disconnect", tags=["auth"])
     def api_scrob_disconnect(instance: str | None = Query(None)) -> Any:
+        from providers.auth import _auth_SCROB as scrob_auth
+
         inst = normalize_instance_id(instance)
         try:
             cfg = load_config()
             conflict = usage_conflict_response(cfg, "scrob", inst)
             if conflict is not None:
                 return conflict
-            s = ensure_instance_block(cfg, "scrob", inst)
-            s["server_url"] = ""
-            s["api_key"] = ""
-            s["username"] = ""
-            s["password"] = ""
-            s["api_prefix"] = ""
-            s["access_token"] = ""
-            s["expires_at"] = 0
-            s["capabilities"] = {}
-            s["totp_enabled"] = False
-            s["reauth_required"] = False
+            scrob_auth.clear_connection(ensure_instance_block(cfg, "scrob", inst))
             save_config(cfg)
             _safe_log(log_fn, "SCROB", f"[SCROB] disconnected instance={inst}")
             if isinstance(probe_cache, dict):

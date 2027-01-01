@@ -278,8 +278,8 @@ def test_auth_manifest_marks_required_fields():
 
     manifest = PROVIDER.manifest()
     required = {f["key"] for f in manifest.fields if f.get("required")}
-    assert required == {"scrob.server_url", "scrob.api_key", "scrob.username", "scrob.password"}
-    assert {f["key"] for f in manifest.fields if not f.get("required")} == {"scrob.verify_ssl", "scrob.totp_code"}
+    assert required == {"scrob.server_url", "scrob.api_key"}
+    assert {f["key"] for f in manifest.fields if not f.get("required")} == {"scrob.username", "scrob.password", "scrob.verify_ssl", "scrob.totp_code"}
     assert manifest.actions["start"] is False
     assert PROVIDER.capabilities() == {"watchlist": True, "ratings": True, "history": True, "progress": True, "playlists": False}
 
@@ -344,7 +344,7 @@ def test_connection_modal_puts_the_journey_and_steps_above_the_form():
     assert order, "SCROB needs an order array or every field defaults to css order 0 and floats above the journey"
 
     selectors = [x.strip().strip('"').strip("'") for x in order.group(1).split(",") if x.strip()]
-    assert selectors[0] == ".grid2"
+    assert selectors[:3] == [".scrob-method-row", ".scrob-version", ".grid2"]
     for element in ("#scrob_totp_row", "#scrob_reauth", ".verify", "#scrob_actions_row"):
         assert element in selectors, element
 
@@ -406,7 +406,8 @@ def test_scrob_profile_detection_requires_the_full_credential_set():
     line = next(l for l in js.splitlines() if 'if (p === "scrob")' in l)
     for field in ("server_url", "api_key", "username", "password"):
         assert field in line, f"{field} missing from the scrob profile check"
-    assert "||" not in line.split("return", 1)[1], "the scrob check must require every field, not any of them"
+    assert 'b.auth_method === "api_key" || (hasConfiguredValue(b.username) && hasConfiguredValue(b.password))' in line
+    assert line.count("||") == 1, "the legacy login must require every field, not any of them"
 
 
 def test_scrob_logo_is_not_cropped_to_its_empty_centre():
@@ -464,3 +465,33 @@ def test_scrob_connection_panel_is_compacted_to_fit_without_scrolling():
     assert 'style="margin-top:12px"' not in markup
 
     assert css.count("{") == css.count("}")
+
+
+def test_server_treats_an_api_key_connection_as_ready_for_pairs():
+    from api import probesAPI as probes
+
+    key_only = {"auth_method": "api_key", "server_url": "http://s", "api_key": "k"}
+    cfg = {"scrob": {**key_only, "instances": {"old": {"server_url": "http://s", "api_key": "k", "auth_method": "password"}}},
+           "crosswatch": {"connected": True}}
+    assert probes._prov_configured(cfg, "SCROB") is True
+    assert probes._prov_configured(cfg, "SCROB", "old") is False
+    assert probes._pair_ready(cfg, {"source": "CROSSWATCH", "target": "SCROB"}) is True
+
+
+def test_api_key_connection_is_checked_through_the_profile(monkeypatch):
+    from api import probesAPI as probes
+    from providers.auth import _auth_SCROB as auth
+
+    seen = []
+
+    def reply(self, method, path, **kwargs):
+        seen.append(path)
+        if path != auth.PROFILE_PATH:
+            raise auth.ScrobAuthError("login needed", reason="unauthorized", status_code=401)
+        return {"display_name": "Cen"}
+
+    monkeypatch.setattr(auth.ScrobClient, "request_json", reply)
+    cfg = {"scrob": {"auth_method": "api_key", "server_url": "http://profile-check", "api_key": "k"}}
+    assert probes._probe_scrob_detail(cfg, 0) == (True, "")
+    assert probes.scrob_user_info(cfg, 0) == {"username": "Cen"}
+    assert set(seen) == {auth.PROFILE_PATH}
