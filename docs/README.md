@@ -612,7 +612,7 @@
         </p>
         <a
           class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads"
+          href="https://wiki.crosswatch.app/crosswatch/tools/downloads"
           >Explore Downloads</a
         >
       </article>
@@ -625,7 +625,7 @@
         </p>
         <a
           class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/my-requests"
+          href="https://wiki.crosswatch.app/crosswatch/account/my-requests"
           >Explore My requests</a
         >
       </article>
@@ -638,7 +638,7 @@
         </p>
         <a
           class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work"
+          href="https://wiki.crosswatch.app/crosswatch/tools/downloads#let-autopilot-do-the-work"
           >Explore Autopilot</a
         >
       </article>
@@ -652,7 +652,7 @@
         </p>
         <a
           class="text-link"
-          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads#manage-your-library"
+          href="https://wiki.crosswatch.app/crosswatch/tools/downloads#manage-your-library"
           >Explore Library</a
         >
       </div>

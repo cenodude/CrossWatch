@@ -25,7 +25,7 @@
         "Keep recent syncs and newly added titles close to the rest of your media."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/profile",
+    "route": "/crosswatch/hub",
     "related": [
       "tracker",
       "automatic",
@@ -160,7 +160,7 @@
         "Import activity and use the local tracker alongside your other providers."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/cw-tracker",
+    "route": "/crosswatch/hub/cw-tracker",
     "related": [
       "hub",
       "quickadd",
@@ -193,7 +193,7 @@
         "Restore selected data or recover a tracker into a new instance."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/backup-and-restore",
+    "route": "/crosswatch/tools/backup-and-restore",
     "related": [
       "captures",
       "tracker",
@@ -226,7 +226,7 @@
         "Schedule captures and manage their retention alongside your setup."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/captures",
+    "route": "/crosswatch/captures",
     "related": [
       "backup",
       "automation",
@@ -259,7 +259,7 @@
         "Map split or combined episodes and manage the items you want to block."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/editor/mappings-and-episode-groups",
+    "route": "/crosswatch/tools/mappings-and-episode-groups",
     "related": [
       "anime",
       "interactive",
@@ -267,7 +267,7 @@
     ],
     "shot": "editor",
     "aliases": [
-      "/crosswatch/main-dashboard/navigation/editor"
+      "/crosswatch/tools/editor"
     ]
   },
   {
@@ -426,7 +426,7 @@
         "Use published lists with tools such as Kometa, Radarr and Sonarr."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/playlists/published-lists",
+    "route": "/crosswatch/playlists/published-lists",
     "related": [
       "automation",
       "hub",
@@ -434,7 +434,7 @@
     ],
     "shot": null,
     "aliases": [
-      "/crosswatch/main-dashboard/navigation/playlists"
+      "/crosswatch/playlists"
     ]
   },
   {
@@ -495,7 +495,7 @@
         "See the free space on each disk and get a warning when it is almost full."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/downloads",
+    "route": "/crosswatch/tools/downloads",
     "related": [
       "library",
       "autopilot",
@@ -528,7 +528,7 @@
         "Choose which servers each managed user can use. Read-only users can follow along."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/my-requests",
+    "route": "/crosswatch/account/my-requests",
     "related": [
       "downloads",
       "profiles",
@@ -561,7 +561,7 @@
         "Delete files or remove titles after checking the size. Your watch history stays as it is."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/downloads#manage-your-library",
+    "route": "/crosswatch/tools/downloads#manage-your-library",
     "related": [
       "downloads",
       "autopilot",
@@ -594,7 +594,7 @@
         "See what a rule would do before you turn it on. Daily limits keep it under control."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work",
+    "route": "/crosswatch/tools/downloads#let-autopilot-do-the-work",
     "related": [
       "downloads",
       "library",
@@ -627,7 +627,7 @@
         "Follow watching, ratings, captures and backups alongside sync results."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/events",
+    "route": "/crosswatch/tools/events",
     "related": [
       "logs",
       "hub",
@@ -660,7 +660,7 @@
         "Copy or download logs to include with an issue report."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/logs",
+    "route": "/crosswatch/tools/logs",
     "related": [
       "events",
       "analyzer",
@@ -693,7 +693,7 @@
         "Use mapping and blocking tools to improve a future run."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/analyzer",
+    "route": "/crosswatch/tools/analyzer",
     "related": [
       "mappings",
       "interactive",
@@ -726,7 +726,7 @@
         "Identify overlapping routes and loops as your provider network grows."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/tools/sync-topology-advisor",
+    "route": "/crosswatch/settings/configure-pairs/sync-topology-advisor",
     "related": [
       "pairs",
       "automatic",
@@ -760,7 +760,7 @@
         "Send the action to one or more of your connected providers."
       ]
     ],
-    "route": "/crosswatch/main-dashboard/navigation/quick-add",
+    "route": "/crosswatch/navigation/quick-add",
     "related": [
       "tracker",
       "myrequests",
@@ -1299,7 +1299,7 @@
         "Include the account in the sync pairs and schedules you choose."
       ]
     ],
-    "route": "/crosswatch/settings/connections/trackers/myanimelist-mal",
+    "route": "/crosswatch/settings/connections/trackers/myanimelist",
     "related": [
       "hub",
       "pairs",

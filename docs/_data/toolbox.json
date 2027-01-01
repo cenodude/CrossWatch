@@ -6,32 +6,32 @@
       {
         "name": "Hub",
         "text": "Watchlists, history, ratings and collections in one place.",
-        "path": "/crosswatch/main-dashboard/navigation/profile"
+        "path": "/crosswatch/hub"
       },
       {
         "name": "Up Next",
         "text": "Choose the next episode of the shows you’ve started.",
-        "path": "/crosswatch/main-dashboard/navigation/profile/up-next"
+        "path": "/crosswatch/hub/up-next"
       },
       {
         "name": "Calendar",
         "text": "Air dates, season premieres and finales for your shows.",
-        "path": "/crosswatch/main-dashboard/navigation/calendar"
+        "path": "/crosswatch/account/calendar"
       },
       {
         "name": "My history",
         "text": "Movies, episodes and rewatches by date.",
-        "path": "/crosswatch/main-dashboard/navigation/my-history"
+        "path": "/crosswatch/account/my-history"
       },
       {
         "name": "My shelf",
         "text": "Your discs and digital copies, with purchases and loans.",
-        "path": "/crosswatch/main-dashboard/navigation/profile/my-shelf"
+        "path": "/crosswatch/hub/my-shelf"
       },
       {
         "name": "Compare",
         "text": "See where your accounts differ and add what’s missing.",
-        "path": "/crosswatch/main-dashboard/navigation/profile/compare"
+        "path": "/crosswatch/hub/compare"
       },
       {
         "name": "Artwork",
@@ -41,7 +41,7 @@
       {
         "name": "Global search",
         "text": "Find titles, settings and actions from one search bar.",
-        "path": "/crosswatch/main-dashboard/navigation/global-search"
+        "path": "/crosswatch/navigation/global-search"
       }
     ]
   },
@@ -62,12 +62,12 @@
       {
         "name": "Playlists",
         "text": "Keep lists the same on different services.",
-        "path": "/crosswatch/main-dashboard/navigation/playlists"
+        "path": "/crosswatch/playlists"
       },
       {
         "name": "Published lists",
         "text": "Offer your lists to Kometa, Radarr and Sonarr.",
-        "path": "/crosswatch/main-dashboard/navigation/playlists/published-lists"
+        "path": "/crosswatch/playlists/published-lists"
       },
       {
         "name": "Rewatches",
@@ -108,7 +108,7 @@
       {
         "name": "Continue Watching",
         "text": "Find everything you haven’t finished yet.",
-        "path": "/crosswatch/main-dashboard/navigation/profile/playback"
+        "path": "/crosswatch/hub/playback"
       },
       {
         "name": "Kodi add-on",
@@ -124,12 +124,12 @@
       {
         "name": "Editor",
         "text": "Look up, add, change or block the items behind your syncs.",
-        "path": "/crosswatch/main-dashboard/navigation/editor"
+        "path": "/crosswatch/tools/editor"
       },
       {
         "name": "Mappings",
         "text": "Correct wrong matches and split or combined episodes.",
-        "path": "/crosswatch/main-dashboard/navigation/editor/mappings-and-episode-groups"
+        "path": "/crosswatch/tools/mappings-and-episode-groups"
       },
       {
         "name": "Anime ID mapping",
@@ -139,17 +139,17 @@
       {
         "name": "Analyzer",
         "text": "Find missing, mismatched and blocked items.",
-        "path": "/crosswatch/main-dashboard/tools/analyzer"
+        "path": "/crosswatch/tools/analyzer"
       },
       {
         "name": "Quick Add",
         "text": "Add something you watched somewhere else.",
-        "path": "/crosswatch/main-dashboard/navigation/quick-add"
+        "path": "/crosswatch/navigation/quick-add"
       },
       {
         "name": "Topology advisor",
         "text": "Spot loops and overlapping sync routes.",
-        "path": "/crosswatch/main-dashboard/tools/sync-topology-advisor"
+        "path": "/crosswatch/settings/configure-pairs/sync-topology-advisor"
       }
     ]
   },
@@ -196,22 +196,22 @@
       {
         "name": "Captures",
         "text": "Save a moment in time and go back to it.",
-        "path": "/crosswatch/main-dashboard/navigation/captures"
+        "path": "/crosswatch/captures"
       },
       {
         "name": "Capture Compare",
         "text": "See what changed between two captures.",
-        "path": "/crosswatch/main-dashboard/navigation/captures/capture-compare"
+        "path": "/crosswatch/captures/capture-compare"
       },
       {
         "name": "Backup & Restore",
         "text": "Schedule backups and keep an encrypted extra copy.",
-        "path": "/crosswatch/main-dashboard/tools/backup-and-restore"
+        "path": "/crosswatch/tools/backup-and-restore"
       },
       {
         "name": "Import / Export",
         "text": "Bring in your data, or take it with you.",
-        "path": "/crosswatch/main-dashboard/tools/import-export"
+        "path": "/crosswatch/tools/import-export"
       },
       {
         "name": "Fetcher",
@@ -221,12 +221,12 @@
       {
         "name": "Recover Plex history",
         "text": "Bring back older plays from Plex or Tautulli.",
-        "path": "/crosswatch/main-dashboard/tools/import-export/recover-plex-history"
+        "path": "/crosswatch/tools/import-export/recover-plex-history"
       },
       {
         "name": "CW Tracker",
         "text": "Keep an optional copy of your history on your own server.",
-        "path": "/crosswatch/main-dashboard/navigation/cw-tracker"
+        "path": "/crosswatch/hub/cw-tracker"
       }
     ]
   },
@@ -262,7 +262,7 @@
       {
         "name": "Mobile",
         "text": "Install it on your phone’s home screen.",
-        "path": "/crosswatch/main-dashboard/mobile-devices"
+        "path": "/crosswatch/navigation/mobile-devices"
       }
     ]
   },
@@ -273,22 +273,22 @@
       {
         "name": "My requests",
         "text": "Ask for a title and follow it until it’s ready.",
-        "path": "/crosswatch/main-dashboard/navigation/my-requests"
+        "path": "/crosswatch/account/my-requests"
       },
       {
         "name": "Downloads",
         "text": "See what’s coming in and fix what’s stuck.",
-        "path": "/crosswatch/main-dashboard/tools/downloads"
+        "path": "/crosswatch/tools/downloads"
       },
       {
         "name": "Library",
         "text": "Change or delete many titles at once.",
-        "path": "/crosswatch/main-dashboard/tools/downloads#manage-your-library"
+        "path": "/crosswatch/tools/downloads#manage-your-library"
       },
       {
         "name": "Autopilot",
         "text": "Get the next episodes of what you watch.",
-        "path": "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work"
+        "path": "/crosswatch/tools/downloads#let-autopilot-do-the-work"
       }
     ]
   },
@@ -299,12 +299,12 @@
       {
         "name": "Events",
         "text": "Follow titles, syncs, ratings and backups.",
-        "path": "/crosswatch/main-dashboard/tools/events"
+        "path": "/crosswatch/tools/events"
       },
       {
         "name": "Logs",
         "text": "Filter the details and share them when you need help.",
-        "path": "/crosswatch/main-dashboard/tools/logs"
+        "path": "/crosswatch/tools/logs"
       },
       {
         "name": "Ask CrossWatch",

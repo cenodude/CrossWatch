@@ -190,7 +190,7 @@ Connect your own Radarr and Sonarr servers to download movies and shows from CW.
 - **Library** lets you filter, change and delete what is on your servers, one title or many at once.
 - **Autopilot** can get the next episodes of what you watch, download new titles from your watchlists, search for missing titles and replace stuck downloads. Each rule is off until you turn it on.
 
-Read more in the [Downloads guide](https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads).
+Read more in the [Downloads guide](https://wiki.crosswatch.app/crosswatch/tools/downloads).
 
 ## Mappings
 
