@@ -1195,7 +1195,8 @@
       "uploadFailedToast": "無法上傳個人檔案圖片"
     },
     "types": {
-      "all": "全部"
+      "all": "全部",
+      "moviesShows": "電影與劇集"
     },
     "loadFailed": "無法載入個人檔案",
     "media": {

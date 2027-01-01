@@ -1224,6 +1224,13 @@ def _collection_keep(index: CollectionIndex, entries: list[list[Any]], keep: Any
     return kept
 
 
+def _collection_types(media_type: Any) -> tuple[str, ...]:
+    wanted = str(media_type or "all").strip().lower()
+    if wanted in {"", "all"}:
+        return ()
+    return ("movie", "show") if wanted == "movie_show" else (wanted,)
+
+
 def _collection_synced_entries(
     index: CollectionIndex,
     infos: dict[str, Any],
@@ -1237,10 +1244,10 @@ def _collection_synced_entries(
 ) -> list[list[Any]]:
     where: list[str] = []
     params: list[Any] = []
-    wanted_type = str(media_type or "all").strip().lower()
-    if wanted_type not in {"", "all"}:
-        where.append("type = ?")
-        params.append(wanted_type)
+    wanted_types = _collection_types(media_type)
+    if wanted_types:
+        where.append(f"type IN ({','.join('?' * len(wanted_types))})")
+        params.extend(wanted_types)
     wanted_provider = str(provider or "").strip().lower()
     if wanted_provider:
         where.append("instr(providers, ?) > 0")
@@ -1380,14 +1387,17 @@ def build_profile_collection_payload(
     shelf_data = _shelf_state(shelf_owner)
     shelf_locations: list[str] = []
     synced = shelf_mode == "synced"
-    wanted_type = str(media_type or "all").strip().lower()
+    wanted_types = _collection_types(media_type)
     if synced:
         expected = index.expected
         counts = dict(index.counts)
-        if wanted_type in {"", "all"}:
+        if not wanted_types:
             provider_counts, missing_counts, partial = dict(index.providers), dict(index.missing), index.partial
         else:
-            provider_counts, missing_counts, partial = _collection_type_counts(index, wanted_type)
+            found = [_collection_type_counts(index, kind) for kind in wanted_types]
+            provider_counts = {name: sum(part[0].get(name, 0) for part in found) for name in found[0][0]}
+            missing_counts = {name: sum(part[1].get(name, 0) for part in found) for name in found[0][1]}
+            partial = sum(part[2] for part in found)
         entries = _collection_synced_entries(
             index, shelf_data[1], media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
         )
@@ -1399,8 +1409,8 @@ def build_profile_collection_payload(
         if narrow is not None:
             entries = [entry for entry in entries if narrow(entry[4])]
         counts, provider_counts = _collection_entry_counts(entries)
-        if wanted_type not in {"", "all"}:
-            entries = [entry for entry in entries if entry[5] == wanted_type]
+        if wanted_types:
+            entries = [entry for entry in entries if entry[5] in wanted_types]
             provider_counts = {**dict.fromkeys(provider_counts, 0), **_collection_entry_counts(entries)[1]}
         wanted_provider = str(provider or "").strip().lower()
         if wanted_provider:

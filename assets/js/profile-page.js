@@ -2988,6 +2988,11 @@
     }
   }
 
+  const typeCount = (counts, key) => key === "movie_show" ? (Number(counts.movie) || 0) + (Number(counts.show) || 0) : Number(counts[key]) || 0;
+  const typeShown = (counts, key) => key === "movie_show"
+    ? Number(counts.movie) > 0 && Number(counts.show) > 0 && (Number(counts.season) > 0 || Number(counts.episode) > 0)
+    : Number(counts[key]) > 0;
+
   function rememberedFilters(prefs, types, sortSelect) {
     const out = {
       trackerStatus: typeof prefs.trackerStatus === "string" && /^[a-z_]{1,20}$/.test(prefs.trackerStatus) ? prefs.trackerStatus : "",
@@ -3514,15 +3519,16 @@
     if (!host) return;
     const rows = [
       ["all", "apps", T("profile.types.all")],
+      ["movie_show", "video_library", T("profile.types.moviesShows")],
       ["movie", "movie", T("common.media.movies")],
       ["show", "tv", T("common.media.shows")],
       ["season", "stacks", T("common.media.seasons")],
       ["episode", "play_circle", T("common.media.episodes")],
     ];
-    const shown = rows.filter(([key], index) => !index || Number(counts[key]) > 0 || collectionState.type === key);
+    const shown = rows.filter(([key], index) => !index || typeShown(counts, key) || collectionState.type === key);
     host.parentElement.hidden = shown.length < 2;
     host.innerHTML = shown.map(([key, icon, label]) => {
-      const count = Number(counts[key] || 0);
+      const count = typeCount(counts, key);
       return `<button class="${collectionState.type === key ? "active" : ""}" type="button" data-collection-type="${esc(key)}" aria-pressed="${collectionState.type === key}">
         <span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>
         <span>${esc(label)}</span>
@@ -4040,7 +4046,7 @@
       if (sort) sort.value = collectionState.sort;
     } else if (!collectionState.loaded) {
       const sort = $('#profile-collection-sort');
-      Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie", "show", "season", "episode"], sort));
+      Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie_show", "movie", "show", "season", "episode"], sort));
       if (sort) sort.value = collectionState.sort;
       enhanceCollectionSortSelect();
     }
@@ -6303,8 +6309,9 @@
     const count = (value) => numberFmt.format(Number(value) || 0);
     const noun = (value) => T(`profile.nouns.${meta().noun}`, { count: Number(value) || 0 });
     const dated = () => state.sort === "recent" || state.sort === "oldest";
-    const showGroups = () => cfg.key === "history" && state.type === "show";
-    const selectable = () => !!cfg.selectable && canWriteRecords() && !showGroups();
+    const showGroups = () => cfg.key === "history" && ["show", "movie_show"].includes(state.type);
+    const editable = (item) => !!cfg.selectable && canWriteRecords() && (!showGroups() || item?.type === "movie");
+    const selectable = () => editable();
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
     bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
@@ -6324,16 +6331,16 @@
       } catch {}
     }
 
-    const itemActions = () => (selectable() && !!meta().removeKind && meta().mode !== "route" && window.CW?.ItemActions ? window.CW.ItemActions : null);
+    const itemActions = (item) => (editable(item) && !!meta().removeKind && meta().mode !== "route" && window.CW?.ItemActions ? window.CW.ItemActions : null);
 
     function detail(item) {
       const mode = meta().mode;
-      return mode === "route" ? timelineRoute(item) : timelineCoverage(item, mode === "ratings", !!itemActions());
+      return mode === "route" ? timelineRoute(item) : timelineCoverage(item, mode === "ratings", !!itemActions(item));
     }
 
     function openItemActions(node, card = node.closest("[data-timeline-key]")) {
-      const actions = itemActions();
       const item = card ? state.items.find((row) => selectionKey(row) === card.dataset.timelineKey) : null;
+      const actions = itemActions(item);
       if (!actions || !item) return;
       const feature = meta().removeKind;
       const [provider, ...instance] = String(node.dataset.iaRef || "").split(":");
@@ -6575,7 +6582,7 @@
     }
 
     async function removeScrobbleLog(entries) {
-      if (!selectable() || state.removingLog || state.source !== "scrobble") return;
+      if (!entries.every(editable) || state.removingLog || state.source !== "scrobble") return;
       const ids = [...new Set(entries.map(entry => entry.id).filter(Boolean))];
       if (!ids.length) return;
       const title = T("profile.scrobble.deleteTitle", { count: ids.length });
@@ -6781,12 +6788,12 @@
     function renderTypeChips(counts = {}) {
       const host = q("types");
       if (!host) return;
-      const shown = meta().types.filter(([key], index) => !index || Number(counts[key]) > 0 || state.type === key);
+      const shown = meta().types.filter(([key], index) => !index || typeShown(counts, key) || state.type === key);
       host.parentElement.hidden = shown.length < 2;
       host.innerHTML = shown.map(([key, icon, label]) => `<button class="${state.type === key ? "active" : ""}" type="button" data-timeline-type="${esc(key)}" aria-pressed="${state.type === key}">
           <span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>
           <span>${esc(label)}</span>
-          <strong>${esc(count(counts[key]))}</strong>
+          <strong>${esc(count(typeCount(counts, key)))}</strong>
         </button>`).join("");
     }
 
@@ -7194,9 +7201,9 @@
             return load({ quiet: true });
           };
           openCardActions(routeActions, [
-            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, only: state.missing, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
+            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, only: state.missing, manage: itemActions(item) ? () => openItemActions(routeActions, card) : null }),
             ...(routeActions.hasAttribute("data-hub-route-actions") ? [{ label: T("profile.cards.openHistory"), icon: "history", run: () => setSource("synced") }] : []),
-            ...(state.source === "scrobble" && selectable() && item?.id ? [{ label: T("profile.cards.deleteLog"), icon: "delete", danger: true, disabled:state.removingLog, run: () => void removeScrobbleLog([item]) }] : []),
+            ...(state.source === "scrobble" && editable(item) && item?.id ? [{ label: T("profile.cards.deleteLog"), icon: "delete", danger: true, disabled:state.removingLog, run: () => void removeScrobbleLog([item]) }] : []),
           ], { title: titleOf(item), subtitle: timelineCode(item) });
           return;
         }
@@ -7369,7 +7376,7 @@
         noun: "play",
         search: T("profile.history.search"),
         empty: T("profile.history.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie_show", "video_library", T("profile.types.moviesShows")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.tiles.plays"), T("profile.nouns.title", { count: Number(stats.plays) || 0 }), count(stats.watches ?? stats.plays)),
           ...coverageTiles(stats, tile, count),
@@ -7385,7 +7392,7 @@
         noun: "scrobble",
         search: T("profile.scrobble.search"),
         empty: T("profile.scrobble.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie_show", "video_library", T("profile.types.moviesShows")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.history.sourceScrobbles"), T("profile.tiles.recordedLive"), count(stats.plays)),
           tile(T("common.media.movies"), T("dashboard.activity.scrobbled"), count(stats.movies)),
@@ -7412,7 +7419,7 @@
         noun: "rating",
         search: T("profile.ratings.search"),
         empty: T("profile.ratings.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["season", "stacks", T("common.media.seasons")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie_show", "video_library", T("profile.types.moviesShows")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["season", "stacks", T("common.media.seasons")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => {
           const average = Number(stats.average) || 0;
           return [
@@ -10568,7 +10575,10 @@
       source.setAttribute("aria-label", T(key === "compare" ? "profile.compare.source" : "profile.filters.historySource"));
       source.dataset.cwNativeSelect = "true";
       sources.forEach((button) => source.add(new Option(button.getAttribute("aria-label") || button.textContent.trim(), button.dataset.timelineSource)));
-      if (sources.length) line.append(source);
+      const picker = document.createElement("span");
+      picker.className = "cw-set-select cw-hub-mobile-source";
+      picker.append(source);
+      if (sources.length) line.append(picker);
       const total = document.createElement("span");
       toolbar.before(line);
       panel.addEventListener("click", (event) => {

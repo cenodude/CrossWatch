@@ -388,6 +388,172 @@ test("the scores have their own row outside the filters and still show as an act
   await page.locator("#profile-panel-ratings .cw-hist-scores").waitFor();
 });
 
+for (const [name, options] of [["desktop", {width:1600}], ["small desktop", {width:1000}], ["phone", {width:390, height:844, touch:true}], ["small phone", {width:320, height:640, touch:true}]]) test(`${name}: ratings can show movies and shows together`, async t => {
+  const {page} = await fixture(t, options);
+  const phone = !!options.touch;
+  const asked = [];
+  let counts = {all:60, movie:20, show:10, season:5, episode:25, ratings:{8:3}};
+  await page.route(/\/api\/profile\/ratings\?/, route => {
+    asked.push(new URL(route.request().url()).searchParams.get("type"));
+    return route.fulfill({json:{ok:true, items, total:items.length, page:1, page_size:48, counts, stats:{plays:counts.all, full:1, partial:1, endpoints:3, mismatch:0, average:8}, providers:[], endpoints, months:[]}});
+  });
+  const panel = page.locator("#profile-panel-ratings");
+  const openFilters = async () => {
+    await panel.locator(".cw-hist-card,.cw-hist-row").first().waitFor();
+    if (!await panel.locator("#profile-ratings-types").isVisible()) await panel.locator(".cw-hub-mobile-filter").click();
+    await panel.locator("#profile-ratings-types").waitFor();
+  };
+  const pills = () => panel.locator("[data-timeline-type]").evaluateAll(nodes => nodes.map(node => node.dataset.timelineType));
+  await page.locator('[data-profile-tab="ratings"]').evaluate(node => node.click());
+  await openFilters();
+  assert.deepEqual(await pills(), ["all", "movie_show", "movie", "show", "season", "episode"]);
+  const pill = panel.locator('[data-timeline-type="movie_show"]');
+  assert.equal(await pill.locator("span").nth(1).textContent(), "Movies & shows");
+  assert.equal(await pill.locator("strong").textContent(), "30");
+  const fit = await panel.locator("#profile-ratings-types").evaluate(node => {
+    const host = node.getBoundingClientRect();
+    return {page:document.documentElement.scrollWidth <= innerWidth, buttons:[...node.querySelectorAll("button")].every(button => {
+      const box = button.getBoundingClientRect();
+      return box.left >= host.left - 2 && box.right <= host.right + 2 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth + 1;
+    }), height:Math.min(...[...node.querySelectorAll("button")].map(button => button.getBoundingClientRect().height))};
+  });
+  assert.equal(fit.page, true);
+  assert.equal(fit.buttons, true);
+  if (phone) assert.ok(fit.height >= 44);
+  if (process.env.CW_HUB_SCREENSHOTS) {
+    await mkdir(process.env.CW_HUB_SCREENSHOTS, {recursive:true});
+    await page.screenshot({path:`${process.env.CW_HUB_SCREENSHOTS}/ratings-types-${options.width}.png`});
+  }
+  await pill.click();
+  await page.waitForFunction(() => document.querySelector('#profile-panel-ratings [data-timeline-type="movie_show"]')?.getAttribute("aria-pressed") === "true");
+  assert.equal(asked.at(-1), "movie_show");
+  if (phone) await panel.locator("[data-sheet-done]").click();
+  const chip = panel.getByRole("button", {name:"Remove Movies & shows filter", exact:true});
+  await chip.waitFor();
+  await page.reload();
+  await page.locator('[data-profile-tab="ratings"]').evaluate(node => node.click());
+  await chip.waitFor();
+  assert.equal(asked.at(-1), "movie_show");
+  await chip.click();
+  await chip.waitFor({state:"detached"});
+  assert.equal(asked.at(-1), "all");
+  for (const plain of [{all:30, movie:20, show:10, season:0, episode:0}, {all:45, movie:20, show:0, season:0, episode:25}]) {
+    counts = {...plain, ratings:{8:3}};
+    await page.reload();
+    await page.locator('[data-profile-tab="ratings"]').evaluate(node => node.click());
+    await openFilters();
+    assert.equal((await pills()).includes("movie_show"), false);
+  }
+});
+
+for (const [name, options] of [["desktop", {width:1600}], ["phone", {width:390, height:844, touch:true}], ["small phone", {width:320, height:640, touch:true}]]) test(`${name}: history can show movies with one row per show`, async t => {
+  const {page} = await fixture(t, options);
+  const phone = !!options.touch;
+  const asked = [];
+  const show = {key:"show:tmdb:2190", type:"show", title:"South Park", ids:{tmdb:"2190"}, tmdb:"2190", sort_epoch:now, episodes_watched:146, last_season:29, last_episode:6, present:[ref("TRAKT")], missing:[ref("SIMKL")]};
+  await page.route(/\/api\/profile\/history\?/, route => {
+    const query = new URL(route.request().url()).searchParams, type = query.get("type"), scrobble = query.get("source") === "scrobble";
+    asked.push(type);
+    const found = (type === "movie_show" ? [show, ...items.slice(1)] : items).map((item, index) => scrobble ? {...item, ...(item.type === "show" ? {} : {id:String(index)}), present:undefined, missing:undefined, source:ref("PLEX"), targets:[ref("TRAKT")], method:"watcher"} : item);
+    return route.fulfill({json:{ok:true, source:query.get("source"), items:found, total:found.length, page:1, page_size:48, counts:{all:1766, movie:302, show:41, episode:1464, anime:0}, stats:{plays:1766, watches:1800, full:1, partial:1, endpoints:3, movies:302, episodes:1464, hours:10}, providers:[], endpoints, months:[]}});
+  });
+  const panel = page.locator("#profile-panel-history"), pill = panel.locator('[data-timeline-type="movie_show"]');
+  const card = title => panel.locator("article[data-timeline-key]").filter({hasText:title});
+  await page.locator('[data-profile-tab="history"]').evaluate(node => node.click());
+  await page.reload();
+  await card("Arrival").waitFor();
+  if (!await panel.locator("#profile-history-types").isVisible()) await panel.locator(".cw-hub-mobile-filter").click();
+  await pill.waitFor();
+  assert.deepEqual(await panel.locator("[data-timeline-type]").evaluateAll(nodes => nodes.map(node => node.dataset.timelineType)), ["all", "movie_show", "movie", "show", "episode"]);
+  assert.equal(await pill.locator("strong").textContent(), "343");
+  if (phone) assert.ok((await pill.boundingBox()).height >= 44);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (process.env.CW_HUB_SCREENSHOTS) {
+    await mkdir(process.env.CW_HUB_SCREENSHOTS, {recursive:true});
+    await page.screenshot({path:`${process.env.CW_HUB_SCREENSHOTS}/history-types-${options.width}.png`});
+  }
+  await pill.click();
+  if (phone) await panel.locator("[data-sheet-done]").click();
+  await card("South Park").getByText("146", {exact:false}).first().waitFor();
+  assert.equal(asked.at(-1), "movie_show");
+  assert.equal(await panel.locator("[data-timeline-select-item]").count(), 0);
+  assert.equal(await card("South Park").locator("[data-ia-chip]").count(), 0);
+  assert.ok(await card("Arrival").locator("[data-ia-chip]").count() > 0);
+  await card("Arrival").locator("[data-ia-chip]").first().evaluate(node => node.click());
+  await page.waitForFunction(() => window.calls.at(-1)?.menu === "history");
+  if (process.env.CW_HUB_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_HUB_SCREENSHOTS}/history-mixed-${options.width}.png`});
+  await page.reload();
+  await card("South Park").getByText("146", {exact:false}).first().waitFor();
+  assert.equal(asked.at(-1), "movie_show");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+for (const [name, options] of [["desktop", {width:1600}], ["phone", {width:390, height:844, touch:true}], ["small phone", {width:320, height:640, touch:true}]]) test(`${name}: collection can show movies and shows together`, async t => {
+  const {page} = await fixture(t, options);
+  const phone = !!options.touch;
+  const asked = [];
+  let counts = {all:61111, movie:7634, show:1709, season:4000, episode:47768};
+  await page.route(/\/api\/profile\/collection\?/, route => {
+    asked.push(new URL(route.request().url()).searchParams.get("type"));
+    return route.fulfill({json:{ok:true, items:items.slice(1).map(item => ({...item, sources:["plex"], providers:["plex"]})), total:6, page:1, page_size:24, counts, providers:[{provider:"plex", count:6}], months:[]}});
+  });
+  const panel = page.locator("#profile-panel-collection"), pill = panel.locator('[data-collection-type="movie_show"]');
+  const show = async () => {
+    await page.locator('[data-profile-tab="collection"]').evaluate(node => node.click());
+    await panel.locator("article[data-collection-key]").first().waitFor();
+  };
+  const openFilters = async () => {
+    if (!await panel.locator("#profile-collection-types").isVisible()) await panel.locator(".cw-hub-mobile-filter").click();
+    await panel.locator("#profile-collection-types").waitFor();
+  };
+  const pills = () => panel.locator("[data-collection-type]").evaluateAll(nodes => nodes.map(node => node.dataset.collectionType));
+  await show();
+  await page.reload();
+  await show();
+  await openFilters();
+  assert.deepEqual(await pills(), ["all", "movie_show", "movie", "show", "season", "episode"]);
+  assert.equal(await pill.locator("strong").textContent(), "9,343");
+  if (phone) assert.ok((await pill.boundingBox()).height >= 44);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (process.env.CW_HUB_SCREENSHOTS) {
+    await mkdir(process.env.CW_HUB_SCREENSHOTS, {recursive:true});
+    await page.screenshot({path:`${process.env.CW_HUB_SCREENSHOTS}/collection-types-${options.width}.png`});
+  }
+  await pill.click();
+  await panel.locator('[data-collection-type="movie_show"][aria-pressed="true"]').waitFor({state:"attached"});
+  assert.equal(asked.at(-1), "movie_show");
+  if (phone) await panel.locator("[data-sheet-done]").click();
+  const chip = panel.getByRole("button", {name:"Remove Movies & shows filter", exact:true});
+  await chip.waitFor();
+  await page.reload();
+  await show();
+  await chip.waitFor();
+  assert.equal(asked.at(-1), "movie_show");
+  await chip.click();
+  await chip.waitFor({state:"detached"});
+  counts = {all:9343, movie:7634, show:1709, season:0, episode:0};
+  await page.reload();
+  await show();
+  assert.equal((await pills()).includes("movie_show"), false);
+});
+
+for (const theme of ["flat-dark", "flat-light", "original"]) test(`${theme}: the phone source menu draws its own surface and arrow`, async t => {
+  const {page} = await fixture(t, {theme, width:390, height:844, touch:true});
+  for (const tab of ["history", "compare"]) {
+    await page.locator(`[data-profile-tab="${tab}"]`).evaluate(node => node.click());
+    const menu = page.locator(`#profile-panel-${tab} .cw-hub-mobile-summary select`);
+    await menu.waitFor();
+    const look = await menu.evaluate(node => {
+      const box = node.getBoundingClientRect(), arrow = getComputedStyle(node.parentElement, "::after");
+      return {appearance:getComputedStyle(node).appearance, height:box.height, fits:box.right <= innerWidth, arrow:arrow.content, width:arrow.width};
+    });
+    assert.deepEqual(look, {appearance:"none", height:44, fits:true, arrow:'""', width:"16px"});
+  }
+  await page.locator('[data-profile-tab="history"]').evaluate(node => node.click());
+  await page.locator("#profile-panel-history .cw-hub-mobile-summary select").selectOption("scrobble");
+  await page.waitForFunction(() => document.querySelector("#profile-panel-history").dataset.source === "scrobble");
+});
+
 test("a watch in the block can be removed on its own", async t => {
   const {page, panel, side} = await fixture(t);
   await card(panel, 0).click();

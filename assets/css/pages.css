@@ -2503,8 +2503,9 @@ button.cw-side-card[aria-pressed="true"]::after{content:"close"}
   .has-mobile-tools .cw-hub-records-search{flex:1;min-width:0}
   .has-mobile-tools .cw-hub-records-search input{height:44px}
   .has-mobile-tools .cw-hub-mobile-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;margin-bottom:10px}
-  .cw-hub-mobile-summary>select{max-width:65%;min-width:0;min-height:44px;padding:6px 28px 6px 0}
-  .cw-hub-mobile-summary>span{margin-left:auto;white-space:nowrap}
+  .cw-hub-mobile-source{max-width:65%}
+  .cw-hub-mobile-source>select{min-width:0;min-height:44px;padding:6px 36px 6px 4px}
+  .cw-hub-mobile-summary>span:not(.cw-hub-mobile-source){margin-left:auto;white-space:nowrap}
   .has-mobile-tools>.cw-hub-mobile-active{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:16px}
   .cw-hub-mobile-active>button{display:inline-flex;align-items:center;gap:6px;min-height:32px;max-width:100%;padding:5px 8px}
   .cw-hub-mobile-active>.cw-hub-select-all{margin-left:auto}

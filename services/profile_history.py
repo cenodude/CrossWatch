@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gc
 import hashlib
+import heapq
 import json
 import logging
 import pickle
@@ -38,6 +39,7 @@ _TYPES = {
     "ratings": ("movie", "show", "season", "episode"),
     "watchlist": ("movie", "show", "anime"),
 }
+_TITLES = "movie_show"
 _KNOWN_TYPES = ("movie", "show", "season", "episode", "anime")
 _TYPE_ALIASES = {"tv": "show", "series": "show", "shows": "show"}
 _UNDATED_SOURCES = {"ratings", "watchlist"}
@@ -1088,12 +1090,16 @@ def _selection(
     params: list[Any] = []
 
     wanted_type = _TYPE_ALIASES.get(str(media_type or "all").strip().lower(), str(media_type or "all").strip().lower())
-    grouped = source in _GROUPED_SOURCES and wanted_type == "show"
-    if grouped:
+    grouped = source in _GROUPED_SOURCES and wanted_type in {"show", _TITLES}
+    if grouped and wanted_type == _TITLES:
+        where.append("(type = 'movie' OR (show IS NOT NULL AND show != ''))")
+    elif grouped:
         where.append("show IS NOT NULL AND show != ''")
     elif wanted_type in _TYPES[source]:
         where.append("type = ?")
         params.append(wanted_type)
+    elif source == "ratings" and wanted_type == _TITLES:
+        where.append("type IN ('movie', 'show')")
     elif wanted_type == "anime" and source in _GROUPED_SOURCES:
         where.append("anime = 1")
     wanted_provider, wanted_instance = _split_endpoint(provider)
@@ -1246,12 +1252,13 @@ def _group_order(entry: list[Any], order: str) -> tuple[Any, ...]:
 
 
 def _grouped_entries(records: Iterator[tuple[Any, ...]]) -> list[list[Any]]:
-    groups: dict[str, list[Any]] = {}
+    groups: dict[str | int, list[Any]] = {}
     decoded: dict[str, list[tuple[str, str]]] = {}
     for pos, epoch, month, show, typ, season, episode, endpoints, title, score in records:
-        group = groups.get(show)
+        token = pos if typ == "movie" else show
+        group = groups.get(token)
         if group is None:
-            group = groups[show] = [pos, epoch, month, title, score, [], set(), set()]
+            group = groups[token] = [pos, epoch, month, title, score, [], set(), set()]
         if typ == "episode":
             group[6].add((season, episode))
         if endpoints in group[7]:
@@ -1264,6 +1271,13 @@ def _grouped_entries(records: Iterator[tuple[Any, ...]]) -> list[list[Any]]:
             if endpoint not in group[5]:
                 group[5].append(endpoint)
     return [[*group[:6], len(group[6])] for group in groups.values()]
+
+
+def _mixed_query(store: pstore.IndexStore, where: str, params: list[Any]) -> list[list[Any]]:
+    movies = [[*record, [], 0] for record in store.query(
+        f"SELECT pos, epoch, month, title_sort, rating FROM rows WHERE {where} AND type = 'movie' ORDER BY pos", params)]
+    shows = _grouped_query(store, f"{where} AND type != 'movie'", params)
+    return list(heapq.merge(shows, movies, key=lambda entry: entry[0]))
 
 
 def _grouped_query(store: pstore.IndexStore, where: str, params: list[Any]) -> list[list[Any]]:
@@ -1379,7 +1393,8 @@ def build_history_payload(
     else:
         if grouped:
             if post is None and keep is None:
-                entries = _grouped_query(store, where, params)
+                mixed = str(media_type or "").strip().lower() == _TITLES
+                entries = (_mixed_query if mixed else _grouped_query)(store, where, params)
             else:
                 entries = _grouped_entries(_scan(
                     index, where, params, "pos",
@@ -1414,9 +1429,16 @@ def build_history_payload(
         fetched = _fetch(index, [entry[0] for entry in chosen])
         if grouped:
             selected = []
+            movies = {pos: row for pos, row in fetched.items() if row["_type"] == "movie"}
+            shows = []
+            if resolve_art:
+                _resolve_art(index, movies)
             for entry in chosen:
                 lead = fetched.get(entry[0])
                 if lead is None:
+                    continue
+                if entry[0] in movies:
+                    selected.append({**lead, "_month": entry[2]})
                     continue
                 row = _show_row(lead)
                 row["_endpoints"] = list(entry[5])
@@ -1424,8 +1446,9 @@ def build_history_payload(
                 row.pop("_episodes", None)
                 row["_month"] = entry[2]
                 selected.append(row)
-            if resolve_art and selected:
-                dw._resolve_missing_art_rows(selected, size="w342")
+                shows.append(row)
+            if resolve_art and shows:
+                dw._resolve_missing_art_rows(shows, size="w342")
         else:
             if resolve_art and fetched:
                 _resolve_art(index, fetched)
