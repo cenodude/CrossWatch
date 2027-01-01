@@ -100,9 +100,6 @@
       "requests": "My requests"
     },
     "mobile": {
-      "shortcutsTitle": "Navigation shortcuts",
-      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to three shortcuts for this browser.",
-      "shortcutsHintBasic": "More and Profile stay fixed. Add up to three shortcuts for this browser.",
       "shortcutLabel": "Shortcut {{n}}",
       "noShortcut": "None",
       "menu": "Menu",
@@ -302,19 +299,12 @@
       "latestRatings": "Latest Ratings",
       "refreshLatestRatings": "Refresh latest ratings",
       "refreshRecentScrobble": "Refresh recent scrobble",
-      "switchCompact": "Switch {{name}} to compact mode",
-      "switchHorizontal": "Switch {{name}} to horizontal mode",
-      "switchPoster": "Switch {{name}} to poster view",
-      "switchMediaCard": "Switch {{name}} to media card view",
-      "switchGrid": "Switch {{name}} to grid view",
       "route": "Route: {{route}}",
       "source": "Source: {{name}}",
       "sinks": "Sinks: {{list}}",
       "noScrobbleRoute": "No scrobble route",
       "noScrobbleSinks": "No scrobble sinks",
       "rated": "Rated {{value}}",
-      "mobileHint": "Choose what appears on this device's mobile dashboard. Desktop settings stay separate.",
-      "mainHint": "Media widgets are available in My Media Hub. The Sync page shows your sync activity.",
       "empty": {
         "historyTitle": "No history yet",
         "historyCopy": "Watched items will appear here.",
@@ -327,21 +317,9 @@
         "errorTitle": "Could not load this widget",
         "errorCopy": "Try refreshing again in a moment."
       },
-      "menu": {
-        "customize": "Customize widgets",
-        "showAll": "Show all widgets",
-        "reset": "Reset widget layout"
-      },
       "mobile": {
         "syncResults": "Sync results",
-        "syncResultsHint": "Watchlist, ratings, history and other sync-result cards",
-        "providerStats": "Provider statistics",
-        "providerStatsHint": "Provider totals and feature selector",
-        "reset": "Reset mobile widgets"
-      },
-      "watchlist": {
-        "empty": "No watchlist content available",
-        "disabled": "Disabled in main settings"
+        "providerStats": "Provider statistics"
       },
       "details": {
         "loading": "Loading details...",
@@ -366,10 +344,6 @@
         "scrobble": "Recent scrobble could not be loaded."
       },
       "loadMoreFailed": "Could not load more items.",
-      "shrink": "Shrink {{name}}",
-      "enlarge": "Enlarge {{name}}",
-      "showNamed": "Show {{name}}",
-      "hideNamed": "Hide {{name}}",
       "providers": "Providers"
     },
     "pages": {
@@ -392,19 +366,6 @@
       "more": "+{{count}} more",
       "showRecent": "Show recent items",
       "noItems": "No items."
-    },
-    "layout": {
-      "unhide_one": "Unhide {{count}} hidden block",
-      "unhide_other": "Unhide {{count}} hidden blocks",
-      "dragLane": "Drag to reorder {{name}}",
-      "makeLarge": "Make {{name}} large",
-      "makeSmall": "Make {{name}} small",
-      "hideLane": "Hide {{name}}",
-      "hiddenBlocks": "Hidden blocks",
-      "tools": "Layout tools",
-      "toolsActions": "Layout actions",
-      "noHidden": "No hidden blocks",
-      "unhideAll": "Unhide all blocks"
     },
     "lanes": {
       "awaiting": "Awaiting results…",
@@ -777,7 +738,6 @@
         "playingCardHint": "Show a small card with what you are watching.",
         "quickAdd": "Quick add button",
         "quickAddHint": "Show a shortcut to add something you watched by hand.",
-        "intro": "Choose how media is displayed.",
         "historyRows": "Recent history",
         "ratingsRows": "Latest ratings",
         "scrobbleRows": "Recent scrobble",
@@ -1903,11 +1863,75 @@
       "group": "Show titles in groups",
       "saved": "Saved. Compare uses your settings."
     },
-    "hubTabs": {
-      "button": "Choose tabs",
-      "title": "Tabs shown",
-      "intro": "Choose which tabs the Hub shows. Overview is always shown, and links still open hidden tabs.",
-      "saved": "Saved. The Hub shows the chosen tabs."
+    "customize": {
+      "title": "Customize",
+      "layout": "Layout",
+      "device": "Device",
+      "desktop": "Desktop",
+      "phone": "Phone",
+      "count": "{{shown}} of {{total}}",
+      "tabs": "Hub tabs",
+      "navigation": "Phone navigation",
+      "presets": "Layouts",
+      "preset": {
+        "watching": "Watching",
+        "tracking": "Tracking",
+        "minimal": "Minimal"
+      },
+      "labels": {
+        "title": "Labels",
+        "default": "Default",
+        "both": "Icons and text",
+        "icons": "Icons only"
+      },
+      "blockMenu": "Options for {{name}}",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "moveUpNamed": "Move {{name}} up",
+      "moveDownNamed": "Move {{name}} down",
+      "hidden": "{{name}} is hidden",
+      "empty": "Nothing to show yet",
+      "applied": "{{name}} layout applied",
+      "copyTo": {
+        "phone": "Copy to phone",
+        "desktop": "Copy to desktop"
+      },
+      "copied": {
+        "phone": "Copied to phone",
+        "desktop": "Copied to desktop"
+      },
+      "resetDone": "{{device}} layout reset",
+      "saveFailed": "Could not save. The previous layout is back.",
+      "short": {
+        "list": "List",
+        "grid": "Grid",
+        "timeline": "Timeline",
+        "filter": "Filter"
+      },
+      "page": "Page",
+      "size": {
+        "small": "Small",
+        "wide": "Wide",
+        "large": "Large"
+      },
+      "view": {
+        "posters": "Posters",
+        "media": "Media"
+      },
+      "sizeNamed": "Size of {{name}}",
+      "viewNamed": "View of {{name}}",
+      "styleNamed": "Style of {{name}}",
+      "style": {
+        "title": "Style",
+        "compact": "Compact",
+        "default": "Default",
+        "artwork": "Artwork"
+      },
+      "look": {
+        "title": "Covers and rows",
+        "covers": "Covers per row",
+        "overview": "Overview rows"
+      }
     },
     "journal": {
       "summary": "History summary",

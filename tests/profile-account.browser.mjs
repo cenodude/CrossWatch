@@ -1,6 +1,6 @@
 /* tests/profile-account.browser.mjs */
 /* CrossWatch - Dedicated account settings and Hub routing */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test, {before, after} from "node:test";
 import assert from "node:assert/strict";
@@ -77,7 +77,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const width of
     assert.equal(await page.locator('#settings-sessions').isVisible(), true);
     await page.goForward();
     assert.equal(await page.locator('#settings-interface').isVisible(), true);
-    assert.equal(requests.some(path => /collection|history|ratings|watchlist|airing|widgets|currently_watching|insights|playback_progress/.test(path)), false, requests.join('\n'));
+    assert.equal(requests.some(path => /collection|history|ratings|watchlist|airing|currently_watching|insights|playback_progress/.test(path)), false, requests.join('\n'));
   });
 }
 
@@ -103,5 +103,6 @@ test('Hub navigation and account avatar open the dedicated page', async t => {
   await page.locator('#profile-settings-avatar img').waitFor();
   const picker = page.waitForEvent('filechooser');
   await page.locator('#profile-avatar-replace').click();
+  await page.locator('#profile-avatar-upload').click();
   assert.equal(await (await picker).element().getAttribute('id'), 'profile-avatar-input');
 });

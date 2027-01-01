@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFile, mkdir} from 'node:fs/promises';
 import {chromium, webkit} from 'playwright';
+import {savedLayout} from './ui-layout-test-helper.mjs';
 import {i18nHead, localeRoute} from './i18n-test-helper.mjs';
 
 const templates = JSON.parse(execFileSync('python', ['-c', `
@@ -48,6 +49,9 @@ async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=
     const experience = doc.createElement('script');
     experience.src = '/assets/helpers/mobile-experience.js';
     doc.body.append(experience);
+    const layout = doc.createElement('script');
+    layout.src = '/assets/helpers/ui-layout.js';
+    doc.body.append(layout);
     const script = doc.createElement('script');
     script.src = '/assets/helpers/account-menu.js';
     doc.body.append(script);
@@ -56,6 +60,7 @@ async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=
     doc.body.append(preferences);
     return '<!doctype html>' + doc.documentElement.outerHTML;
   }, {source:templates[role][shell], theme, avatar, head:i18nHead()});
+  const store = savedLayout();
   await page.route('https://account-menu.test/**', async route => {
     const path = new URL(route.request().url()).pathname;
     const locale = localeRoute(path);
@@ -66,6 +71,7 @@ async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=
         return route.fulfill({body:assets.get(path),contentType:path.endsWith('.css')?'text/css':path.endsWith('.woff2')?'font/woff2':path.endsWith('.svg')?'image/svg+xml':'text/javascript'});
       } catch { return route.fulfill({status:404,body:''}); }
     }
+    if (path === '/api/profile' && route.request().method() === 'POST') return route.fulfill({json:store.save(route.request().postDataJSON().preferences?.layout)});
     if (path.startsWith('/api/')) {
       if (route.request().method() === 'POST') writes.push(path);
       return route.fulfill({json:{ok:true}});
@@ -164,8 +170,7 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
     assert.equal(await haptics.isChecked(),false);
     assert.match(await haptics.locator('..').textContent(),/Not supported by this browser/);
   }
-  await panel.locator('[data-mobile-shortcuts], .cw-mobile-shortcuts').waitFor();
-  await panel.locator('#cw-mobile-shortcut-0').selectOption('playlists');
+  assert.match(await panel.locator('.cw-mobile-customize').getAttribute('href'),/^\/profile.*#customize-nav$/);
   assert.equal(await panel.getAttribute('data-mobile-view'),'settings');
   assert.equal(await page.locator('#cw-mobile-profile').getAttribute('href'),'/profile#account');
   if(process.env.CW_MENU_SCREENSHOTS) {

@@ -344,6 +344,44 @@ def test_playback_grouping_settings_preserve_other_profile_exclusions(monkeypatc
     assert playback_service._grouping_mode({}) == "automatic"
 
 
+def test_items_leave_out_hidden_sections_before_paging(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from services.playback_progress.models import PlaybackListResult, PlaybackRecord
+
+    def record(title, tmdb, days=1, **more):
+        stamp = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        return PlaybackRecord(**{**_record(), "title": title, "ids": {"tmdb": tmdb}, "canonical_key": f"movie:tmdb:{tmdb}", "remote_id": tmdb, "media_type": "movie", "season": None, "episode": None, "progress_percent": 40, "remaining_seconds": 3000, "updated_at": stamp, "progress_at": stamp, **more})
+
+    records = [record("live", "1", 90), record("ninety", "2", 90, progress_percent=95), record("minutes", "3", remaining_seconds=300), record("half", "4"), record("lost", "5", 45)]
+    spec = _record()
+    service = PlaybackProgressService()
+    monkeypatch.setattr(playback_service, "load_config", lambda: {"playback_progress": {}})
+    monkeypatch.setattr(playback_service, "_overlay_live_streams", lambda items, **kwargs: [item.update(live_state="playing") for item in items if item["title"] == "live"])
+    monkeypatch.setattr(service, "provider_instances", lambda *args, **kwargs: [spec])
+    monkeypatch.setattr(service, "capabilities", lambda *args, **kwargs: [PlaybackCapabilities(provider=spec["provider"], provider_label=spec["provider"], instance_id=spec["instance_id"], instance_label=spec["instance_label"], configured=True, read=True, included=True)])
+    monkeypatch.setattr(service, "_list_one", lambda cfg, row, force: PlaybackListResult(ok=True, provider=row["provider"], instance_id=row["instance_id"], items=records))
+
+    def titles(**options):
+        result = service.items(page_size=2, **options)
+        return result["total"], {item["title"] for item in result["items"]}
+
+    assert titles()[0] == 5
+    assert titles(hide=["live", "almost", "progress"]) == (1, {"lost"})
+    assert titles(hide=["forgotten", "progress", "live"]) == (2, {"ninety", "minutes"})
+    assert titles(hide=["almost", "forgotten"]) == (2, {"live", "half"})
+    assert titles(hide=["live", "almost", "progress", "forgotten"]) == (0, set())
+    assert titles(hide=["other"])[0] == 5
+
+    everything = service.items()
+    assert (everything["summary"]["total"], everything["summary"]["almost_done"], everything["summary"]["stale"]) == (5, 1, 3)
+    assert "hidden_records" not in everything
+    some = service.items(hide=["almost", "forgotten"], hidden_records=True)
+    assert (some["summary"]["total"], some["summary"]["almost_done"], some["summary"]["stale"]) == (2, 0, 1)
+    assert some["accounts"] == [{"provider": spec["provider"], "instance_id": spec["instance_id"], "count": 2}]
+    assert sorted(some["hidden_records"]) == [f"{spec['provider']}:{spec['instance_id']}:{tmdb}" for tmdb in ("2", "3", "5")]
+
+
 def test_items_use_grouping_preference_and_keep_excluded_instances_out(monkeypatch):
     from services.playback_progress.models import PlaybackListResult, PlaybackRecord
 

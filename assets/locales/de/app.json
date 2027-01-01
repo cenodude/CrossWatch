@@ -100,9 +100,6 @@
       "requests": "Meine Wünsche"
     },
     "mobile": {
-      "shortcutsTitle": "Navigations-Kurzbefehle",
-      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
-      "shortcutsHintBasic": "«Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
       "shortcutLabel": "Kurzbefehl {{n}}",
       "noShortcut": "Keiner",
       "menu": "Menü",
@@ -302,19 +299,12 @@
       "latestRatings": "Neueste Bewertungen",
       "refreshLatestRatings": "Neueste Bewertungen aktualisieren",
       "refreshRecentScrobble": "Letzten Scrobble aktualisieren",
-      "switchCompact": "{{name}} kompakt anzeigen",
-      "switchHorizontal": "{{name}} horizontal anzeigen",
-      "switchPoster": "{{name}} als Poster anzeigen",
-      "switchMediaCard": "{{name}} als Medienkarten anzeigen",
-      "switchGrid": "{{name}} als Raster anzeigen",
       "route": "Route: {{route}}",
       "source": "Quelle: {{name}}",
       "sinks": "Ziele: {{list}}",
       "noScrobbleRoute": "Keine Scrobble-Route",
       "noScrobbleSinks": "Keine Scrobble-Ziele",
       "rated": "Bewertet {{value}}",
-      "mobileHint": "Wähle, was auf der Handy-Startseite dieses Geräts erscheint. Die Einstellungen für den Desktop bleiben getrennt.",
-      "mainHint": "Medien-Widgets gibt es in «Mein Medien-Hub». Die Abgleich-Seite zeigt deine Abgleich-Aktivität.",
       "empty": {
         "historyTitle": "Noch kein Verlauf",
         "historyCopy": "Gesehene Elemente erscheinen hier.",
@@ -327,21 +317,9 @@
         "errorTitle": "Dieses Widget konnte nicht geladen werden",
         "errorCopy": "Versuche gleich nochmals zu aktualisieren."
       },
-      "menu": {
-        "customize": "Widgets anpassen",
-        "showAll": "Alle Widgets anzeigen",
-        "reset": "Widget-Anordnung zurücksetzen"
-      },
       "mobile": {
         "syncResults": "Abgleich-Ergebnisse",
-        "syncResultsHint": "Karten für Watchlist, Bewertungen, Verlauf und weitere Abgleich-Ergebnisse",
-        "providerStats": "Anbieter-Statistik",
-        "providerStatsHint": "Anbieter-Summen und Funktionsauswahl",
-        "reset": "Handy-Widgets zurücksetzen"
-      },
-      "watchlist": {
-        "empty": "Keine Inhalte auf der Merkliste",
-        "disabled": "In den Haupteinstellungen ausgeschaltet"
+        "providerStats": "Anbieter-Statistik"
       },
       "details": {
         "loading": "Lade Details...",
@@ -366,10 +344,6 @@
         "scrobble": "Der letzte Scrobble konnte nicht geladen werden."
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
-      "shrink": "{{name}} verkleinern",
-      "enlarge": "{{name}} vergrößern",
-      "showNamed": "{{name}} anzeigen",
-      "hideNamed": "{{name}} ausblenden",
       "providers": "Anbieter"
     },
     "pages": {
@@ -392,19 +366,6 @@
       "more": "+{{count}} weitere",
       "showRecent": "Letzte Elemente anzeigen",
       "noItems": "Keine Elemente."
-    },
-    "layout": {
-      "unhide_one": "{{count}} ausgeblendeten Block einblenden",
-      "unhide_other": "{{count}} ausgeblendete Blöcke einblenden",
-      "dragLane": "Ziehen, um {{name}} umzusortieren",
-      "makeLarge": "{{name}} groß anzeigen",
-      "makeSmall": "{{name}} verkleinern",
-      "hideLane": "{{name}} ausblenden",
-      "hiddenBlocks": "Ausgeblendete Blöcke",
-      "tools": "Layout-Werkzeuge",
-      "toolsActions": "Layout-Aktionen",
-      "noHidden": "Keine ausgeblendeten Blöcke",
-      "unhideAll": "Alle Blöcke einblenden"
     },
     "lanes": {
       "awaiting": "Warte auf Ergebnisse…",
@@ -777,7 +738,6 @@
         "playingCardHint": "Eine kleine Karte mit dem zeigen, was du gerade schaust.",
         "quickAdd": "Schaltfläche «Schnell hinzufügen»",
         "quickAddHint": "Eine Abkürzung anzeigen, um etwas Gesehenes von Hand hinzuzufügen.",
-        "intro": "Wähle, wie Medien angezeigt werden.",
         "historyRows": "Letzter Verlauf",
         "ratingsRows": "Neueste Bewertungen",
         "scrobbleRows": "Letzter Scrobble",
@@ -1903,11 +1863,75 @@
       "group": "Titel in Gruppen anzeigen",
       "saved": "Gespeichert. Der Vergleich nutzt deine Einstellungen."
     },
-    "hubTabs": {
-      "button": "Tabs wählen",
-      "title": "Angezeigte Tabs",
-      "intro": "Wähle, welche Tabs der Hub zeigt. Die Übersicht wird immer angezeigt, und Links öffnen ausgeblendete Tabs weiterhin.",
-      "saved": "Gespeichert. Der Hub zeigt die gewählten Tabs."
+    "customize": {
+      "title": "Anpassen",
+      "layout": "Layout",
+      "device": "Gerät",
+      "desktop": "Desktop",
+      "phone": "Handy",
+      "count": "{{shown}} von {{total}}",
+      "tabs": "Hub-Tabs",
+      "navigation": "Navigation am Handy",
+      "presets": "Layouts",
+      "preset": {
+        "watching": "Schauen",
+        "tracking": "Verfolgen",
+        "minimal": "Minimal"
+      },
+      "labels": {
+        "title": "Beschriftung",
+        "default": "Standard",
+        "both": "Symbole und Text",
+        "icons": "Nur Symbole"
+      },
+      "blockMenu": "Optionen für {{name}}",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten",
+      "moveUpNamed": "{{name}} nach oben verschieben",
+      "moveDownNamed": "{{name}} nach unten verschieben",
+      "hidden": "{{name}} ist ausgeblendet",
+      "empty": "Noch nichts zu zeigen",
+      "applied": "Layout {{name}} angewendet",
+      "copyTo": {
+        "phone": "Auf Handy kopieren",
+        "desktop": "Auf Desktop kopieren"
+      },
+      "copied": {
+        "phone": "Auf Handy kopiert",
+        "desktop": "Auf Desktop kopiert"
+      },
+      "resetDone": "Layout für {{device}} zurückgesetzt",
+      "saveFailed": "Speichern fehlgeschlagen. Das vorherige Layout ist wieder da.",
+      "short": {
+        "list": "Liste",
+        "grid": "Raster",
+        "timeline": "Zeitachse",
+        "filter": "Filter"
+      },
+      "page": "Seite",
+      "size": {
+        "small": "Klein",
+        "wide": "Breit",
+        "large": "Groß"
+      },
+      "view": {
+        "posters": "Poster",
+        "media": "Medien"
+      },
+      "sizeNamed": "Größe von {{name}}",
+      "viewNamed": "Ansicht von {{name}}",
+      "styleNamed": "Stil von {{name}}",
+      "style": {
+        "title": "Stil",
+        "compact": "Kompakt",
+        "default": "Standard",
+        "artwork": "Artwork"
+      },
+      "look": {
+        "title": "Cover und Reihen",
+        "covers": "Cover pro Reihe",
+        "overview": "Reihen in der Übersicht"
+      }
     },
     "journal": {
       "summary": "Verlaufsübersicht",
@@ -2092,7 +2116,7 @@
       "noFinales": "Keine Finale in diesem Zeitraum.",
       "noMissing": "Keine fehlenden Folgen in diesem Zeitraum.",
       "download": {
-        "have": "Herunter\u00adgeladen",
+        "have": "Herunter­geladen",
         "scheduled": "Wird heruntergeladen",
         "missing": "Fehlt",
         "notMonitored": "Nicht überwacht",

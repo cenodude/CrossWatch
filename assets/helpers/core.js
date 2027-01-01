@@ -2133,7 +2133,7 @@
   }
 
   function setRefreshBusy(busy) {
-    document.querySelectorAll('#btn-status-refresh, .cw-hub-refresh-proxy').forEach(btn => {
+    document.querySelectorAll('#btn-status-refresh').forEach(btn => {
       btn.disabled = !!busy;
       btn.classList.toggle("loading", !!busy);
       btn.setAttribute("aria-busy", String(!!busy));
@@ -2141,7 +2141,7 @@
       btn.title = busy ? T("dashboard.status.checkingEllipsis") : T("dashboard.status.recheck");
     });
     byId("conn-badges")?.setAttribute("aria-busy", String(!!busy));
-    document.querySelectorAll('.cw-hub-refresh-status').forEach(label => { label.hidden = !busy; });
+    document.querySelectorAll('.cw-sync-refresh-status').forEach(label => { label.hidden = !busy; });
   }
 
   window.openAbout = window.openAbout || (async (props = {}) => {

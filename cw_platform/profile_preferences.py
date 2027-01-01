@@ -9,6 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from cw_platform.i18n import clean_language
+from cw_platform.ui_layout import clean_layout, from_hub_hidden
 
 
 @lru_cache(maxsize=1)
@@ -43,19 +44,12 @@ def clean_widget_display(value: Any) -> str:
     return raw if raw in WIDGET_DISPLAYS else "auto"
 
 
-HUB_TABS = ("upnext", "playback", "watchlist", "history", "ratings", "collection", "compare")
-
-
-def clean_hub_hidden(value: Any) -> list[str]:
-    picked = {str(item or "").strip().lower() for item in value} if isinstance(value, (list, tuple)) else set()
-    return [key for key in HUB_TABS if key in picked]
-
-
 def clean_user_preferences(raw: Any) -> dict[str, Any]:
     src = raw if isinstance(raw, dict) else {}
     time_format = str(src.get("time_format") or "auto")
     date_format = str(src.get("date_format") or "auto")
     week_start = str(src.get("week_start") or "auto")
+    layout = clean_layout(src["layout"]) if "layout" in src else from_hub_hidden(src.get("hub_hidden"))
     return {
         **({"media_card": src["media_card"]} if src.get("media_card") in ("full", "compact") else {}),
         **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "auto", "original") else {}),
@@ -68,5 +62,5 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
         "week_start": week_start if week_start in {"auto", "monday", "sunday"} else "auto",
         "language": clean_language(src.get("language")),
         **{key: clean_widget_display(src.get(key)) for key in WIDGET_DISPLAY_KEYS},
-        "hub_hidden": clean_hub_hidden(src.get("hub_hidden")),
+        **({"layout": layout} if layout else {}),
     }

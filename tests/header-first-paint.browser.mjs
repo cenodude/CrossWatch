@@ -1,6 +1,6 @@
 /* tests/header-first-paint.browser.mjs */
 /* CrossWatch - The server sends the finished header, so the menu does not move while scripts load */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ print(json.dumps({'pages': pages, 'mode': assistant.mode(assistant.settings(load
 `], {encoding:'utf8', maxBuffer:8*1024*1024}));
 
 const CONTROLS = ['#tab-main', '#tab-profile', '#cw-desktop-more', '#tab-snapshots', '#tab-playlists', '#tab-tools', '#tab-settings', '#cw-ask-button', '#cw-notifications-button', '#cw-nav-profile-link'];
-const SCRIPTS = ['helpers/mobile-experience', 'helpers/account-menu', 'helpers/mobile-settings', 'helpers/notifications', 'js/assistant-settings'];
+const SCRIPTS = ['helpers/mobile-experience', 'helpers/ui-layout', 'helpers/account-menu', 'helpers/mobile-settings', 'helpers/notifications', 'js/assistant-settings'];
 let browser;
 const assets = new Map();
 before(async () => { browser = await chromium.launch({headless:true}); });

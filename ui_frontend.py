@@ -19,6 +19,7 @@ from api.versionAPI import CURRENT_VERSION
 from cw_platform.access_policy import clean_managed_permissions, managed_settings_access, reconnect_connection_keys, start_page, start_page_choice
 from cw_platform import i18n
 from cw_platform.profile_preferences import clean_user_preferences
+from cw_platform.ui_layout import CHOICES, PHONE_LOOKS, PRESETS, SURFACES, available_blocks, block_attrs, phone_look_tokens, resolved_layout
 
 __all__ = ["register_assets_and_favicons", "register_ui_root", "get_index_html"]
 
@@ -151,7 +152,7 @@ def register_ui_root(app: FastAPI) -> None:
 
 
 _HELPER_SCRIPTS = (
-    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "feature-meta.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js", "details-log.js",
+    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "feature-meta.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "ui-layout.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js", "details-log.js",
     "media-meta.js", "trailer.js", "playing-card.js", "watchlist-preview.js", "profile-datetime.js", "providers-ui.js", "settings-ui.js", "settings-save.js", "maintenance.js", "backups.js",
     "restart_apply.js",
 )
@@ -161,7 +162,7 @@ _APP_SCRIPTS = (
     "scrobbler.js", "user-profiles.js", "app-users.js", "mcp-access.js", "assistant-settings.js",
 )
 _USER_HELPER_SCRIPTS = (
-    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js",
+    "mobile-experience.js", "selection-bar.js", "card-actions.js", "airing-card.js", "help-links.js", "touch-help.js", "provider-meta.js", "sync-guards.js", "icon-select.js", "profile-select.js", "page-loader.js", "dom.js", "events.js", "auth-state.js", "pwa-install.js", "ui-layout.js", "account-menu.js", "mobile-settings.js", "notifications.js", "api.js", "view-cache.js", "core.js",
     "media-meta.js", "trailer.js", "playing-card.js", "watchlist-preview.js", "profile-datetime.js",
 )
 _USER_APP_SCRIPTS = (
@@ -599,6 +600,11 @@ def _profile_bulk_bar(bar_id: str, scope: str, *, status_only: bool = False) -> 
     )
 
 
+def _hub_block_menu(label: str) -> str:
+    name = f"[[t:profile.customize.blockMenu|name@{label}]]"
+    return f'<button class="cw-hub-block-menu" type="button" data-hub-block-menu aria-haspopup="menu" aria-expanded="false" data-block-name="[[t:{label}]]" title="{name}" aria-label="{name}"><span class="material-symbols-rounded" aria-hidden="true">more_horiz</span></button>'
+
+
 def _profile_origin_dialog() -> str:
     return """  <dialog id="profile-origin-dialog" class="cw-hub-tool-dialog" aria-labelledby="profile-origin-title">
     <form method="dialog" class="cw-tool">
@@ -615,13 +621,6 @@ def _profile_origin_dialog() -> str:
       <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span></span><span class="cw-tool-titles"><h2 id="profile-accounts-title" tabindex="-1">[[t:profile.accounts.title]]</h2><p id="profile-accounts-intro">[[t:profile.accounts.intro]]</p></span><button class="cw-tool-close" type="button" data-accounts-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
       <div class="pf-body"><section class="pf-section"><h3>[[t:profile.playback.settings.included]]</h3><div id="profile-accounts-list" class="pf-provider-list"></div></section><section id="profile-accounts-missing-section" class="pf-section" hidden><h3>[[t:profile.accounts.countMissing]]<span>[[t:profile.accounts.countMissingHelp]]</span></h3><div id="profile-accounts-missing" class="pf-provider-list"></div></section></div>
       <footer class="pf-footer"><div id="profile-accounts-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-accounts-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-accounts-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
-    </form>
-  </dialog>
-  <dialog id="profile-hubtabs-dialog" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-hubtabs-title">
-    <form method="dialog" class="cw-page-preferences">
-      <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></span><span class="cw-tool-titles"><h2 id="profile-hubtabs-title" tabindex="-1">[[t:profile.hubTabs.title]]</h2><p>[[t:profile.hubTabs.intro]]</p></span><button class="cw-tool-close" type="button" data-hubtabs-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
-      <div class="pf-body"><section class="pf-section"><div id="profile-hubtabs-list" class="pf-options cw-hub-tabs-choices"></div></section></div>
-      <footer class="pf-footer"><div id="profile-hubtabs-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-hubtabs-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-hubtabs-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
     </form>
   </dialog>
   <dialog id="profile-note-dialog" class="cw-hub-tool-dialog" aria-labelledby="profile-note-title">
@@ -663,7 +662,7 @@ def _profile_timeline_panel(
     sort_labels: tuple[str, str] = ("profile.side.sortNewest", "profile.side.sortOldest"),
 ) -> str:
     timeline_button = (
-        '          <button class="cw-view-timeline" type="button" data-timeline-toggle title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>\n'
+        '          <button class="cw-view-timeline" type="button" data-timeline-toggle data-label="[[t:profile.customize.short.timeline]]" title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>\n'
         if timeline else ""
     )
     source_block = ""
@@ -710,15 +709,15 @@ def _profile_timeline_panel(
         <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-{key}-sort" aria-label="[[t:common.labels.sort]]">{sort_options}</select></label>
         {filter_button}
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-{scores_button}{timeline_button}          <button type="button" data-timeline-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
-          <button class="active" type="button" data-timeline-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+{scores_button}{timeline_button}          <button type="button" data-timeline-view="list" data-label="[[t:profile.customize.short.list]]" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-timeline-view="grid" data-label="[[t:profile.customize.short.grid]]" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
-        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="{key}" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
-        <button id="profile-{key}-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-timeline-refresh title="[[t:profile.records.refresh|title@{title}]]" aria-label="[[t:profile.records.refresh|title@{title}]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="{key}" data-label="[[t:profile.side.accounts]]" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+        <button id="profile-{key}-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-timeline-refresh data-label="[[t:common.actions.refresh]]" title="[[t:profile.records.refresh|title@{title}]]" aria-label="[[t:profile.records.refresh|title@{title}]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
       <div class="cw-hub-records-end">
         <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
-        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add data-label="[[t:profile.side.add]]" aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
       </div>
     </div>
     {filter_block}
@@ -755,7 +754,7 @@ _COMPARE_VIEWS = (
 def _profile_compare_panel(watchlist: bool) -> str:
     def button(attr: str, value: str, icon: str, label: str, state: str = 'aria-pressed="false"') -> str:
         return (
-            f'<button type="button" {attr}="{value}" title="[[t:{label}]]" aria-label="[[t:{label}]]" {state}>'
+            f'<button type="button" {attr}="{value}" data-label="[[t:{_COMPARE_SHORT.get(value, label)}]]" title="[[t:{label}]]" aria-label="[[t:{label}]]" {state}>'
             f'<span class="material-symbols-rounded" aria-hidden="true">{icon}</span></button>'
         )
 
@@ -791,7 +790,7 @@ def _profile_compare_panel(watchlist: bool) -> str:
         <label class="cw-hub-field"><span>[[t:profile.side.differences]]</span><select id="profile-compare-kind" aria-label="[[t:profile.side.differences]]"></select></label>
         <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-compare-sort" aria-label="[[t:common.labels.sort]]">{sorts}</select></label>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">{views}</div>
-        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="compare" title="[[t:profile.compare.settings]]" aria-label="[[t:profile.compare.settings]]" aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="compare" data-label="[[t:profile.side.accounts]]" title="[[t:profile.compare.settings]]" aria-label="[[t:profile.compare.settings]]" aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
       </div>
       <div class="cw-hub-records-end">
         <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
@@ -809,6 +808,11 @@ def _profile_compare_panel(watchlist: bool) -> str:
 {_profile_bulk_bar("profile-compare-bulk", "compare")}  </section>"""
 
 
+_COMPARE_SHORT = {
+    "list": "profile.customize.short.list",
+    "grid": "profile.customize.short.grid",
+    "slider": "profile.compare.title",
+}
 _COMPARE_DIALOG = """  <dialog id="profile-compare-dialog" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-compare-dialog-title">
     <form method="dialog" class="cw-page-preferences">
       <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">tune</span></span><span class="cw-tool-titles"><h2 id="profile-compare-dialog-title" tabindex="-1">[[t:profile.compare.settings]]</h2></span><button class="cw-tool-close" type="button" data-compare-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
@@ -854,8 +858,8 @@ def _profile_upnext_panel() -> str:
           </select>
         </div>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-          <button type="button" data-upnext-view="runway" title="[[t:profile.upNext.runway]]" aria-label="[[t:profile.upNext.runway]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
-          <button class="active" type="button" data-upnext-view="deck" title="[[t:profile.upNext.deck]]" aria-label="[[t:profile.upNext.deck]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+          <button type="button" data-upnext-view="runway" data-label="[[t:profile.customize.short.list]]" title="[[t:profile.upNext.runway]]" aria-label="[[t:profile.upNext.runway]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-upnext-view="deck" data-label="[[t:profile.customize.short.grid]]" title="[[t:profile.upNext.deck]]" aria-label="[[t:profile.upNext.deck]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
       </div>
     </div>
@@ -943,17 +947,17 @@ def _profile_playback_panel() -> str:
           </div>
         </div>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-          <button class="cw-view-timeline" type="button" data-playback-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
-          <button class="active" type="button" data-playback-view="shelf" title="[[t:profile.playback.shelfView]]" aria-label="[[t:profile.playback.shelfView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">view_agenda</span></button>
-          <button type="button" data-playback-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
-          <button type="button" data-playback-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+          <button class="cw-view-timeline" type="button" data-playback-timeline data-label="[[t:profile.customize.short.timeline]]" title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
+          <button class="active" type="button" data-playback-view="shelf" data-label="[[t:profile.media.shelf]]" title="[[t:profile.playback.shelfView]]" aria-label="[[t:profile.playback.shelfView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">view_agenda</span></button>
+          <button type="button" data-playback-view="list" data-label="[[t:profile.customize.short.list]]" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button type="button" data-playback-view="grid" data-label="[[t:profile.customize.short.grid]]" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
-        <button id="profile-playback-settings" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-open-settings hidden title="[[t:profile.playback.chooseProviders]]" aria-label="[[t:profile.playback.chooseProviders]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
-        <button id="profile-playback-refresh" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-retry title="[[t:profile.playback.refresh]]" aria-label="[[t:profile.playback.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+        <button id="profile-playback-settings" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-open-settings data-label="[[t:profile.side.accounts]]" hidden title="[[t:profile.playback.chooseProviders]]" aria-label="[[t:profile.playback.chooseProviders]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+        <button id="profile-playback-refresh" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-retry data-label="[[t:common.actions.refresh]]" title="[[t:profile.playback.refresh]]" aria-label="[[t:profile.playback.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
       <div class="cw-hub-records-end">
         <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
-        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add data-label="[[t:profile.side.add]]" aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
       </div>
     </div>
     </div>
@@ -1544,12 +1548,14 @@ __CW_NAV_PROFILE_MENU__
           <div id="update-banner" class="hidden"><span id="update-text">[[t:dashboard.update.available]]</span>
             <a id="update-link" href="https://github.com/cenodude/crosswatch/releases" target="_blank" rel="noopener">[[t:dashboard.update.get]]</a>
           </div>
-          <button id="btn-status-refresh" class="iconbtn" title="[[t:dashboard.status.recheck]]" aria-label="[[t:dashboard.status.refresh]]">
+          <a id="sync-customize" class="iconbtn cw-sync-head-btn" href="/profile?returnTo=%2F%3Fmain%3D1#customize-sync" title="[[t:profile.customize.title]]" aria-label="[[t:profile.customize.title]]"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></a>
+          <button id="btn-status-refresh" class="iconbtn cw-sync-head-btn" title="[[t:dashboard.status.recheck]]" aria-label="[[t:dashboard.status.refresh]]">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               <path d="M21 5v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
+          <span class="cw-sync-refresh-status" role="status" hidden>[[t:dashboard.status.checkingEllipsis]]</span>
         </div>
       </div>
     </div>
@@ -1670,7 +1676,7 @@ __CW_NAV_PROFILE_MENU__
   </section>
 
   <section id="dashboard-widgets-card" class="cw-dashboard-widgets hidden" aria-label="[[t:dashboard.widgets.label]]">
-    <article id="placeholder-card" class="card cw-main-card cw-main-card--wall cw-dash-widget cw-dash-widget--watchlist cw-dash-widget--wide hidden">
+    <article id="placeholder-card" class="card cw-main-card cw-main-card--wall cw-dash-widget cw-dash-widget--watchlist cw-dash-widget--wide hidden" data-lay="watchlist">
       <div class="title">[[t:common.media.watchlist]]</div>
       <div class="cw-main-card-head cw-main-card-head--compact">
         <div class="cw-main-card-head-copy">
@@ -1691,7 +1697,7 @@ __CW_NAV_PROFILE_MENU__
       </div>
     </article>
 
-    <article id="recent-history-widget" class="cw-dash-widget cw-dash-widget--history">
+    <article id="recent-history-widget" class="cw-dash-widget cw-dash-widget--history" data-lay="history">
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
@@ -1705,7 +1711,7 @@ __CW_NAV_PROFILE_MENU__
       <div id="recent-history-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
     </article>
 
-    <article id="latest-ratings-widget" class="cw-dash-widget cw-dash-widget--ratings">
+    <article id="latest-ratings-widget" class="cw-dash-widget cw-dash-widget--ratings" data-lay="ratings">
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">star</span>
@@ -1719,7 +1725,7 @@ __CW_NAV_PROFILE_MENU__
       <div id="latest-ratings-grid" class="cw-ratings-widget-grid" aria-live="polite"></div>
     </article>
 
-    <article id="recent-scrobble-widget" class="cw-dash-widget cw-dash-widget--scrobble">
+    <article id="recent-scrobble-widget" class="cw-dash-widget cw-dash-widget--scrobble" data-lay="scrobble">
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">sensors</span>
@@ -3019,11 +3025,15 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
     except Exception:
         chosen = ""
     clock = ""
+    layout = resolved_layout(None)
     if isinstance(user, dict):
         prefs = clean_user_preferences(user.get("preferences"))
         clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}" data-cw-date-format="{prefs["date_format"]}" data-cw-week-start="{prefs["week_start"]}"'
         if prefs.get("theme"):
             clock += f' data-cw-user-theme="{prefs["theme"]}"'
+        layout = resolved_layout(prefs.get("layout"))
+        clock += f' data-cw-labels="{layout["phone"]["phone_nav"]["labels"]}" data-cw-layout="{html_lib.escape(json.dumps(layout, separators=(",", ":")), quote=True)}"'
+    clock += f' data-cw-phone-off="{" ".join(layout["phone"]["sync_phone"]["hidden"])}" data-cw-look="{phone_look_tokens(layout)}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
 
 
@@ -3189,7 +3199,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     write = "on" if perms.get("write") else "off"
     preferences_allowed = is_admin or bool(perms.get("write"))
     settings_interface_nav = (
-        '    <button type="button" data-settings-nav="interface"><span class="material-symbols-rounded" aria-hidden="true">tune</span><span>[[t:profile.settings.display.title]]</span></button>'
+        '    <button type="button" data-settings-nav="interface"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span><span>[[t:profile.customize.title]]</span></button>'
     )
     settings_interface_controls = """          <label class="cw-set-row cw-set-toggle">
             <span class="cw-set-copy"><strong>[[t:profile.settings.display.playingCard]]</strong><small>[[t:profile.settings.display.playingCardHint]]</small></span>
@@ -3200,6 +3210,20 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             <input id="profile-pref-quick-add" type="checkbox" checked role="switch"><span class="cw-set-switch" aria-hidden="true"></span>
           </label>
 """ if preferences_allowed else ""
+    from cw_platform.config_base import load_config
+
+    widget_switches = (load_config() or {}).get("ui") or {}
+    customize_perms = {**perms, "sync": bool(perms.get("dashboard")) and bool(perms.get("write"))}
+    customize_page = '<div class="cw-cust-choice" role="group" aria-label="[[t:profile.customize.page]]"><button type="button" data-cust-page="hub" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">bar_chart</span><span>[[t:navigation.tabs.hub]]</span></button><button type="button" data-cust-page="sync" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">sync</span><span>[[t:navigation.tabs.main]]</span></button></div>' if customize_perms["sync"] else ""
+    customize_sync = """
+              <section id="customize-sync" aria-labelledby="customize-sync-title" data-cust-for="sync" data-cust-on="phone" hidden><h3 id="customize-sync-title">[[t:navigation.tabs.main]]</h3><ol data-cust-list="sync_phone"></ol></section>
+              <section id="customize-lanes" aria-labelledby="customize-lanes-title" data-cust-for="sync" hidden><h3 id="customize-lanes-title">[[t:dashboard.widgets.mobile.syncResults]]</h3><ol data-cust-list="sync_lanes"></ol></section>
+              <section id="customize-widgets" aria-labelledby="customize-widgets-title" data-cust-for="sync" data-cust-on="desktop" hidden><h3 id="customize-widgets-title">[[t:dashboard.widgets.label]]</h3><ol data-cust-list="sync_widgets"></ol></section>""" if customize_perms["sync"] else ""
+    customize_blocks = {
+        surface: [{"key": item.key, "label": item.label, "icon": item.icon, "width": item.width} for item in available_blocks(surface, customize_perms, widget_switches)]
+        for surface in SURFACES
+    }
+    customize_script = "" if hub or history or calendar or requests else '<script src="/assets/js/customize.js?v=__CW_VERSION__" defer></script>\n'
     first = start_page(user)
     settings_start_page = f"""          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-start-page"><strong>[[t:profile.settings.display.startPage]]</strong></label>
@@ -3207,7 +3231,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           </div>
 """ if start_page_choice(user) else ""
     settings_interface = f"""        <section id="settings-interface" class="cw-set-card" data-settings-section="interface" data-cw-autosave hidden>
-          <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
+          <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2></div></div>
 {settings_interface_controls}{settings_start_page}          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="auto">[[t:settings.ui.appearance.auto]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
@@ -3227,6 +3251,21 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-scrobble-display"><strong>[[t:profile.settings.display.scrobbleRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-scrobble-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
+          </div>
+        </section>
+        <section id="settings-customize" class="cw-set-card cw-cust" data-settings-section="interface" data-blocks="{esc(json.dumps(customize_blocks, separators=(",", ":")))}" data-presets="{esc(json.dumps(PRESETS, separators=(",", ":")))}" data-choices="{esc(json.dumps(CHOICES, separators=(",", ":")))}" data-looks="{esc(json.dumps(PHONE_LOOKS, separators=(",", ":")))}" hidden>
+          <div class="cw-set-head cw-cust-head">
+            <div><h2>[[t:profile.customize.layout]]</h2></div>
+            {customize_page}<div class="cw-cust-choice" role="group" aria-label="[[t:profile.customize.device]]"><button type="button" data-cust-device="desktop" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">desktop_windows</span><span>[[t:profile.customize.desktop]]</span></button><button type="button" data-cust-device="phone" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">smartphone</span><span>[[t:profile.customize.phone]]</span></button></div>
+          </div>
+          <div class="cw-cust-body">
+            <div class="cw-cust-lists">
+              <section id="customize-tabs" aria-labelledby="customize-tabs-title" data-cust-for="hub"><h3 id="customize-tabs-title">[[t:profile.customize.tabs]]</h3><ol data-cust-list="hub_tabs"></ol></section>
+              <section id="customize-look" aria-labelledby="customize-look-title" data-cust-for="hub" data-cust-on="phone" hidden><h3 id="customize-look-title">[[t:profile.customize.look.title]]</h3><div data-cust-looks></div></section>
+              <section id="customize-nav" aria-labelledby="customize-nav-title" data-cust-for="hub" data-cust-on="phone" hidden><h3 id="customize-nav-title">[[t:profile.customize.navigation]]</h3><div data-cust-nav></div></section>{customize_sync}
+              <div class="cw-cust-foot"><button type="button" class="cw-set-btn" data-cust-copy></button><button type="button" class="cw-set-btn" data-cust-reset>[[t:common.actions.resetDefaults]]</button></div>
+            </div>
+            <div class="cw-cust-preview" aria-hidden="true"></div>
           </div>
         </section>"""
     dashboard = "on" if perms.get("dashboard") else "off"
@@ -3293,14 +3332,17 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         scores=True,
         bulk=True,
     )
-    hub_hidden = clean_user_preferences((user or {}).get("preferences"))["hub_hidden"] if isinstance(user, dict) else []
-    tab_off = lambda key: " hidden" if key in hub_hidden else ""
+    page_layout = resolved_layout(clean_user_preferences((user or {}).get("preferences")).get("layout") if isinstance(user, dict) else None)
+    tab_attrs = lambda key: " " + block_attrs(page_layout, "hub_tabs", key)
+    block = lambda key: block_attrs(page_layout, "hub_overview", key)
+    widgets_on = {item["key"] for item in customize_blocks["hub_overview"]}
+    widget_off = lambda key: "" if key in widgets_on else " hidden"
     playback_allowed = bool(perms.get("playback"))
-    playback_tab = f'    <button id="profile-tab-playback" type="button" data-profile-tab="playback"{tab_off("playback")}><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span class="cw-tab-full" data-tab-label>[[t:profile.overview.continueWatching]]</span><span class="cw-tab-short">[[t:profile.tabs.continueShort]]</span></button>' if playback_allowed else ""
+    playback_tab = f'    <button id="profile-tab-playback" type="button" data-profile-tab="playback"{tab_attrs("playback")}><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span class="cw-tab-full" data-tab-label>[[t:profile.overview.continueWatching]]</span><span class="cw-tab-short">[[t:profile.tabs.continueShort]]</span></button>' if playback_allowed else ""
     playback_panel = _profile_playback_panel() if playback_allowed else ""
     upnext_panel = _profile_upnext_panel()
     watchlist_allowed = bool(perms.get("watchlist"))
-    watchlist_tab = f'    <button id="profile-tab-watchlist" type="button" data-profile-tab="watchlist"{tab_off("watchlist")}><span class="material-symbols-rounded" aria-hidden="true">bookmark</span><span data-tab-label>[[t:common.media.watchlist]]</span></button>' if watchlist_allowed else ""
+    watchlist_tab = f'    <button id="profile-tab-watchlist" type="button" data-profile-tab="watchlist"{tab_attrs("watchlist")}><span class="material-symbols-rounded" aria-hidden="true">bookmark</span><span data-tab-label>[[t:common.media.watchlist]]</span></button>' if watchlist_allowed else ""
     watchlist_panel = _profile_timeline_panel(
         "watchlist",
         title="common.media.watchlist",
@@ -3381,58 +3423,57 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
   <div class="cw-hub-tabbar">
   <div class="cw-profile-tabs" role="tablist" aria-label="[[t:profile.tabs.label]]">
     <button id="profile-tab-overview" class="active" type="button" data-profile-tab="overview"><span class="material-symbols-rounded" aria-hidden="true">space_dashboard</span><span data-tab-label>[[t:profile.tabs.overview]]</span></button>
-    <button id="profile-tab-upnext" type="button" data-profile-tab="upnext"{tab_off("upnext")}><span class="material-symbols-rounded" aria-hidden="true">queue_play_next</span><span data-tab-label>[[t:profile.upNext.title]]</span></button>
+    <button id="profile-tab-upnext" type="button" data-profile-tab="upnext"{tab_attrs("upnext")}><span class="material-symbols-rounded" aria-hidden="true">queue_play_next</span><span data-tab-label>[[t:profile.upNext.title]]</span></button>
 {playback_tab}
 {watchlist_tab}
-    <button id="profile-tab-history" type="button" data-profile-tab="history"{tab_off("history")}><span class="material-symbols-rounded" aria-hidden="true">history</span><span data-tab-label>[[t:profile.history.title]]</span></button>
-    <button id="profile-tab-ratings" type="button" data-profile-tab="ratings"{tab_off("ratings")}><span class="material-symbols-rounded" aria-hidden="true">star</span><span data-tab-label>[[t:profile.ratings.title]]</span></button>
-    <button id="profile-tab-collection" type="button" data-profile-tab="collection"{tab_off("collection")}><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
-    <button id="profile-tab-compare" type="button" data-profile-tab="compare"{tab_off("compare")}><span class="material-symbols-rounded" aria-hidden="true">compare</span><span data-tab-label>[[t:profile.compare.title]]</span></button>
+    <button id="profile-tab-history" type="button" data-profile-tab="history"{tab_attrs("history")}><span class="material-symbols-rounded" aria-hidden="true">history</span><span data-tab-label>[[t:profile.history.title]]</span></button>
+    <button id="profile-tab-ratings" type="button" data-profile-tab="ratings"{tab_attrs("ratings")}><span class="material-symbols-rounded" aria-hidden="true">star</span><span data-tab-label>[[t:profile.ratings.title]]</span></button>
+    <button id="profile-tab-collection" type="button" data-profile-tab="collection"{tab_attrs("collection")}><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
+    <button id="profile-tab-compare" type="button" data-profile-tab="compare"{tab_attrs("compare")}><span class="material-symbols-rounded" aria-hidden="true">compare</span><span data-tab-label>[[t:profile.compare.title]]</span></button>
   </div>
-  <div class="cw-hub-tabbar-end" data-hub-tabbar-end><button class="cw-hub-cw-btn is-icon" type="button" data-hub-tabs-choose title="[[t:profile.hubTabs.button]]" aria-label="[[t:profile.hubTabs.button]]" aria-haspopup="dialog"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></button></div>
+  <div class="cw-hub-tabbar-end" data-hub-tabbar-end><a class="cw-hub-cw-btn is-icon" href="/profile?returnTo=%2Fhub#customize-tabs" data-hub-customize data-label="[[t:profile.customize.title]]" title="[[t:profile.customize.title]]" aria-label="[[t:profile.customize.title]]"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></a></div>
   </div>
-  <div class="cw-hub-layout" data-hub-hidden="{" ".join(hub_hidden)}">
+  <div class="cw-hub-layout">
   <div class="cw-hub-main">
   <section id="profile-panel-overview" class="cw-profile-panel active">
     <div id="profile-review" class="cw-hub-review" hidden></div>
-    <article class="cw-hub-section cw-hub-continue">
-      <div class="cw-hub-section-head"><h2>[[t:profile.overview.continueWatching]]</h2><a href="{playback_href}">[[t:common.actions.viewAll]]</a></div>
+    <div id="dashboard-widgets-card" class="cw-hub-blocks">
+    <article class="cw-hub-section cw-hub-continue" {block("continue")}>
+      <div class="cw-hub-section-head"><h2>[[t:profile.overview.continueWatching]]</h2><span class="cw-hub-section-actions"><a href="{playback_href}">[[t:common.actions.viewAll]]</a>{_hub_block_menu("profile.overview.continueWatching")}</span></div>
       <div id="profile-progress"></div>
     </article>
-    <article class="cw-hub-section cw-hub-continue cw-hub-upnext-row" hidden>
-      <div class="cw-hub-section-head"><h2>[[t:profile.overview.upNext]]</h2><a href="/hub#upnext">[[t:common.actions.viewAll]]</a></div>
+    <article class="cw-hub-section cw-hub-continue cw-hub-upnext-row" {block("upnext")} hidden>
+      <div class="cw-hub-section-head"><h2>[[t:profile.overview.upNext]]</h2><span class="cw-hub-section-actions"><a href="/hub#upnext">[[t:common.actions.viewAll]]</a>{_hub_block_menu("profile.overview.upNext")}</span></div>
       <div id="profile-upnext-row"></div>
     </article>
-    <article id="profile-airing" class="cw-hub-section" aria-labelledby="profile-airing-title">
+    <article id="profile-airing" class="cw-hub-section" {block("airing")} aria-labelledby="profile-airing-title">
       <div class="cw-hub-section-head"><h2 id="profile-airing-title">[[t:profile.overview.airingSoon]]</h2><div class="trk-calendar-actions">
         <button type="button" id="profile-airing-premieres" class="cw-btn" data-hub-calendar="premieres" aria-haspopup="menu" aria-expanded="false" hidden><span class="material-symbols-rounded" aria-hidden="true">event_upcoming</span><span></span></button>
         <button type="button" class="cw-btn" data-hub-calendar="today">[[t:common.time.today]]</button>
         <button type="button" class="cw-btn" data-hub-calendar="previous" aria-label="[[t:profile.overview.previousDays]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button>
         <button type="button" class="cw-btn" data-hub-calendar="next" aria-label="[[t:profile.overview.nextDays]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button>
+        {_hub_block_menu("profile.overview.airingSoon")}
       </div></div>
       <div id="profile-airing-days" class="trk-calendar" role="region" aria-label="[[t:profile.overview.upcoming30]]" tabindex="0"></div>
       <p id="profile-airing-notice" role="status" hidden></p>
     </article>
-    <div class="cw-hub-secondary">
-      <article class="cw-hub-section cw-hub-panel">
-        <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">bookmark</span><span class="cw-hub-title-full">[[t:profile.overview.recentWatchlist]]</span><span class="cw-hub-title-short">[[t:common.media.watchlist]]</span></h2><a href="{watchlist_href}">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></a></div>
+      <article class="cw-hub-section cw-hub-panel" {block("watchlist")}>
+        <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">bookmark</span><span class="cw-hub-title-full">[[t:profile.overview.recentWatchlist]]</span><span class="cw-hub-title-short">[[t:common.media.watchlist]]</span></h2><span class="cw-hub-section-actions"><a href="{watchlist_href}">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></a>{_hub_block_menu("common.media.watchlist")}</span></div>
         <div id="profile-watchlist"></div>
       </article>
-      <article id="profile-side-flip" class="cw-hub-section cw-hub-flip" data-face="activity">
+      <article id="profile-side-flip" class="cw-hub-section cw-hub-flip" {block("activity")} data-face="activity">
         <div class="cw-hub-flip-turn">
           <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-front" aria-label="[[t:profile.overview.recentActivity]]">
-            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button><button class="cw-hub-flip-toggle" type="button" data-hub-flip="trending" aria-label="[[t:profile.overview.showTrending]]" title="[[t:profile.overview.showTrending]]" hidden><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
+            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button><button class="cw-hub-flip-toggle" type="button" data-hub-flip="trending" aria-label="[[t:profile.overview.showTrending]]" title="[[t:profile.overview.showTrending]]" hidden><span class="material-symbols-rounded" aria-hidden="true">flip</span></button>{_hub_block_menu("profile.overview.recentActivity")}</span></div>
             <div id="profile-activity" class="cw-hub-trending"></div>
           </section>
           <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-back" aria-label="[[t:profile.overview.trendingTitle]]" aria-hidden="true" inert>
-            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">trending_up</span>[[t:profile.overview.trendingTitle]]</h2><span class="cw-hub-section-actions"><span class="cw-hub-trend-types" role="group" aria-label="[[t:profile.overview.trendingType]]"><button type="button" data-trend-type="movie" aria-pressed="true">[[t:profile.overview.trendingMovies]]</button><button type="button" data-trend-type="show" aria-pressed="false">[[t:profile.overview.trendingShows]]</button></span><button class="cw-hub-flip-toggle" type="button" data-hub-flip="activity" aria-label="[[t:profile.overview.showActivity]]" title="[[t:profile.overview.showActivity]]"><span class="material-symbols-rounded" aria-hidden="true">flip</span></button></span></div>
+            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">trending_up</span>[[t:profile.overview.trendingTitle]]</h2><span class="cw-hub-section-actions"><span class="cw-hub-trend-types" role="group" aria-label="[[t:profile.overview.trendingType]]"><button type="button" data-trend-type="movie" aria-pressed="true">[[t:profile.overview.trendingMovies]]</button><button type="button" data-trend-type="show" aria-pressed="false">[[t:profile.overview.trendingShows]]</button></span><button class="cw-hub-flip-toggle" type="button" data-hub-flip="activity" aria-label="[[t:profile.overview.showActivity]]" title="[[t:profile.overview.showActivity]]"><span class="material-symbols-rounded" aria-hidden="true">flip</span></button>{_hub_block_menu("profile.overview.recentActivity")}</span></div>
             <div id="profile-trending" class="cw-hub-trending" aria-live="polite"></div>
           </section>
         </div>
       </article>
-    </div>
-  <section id="dashboard-widgets-card" class="cw-dashboard-widgets hidden" aria-label="[[t:dashboard.widgets.label]]">
-    <article id="recent-history-widget" class="cw-dash-widget cw-dash-widget--history">
+    <article id="recent-history-widget" class="cw-dash-widget cw-dash-widget--history{widget_off("history")}" {block("history")}>
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
@@ -3441,12 +3482,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         <div class="cw-dash-head-actions">
           <span id="recent-history-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
           <button id="recent-history-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentHistory]]" aria-label="[[t:dashboard.widgets.refreshRecentHistory]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+          {_hub_block_menu("dashboard.widgets.recentHistory")}
         </div>
       </div>
       <div id="recent-history-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
     </article>
 
-    <article id="latest-ratings-widget" class="cw-dash-widget cw-dash-widget--ratings">
+    <article id="latest-ratings-widget" class="cw-dash-widget cw-dash-widget--ratings{widget_off("ratings")}" {block("ratings")}>
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">star</span>
@@ -3455,12 +3497,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         <div class="cw-dash-head-actions">
           <span id="latest-ratings-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
           <button id="latest-ratings-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshLatestRatings]]" aria-label="[[t:dashboard.widgets.refreshLatestRatings]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+          {_hub_block_menu("dashboard.widgets.latestRatings")}
         </div>
       </div>
       <div id="latest-ratings-grid" class="cw-ratings-widget-grid" aria-live="polite"></div>
     </article>
 
-    <article id="recent-scrobble-widget" class="cw-dash-widget cw-dash-widget--scrobble">
+    <article id="recent-scrobble-widget" class="cw-dash-widget cw-dash-widget--scrobble{widget_off("scrobble")}" {block("scrobble")}>
       <div class="cw-dash-widget-head">
         <div class="cw-dash-title-row">
           <span class="material-symbols-rounded" aria-hidden="true">sensors</span>
@@ -3469,11 +3512,14 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         <div class="cw-dash-head-actions">
           <span id="recent-scrobble-count-chip" class="cw-widget-count-chip hidden" aria-live="polite"></span>
           <button id="recent-scrobble-refresh" class="cw-dash-ghost" type="button" title="[[t:dashboard.widgets.refreshRecentScrobble]]" aria-label="[[t:dashboard.widgets.refreshRecentScrobble]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+          {_hub_block_menu("dashboard.widgets.recentScrobble")}
         </div>
       </div>
       <div id="recent-scrobble-list" class="cw-history-widget-list cw-widget-scrollbar" aria-live="polite"></div>
     </article>
-  </section>
+    </div>
+    <script>(()=>{{try{{const empty=JSON.parse(localStorage.getItem(`cw.hub.empty.${{document.querySelector(".cw-profile-shell").dataset.username||"default"}}`)||"[]");for(const key of empty)document.querySelector(`.cw-hub-blocks>[data-lay="${{CSS.escape(key)}}"]`)?.setAttribute("data-empty","")}}catch{{}}}})()</script>
+    <a id="profile-blocks-none" class="cw-btn cw-hub-blocks-none" href="/profile?returnTo=%2Fhub#customize-overview" data-hub-customize hidden><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span><span>[[t:profile.customize.title]]</span></a>
   </section>
   <section id="profile-panel-collection" class="cw-profile-panel cw-hub-records cw-page-panel">
     <div class="cw-hub-records-head">
@@ -3516,17 +3562,17 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <option value="purchased_desc">[[t:profile.collection.sortBought]]</option>
         </select></label>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
-          <button class="cw-view-shelf" type="button" data-collection-display="shelf" title="[[t:profile.collection.showShelf]]" aria-label="[[t:profile.collection.showShelf]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">shelves</span></button>
-          <button class="cw-view-timeline" type="button" data-collection-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
-          <button type="button" data-collection-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
-          <button class="active" type="button" data-collection-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+          <button class="cw-view-shelf" type="button" data-collection-display="shelf" data-label="[[t:profile.media.shelf]]" title="[[t:profile.collection.showShelf]]" aria-label="[[t:profile.collection.showShelf]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">shelves</span></button>
+          <button class="cw-view-timeline" type="button" data-collection-timeline data-label="[[t:profile.customize.short.timeline]]" title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
+          <button type="button" data-collection-view="list" data-label="[[t:profile.customize.short.list]]" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-collection-view="grid" data-label="[[t:profile.customize.short.grid]]" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
-        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="collection" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
-        <button id="profile-collection-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-collection-refresh title="[[t:profile.collection.refresh]]" aria-label="[[t:profile.collection.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
+        <button class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-hub-accounts="collection" data-label="[[t:profile.side.accounts]]" title="[[t:profile.accounts.button]]" aria-label="[[t:profile.accounts.button]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
+        <button id="profile-collection-refresh" class="cw-tl-ghost cw-collection-refresh" type="button" data-collection-refresh data-label="[[t:common.actions.refresh]]" title="[[t:profile.collection.refresh]]" aria-label="[[t:profile.collection.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
       </div>
       <div class="cw-hub-records-end">
         <button class="cw-hub-side-toggle" type="button" data-hub-side-toggle aria-controls="profile-side" aria-pressed="true" title="[[t:profile.side.hide]]" aria-label="[[t:profile.side.hide]]" hidden><span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span></button>
-        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
+        <button class="cw-btn primary cw-hub-quick-add" type="button" data-hub-quick-add data-label="[[t:profile.side.add]]" aria-label="[[t:tracker.add.quickAdd]]" hidden><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>[[t:tracker.add.quickAdd]]</span></button>
       </div>
     </div>
     </div>
@@ -3911,6 +3957,7 @@ __CW_I18N_HEAD__
 <script src="/assets/helpers/pwa-install.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/mobile-experience.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/dialog-focus.js?v=__CW_VERSION__" defer></script>
+<script src="/assets/helpers/ui-layout.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/account-menu.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/mobile-settings.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/notifications.js?v=__CW_VERSION__" defer></script>
@@ -3922,7 +3969,7 @@ __CW_I18N_HEAD__
 <script src="/assets/helpers/profile-datetime.js?v=__CW_VERSION__" defer></script>
 {media_scripts}
 <script src="/assets/js/profile-page.js?v=__CW_VERSION__" defer></script>
-<script src="/assets/js/theme-flat-runtime.js?v=__CW_VERSION__" defer></script>
+{customize_script}<script src="/assets/js/theme-flat-runtime.js?v=__CW_VERSION__" defer></script>
 </body>
 </html>"""
     html = _finish_primary_nav(html, ask_mode=_assistant_nav_mode(user, is_admin))

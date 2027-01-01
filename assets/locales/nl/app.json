@@ -100,9 +100,6 @@
       "requests": "Mijn verzoeken"
     },
     "mobile": {
-      "shortcutsTitle": "Navigatiesnelkoppelingen",
-      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal drie snelkoppelingen toe voor deze browser.",
-      "shortcutsHintBasic": "Meer en Profiel blijven vast. Voeg maximaal drie snelkoppelingen toe voor deze browser.",
       "shortcutLabel": "Snelkoppeling {{n}}",
       "noShortcut": "Geen",
       "menu": "Menu",
@@ -302,19 +299,12 @@
       "latestRatings": "Laatste beoordelingen",
       "refreshLatestRatings": "Laatste beoordelingen vernieuwen",
       "refreshRecentScrobble": "Recente scrobbles vernieuwen",
-      "switchCompact": "{{name}} omzetten naar compacte modus",
-      "switchHorizontal": "{{name}} omzetten naar horizontale modus",
-      "switchPoster": "{{name}} omzetten naar posterweergave",
-      "switchMediaCard": "{{name}} omzetten naar mediakaartweergave",
-      "switchGrid": "{{name}} omzetten naar rasterweergave",
       "route": "Route: {{route}}",
       "source": "Bron: {{name}}",
       "sinks": "Bestemmingen: {{list}}",
       "noScrobbleRoute": "Geen scrobbleroute",
       "noScrobbleSinks": "Geen scrobblebestemmingen",
       "rated": "Beoordeeld {{value}}",
-      "mobileHint": "Kies wat er op het mobiele dashboard van dit apparaat verschijnt. Instellingen voor desktop blijven apart.",
-      "mainHint": "Mediawidgets zijn beschikbaar in Mijn mediahub. De syncpagina toont je syncactiviteit.",
       "empty": {
         "historyTitle": "Nog geen geschiedenis",
         "historyCopy": "Bekeken items verschijnen hier.",
@@ -327,21 +317,9 @@
         "errorTitle": "Deze widget kon niet worden geladen",
         "errorCopy": "Probeer het zo meteen opnieuw."
       },
-      "menu": {
-        "customize": "Widgets aanpassen",
-        "showAll": "Alle widgets tonen",
-        "reset": "Widgetindeling herstellen"
-      },
       "mobile": {
         "syncResults": "Syncresultaten",
-        "syncResultsHint": "Watchlist, beoordelingen, geschiedenis en andere kaarten met syncresultaten",
-        "providerStats": "Dienststatistieken",
-        "providerStatsHint": "Totalen per dienst en functiekeuze",
-        "reset": "Mobiele widgets herstellen"
-      },
-      "watchlist": {
-        "empty": "Geen inhoud op de watchlist beschikbaar",
-        "disabled": "Uitgeschakeld in de hoofdinstellingen"
+        "providerStats": "Dienststatistieken"
       },
       "details": {
         "loading": "Details laden...",
@@ -366,10 +344,6 @@
         "scrobble": "Recente scrobbles konden niet worden geladen."
       },
       "loadMoreFailed": "Meer items laden mislukt.",
-      "shrink": "{{name}} verkleinen",
-      "enlarge": "{{name}} vergroten",
-      "showNamed": "{{name}} tonen",
-      "hideNamed": "{{name}} verbergen",
       "providers": "Providers"
     },
     "pages": {
@@ -392,19 +366,6 @@
       "more": "+{{count}} meer",
       "showRecent": "Recente items tonen",
       "noItems": "Geen items."
-    },
-    "layout": {
-      "unhide_one": "{{count}} verborgen blok tonen",
-      "unhide_other": "{{count}} verborgen blokken tonen",
-      "dragLane": "Sleep om {{name}} te verplaatsen",
-      "makeLarge": "{{name}} groot maken",
-      "makeSmall": "{{name}} klein maken",
-      "hideLane": "{{name}} verbergen",
-      "hiddenBlocks": "Verborgen blokken",
-      "tools": "Indelingshulpmiddelen",
-      "toolsActions": "Indelingsacties",
-      "noHidden": "Geen verborgen blokken",
-      "unhideAll": "Alle blokken tonen"
     },
     "lanes": {
       "awaiting": "Wachten op resultaten…",
@@ -777,7 +738,6 @@
         "playingCardHint": "Toon een kleine kaart met wat je aan het kijken bent.",
         "quickAdd": "Knop Snel toevoegen",
         "quickAddHint": "Toon een snelkoppeling om iets wat je hebt gekeken handmatig toe te voegen.",
-        "intro": "Kies hoe media wordt weergegeven.",
         "historyRows": "Recente geschiedenis",
         "ratingsRows": "Laatste beoordelingen",
         "scrobbleRows": "Recent gescrobbeld",
@@ -1903,11 +1863,75 @@
       "group": "Titels in groepen tonen",
       "saved": "Opgeslagen. Vergelijken gebruikt je instellingen."
     },
-    "hubTabs": {
-      "button": "Tabbladen kiezen",
-      "title": "Getoonde tabbladen",
-      "intro": "Kies welke tabbladen de Hub toont. Overzicht blijft altijd zichtbaar en links openen verborgen tabbladen nog steeds.",
-      "saved": "Opgeslagen. De Hub toont de gekozen tabbladen."
+    "customize": {
+      "title": "Aanpassen",
+      "layout": "Indeling",
+      "device": "Apparaat",
+      "desktop": "Desktop",
+      "phone": "Telefoon",
+      "count": "{{shown}} van {{total}}",
+      "tabs": "Hub-tabbladen",
+      "navigation": "Navigatie op telefoon",
+      "presets": "Indelingen",
+      "preset": {
+        "watching": "Kijken",
+        "tracking": "Bijhouden",
+        "minimal": "Minimaal"
+      },
+      "labels": {
+        "title": "Labels",
+        "default": "Standaard",
+        "both": "Pictogrammen en tekst",
+        "icons": "Alleen pictogrammen"
+      },
+      "blockMenu": "Opties voor {{name}}",
+      "moveUp": "Omhoog",
+      "moveDown": "Omlaag",
+      "moveUpNamed": "{{name}} omhoog verplaatsen",
+      "moveDownNamed": "{{name}} omlaag verplaatsen",
+      "hidden": "{{name}} is verborgen",
+      "empty": "Nog niets om te tonen",
+      "applied": "Indeling {{name}} toegepast",
+      "copyTo": {
+        "phone": "Kopiëren naar telefoon",
+        "desktop": "Kopiëren naar desktop"
+      },
+      "copied": {
+        "phone": "Gekopieerd naar telefoon",
+        "desktop": "Gekopieerd naar desktop"
+      },
+      "resetDone": "Indeling voor {{device}} hersteld",
+      "saveFailed": "Opslaan is mislukt. De vorige indeling is terug.",
+      "short": {
+        "list": "Lijst",
+        "grid": "Raster",
+        "timeline": "Tijdlijn",
+        "filter": "Filter"
+      },
+      "page": "Pagina",
+      "size": {
+        "small": "Klein",
+        "wide": "Breed",
+        "large": "Groot"
+      },
+      "view": {
+        "posters": "Posters",
+        "media": "Media"
+      },
+      "sizeNamed": "Grootte van {{name}}",
+      "viewNamed": "Weergave van {{name}}",
+      "styleNamed": "Stijl van {{name}}",
+      "style": {
+        "title": "Stijl",
+        "compact": "Compact",
+        "default": "Standaard",
+        "artwork": "Artwork"
+      },
+      "look": {
+        "title": "Covers en rijen",
+        "covers": "Covers per rij",
+        "overview": "Rijen op Overzicht"
+      }
     },
     "journal": {
       "summary": "Samenvatting geschiedenis",

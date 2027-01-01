@@ -1,6 +1,6 @@
 /* tests/icon-select-order.test.mjs */
 /* CrossWatch - Alphabetical dropdown ordering tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,6 +16,7 @@ function element() {
     set innerHTML(value) { this.children = []; this.html = value; },
     appendChild(child) { this.children.push(child); },
     setAttribute() {},
+    contains() { return false; },
     addEventListener(type, handler) { this[type] = handler; },
   };
 }

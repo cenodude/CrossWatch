@@ -1,6 +1,6 @@
 # /tests/test_profile_preferences.py
 # CrossWatch - Profile display preferences and calendar boundaries
-# Copyright (c) 2025-2026 CrossWatch / Cenodude
+# Copyright (c) 2025-2027 CrossWatch / Cenodude
 from copy import deepcopy
 from datetime import datetime
 
@@ -99,7 +99,7 @@ def test_utc_history_reuses_cached_months(monkeypatch):
 
 
 def test_preferences_survive_config_roundtrip(monkeypatch, tmp_path):
-    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "week_start": "monday", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto", "hub_hidden": ["ratings"]}
+    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "week_start": "monday", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto", "layout": {"desktop": {"hub_overview": {"hidden": ["ratings"]}, "hub_tabs": {}}, "phone": {"phone_nav": {"shortcuts": ["history", "", ""], "labels": "both"}}}}
     admin = _roundtrip_app_auth_root(monkeypatch, tmp_path, {"preferences": prefs})
     assert admin["preferences"] == prefs
     managed_path = tmp_path / "managed"
@@ -125,7 +125,7 @@ def test_partial_preference_update_preserves_other_settings_and_users(monkeypatc
     monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
     result = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "Europe/Amsterdam"}})
     prefs = _json_body(result)["user"]["preferences"]
-    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
+    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
     saved = config_base.load_config()["app_auth"]["users"]
     assert saved["alice"]["preferences"] == prefs
     assert saved["bob"] == before
@@ -163,7 +163,7 @@ def test_progress_month_counts_and_navigation_follow_timezone(monkeypatch):
     rows = [{"updated_at": stamp, "ids": {}, "media_type": "movie"} for stamp in ["2026-01-01T12:00:00Z", "2026-01-01T00:30:00Z"]]
     service = playback.PlaybackProgressService()
     monkeypatch.setattr(playback, "load_config", lambda: {})
-    monkeypatch.setattr(playback, "_overlay_live_streams", lambda items: None)
+    monkeypatch.setattr(playback, "_overlay_live_streams", lambda items, **kwargs: None)
     monkeypatch.setattr(service, "_apply_filters", lambda *args, **kwargs: deepcopy(rows))
     local = service.items(provider="plex", display_tz="America/Los_Angeles", month="2025-12", page_size=1)
     assert local["months"] == [{"month": "2026-01", "count": 1}, {"month": "2025-12", "count": 1}]
@@ -211,37 +211,33 @@ def test_invalid_media_card_preference_is_ignored(value):
     assert "media_card" not in clean_user_preferences({"media_card": value})
 
 
-def test_hub_hidden_keeps_only_known_optional_tabs_in_tab_order():
-    assert clean_user_preferences(None)["hub_hidden"] == []
-    prefs = clean_user_preferences({"hub_hidden": ["Ratings", "overview", "account", "upnext", "ratings", "<x>", None]})
-    assert prefs["hub_hidden"] == ["upnext", "ratings"]
-    assert clean_user_preferences({"hub_hidden": "ratings"})["hub_hidden"] == []
-
-
-def test_hub_hidden_saves_through_the_profile_api_and_keeps_other_preferences(monkeypatch):
+def test_layout_saves_through_the_profile_api_and_keeps_other_preferences(monkeypatch):
     from tests.test_app_auth_api import _request, _json_body
 
-    raw = {"username": "Alice", "preferences": clean_user_preferences({"date_format": "dmy", "quick_add": False})}
+    raw = {"username": "Alice", "preferences": {**clean_user_preferences({"date_format": "dmy", "quick_add": False}), "hub_hidden": ["compare"]}}
     cfg = {"app_auth": {"users": {"alice": raw}}}
     monkeypatch.setattr(profileAPI, "_profile_write", lambda request, mutate: (cfg, mutate(cfg, cfg["app_auth"], "alice", raw, {"username": "Alice"}, "")))
     monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
-    response = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"hub_hidden": ["collection", "history", "overview"]}})
-    prefs = _json_body(response)["user"]["preferences"]
-    assert (prefs["hub_hidden"], prefs["date_format"], prefs["quick_add"]) == (["history", "collection"], "dmy", False)
-    response = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "UTC"}})
-    assert _json_body(response)["user"]["preferences"]["hub_hidden"] == ["history", "collection"]
+    body = _json_body(profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"layout": {"desktop": {"hub_overview": {"hidden": ["ratings", "<x>"]}}}}}))
+    prefs = body["user"]["preferences"]
+    assert (prefs["date_format"], prefs["quick_add"]) == ("dmy", False)
+    assert "hub_hidden" not in prefs
+    assert body["layout"]["desktop"]["hub_overview"]["hidden"] == ["ratings"]
+    assert body["layout"]["desktop"]["hub_tabs"]["hidden"] == body["layout"]["phone"]["hub_tabs"]["hidden"] == ["compare"]
+    body = _json_body(profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "UTC"}}))
+    assert body["user"]["preferences"]["layout"] == prefs["layout"]
 
 
-def test_hub_page_hides_chosen_tabs_and_offers_the_tab_chooser():
+def test_pages_are_written_with_the_saved_layout():
     import ui_frontend
 
-    html = ui_frontend.get_hub_html({"is_admin": True, "username": "a", "preferences": {"hub_hidden": ["ratings", "watchlist"]}})
-    assert 'data-profile-tab="ratings" hidden>' in html
-    assert 'data-profile-tab="watchlist" hidden>' in html
-    assert 'data-profile-tab="history">' in html
-    assert 'data-profile-tab="overview">' in html
-    assert 'class="cw-hub-layout" data-hub-hidden="watchlist ratings"' in html
-    assert "data-hub-tabs-choose" in html and 'id="profile-hubtabs-dialog"' in html
-    plain = ui_frontend.get_hub_html({"is_admin": True, "username": "a"})
-    assert 'class="cw-hub-layout" data-hub-hidden=""' in plain
-    assert " hidden>" not in plain.split('class="cw-profile-tabs"', 1)[1].split("</div>", 1)[0]
+    layout = {"desktop": {"hub_tabs": {"hidden": ["ratings"]}, "hub_overview": {"hidden": ["airing"]}}, "phone": {"phone_nav": {"labels": "both"}}}
+    html = ui_frontend.get_hub_html({"is_admin": True, "username": "a", "preferences": {"layout": layout}})
+    assert 'data-cw-labels="both"' in html
+    assert 'data-profile-tab="ratings" data-lay="ratings" data-off="desktop"' in html
+    assert 'data-profile-tab="history" data-lay="history" data-off=""' in html
+    assert 'data-lay="airing" data-off="desktop" data-w="full"' in html
+    assert "data-hub-customize" in html and "profile-hubtabs-dialog" not in html
+    profile = ui_frontend.get_profile_html({"is_admin": True, "username": "a", "preferences": {"layout": layout}})
+    assert 'id="settings-customize"' in profile and "/assets/js/customize.js" in profile
+    assert "/assets/js/customize.js" not in html

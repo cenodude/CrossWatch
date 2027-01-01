@@ -66,6 +66,7 @@ from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config, update_co
 from cw_platform.id_map import canonical_key
 from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.profile_preferences import WIDGET_DISPLAY_KEYS, display_timezone
+from cw_platform.ui_layout import merge_layout, resolved_layout
 from cw_platform.user_profile_avatars import profile_avatar_url
 from cw_platform.provider_instances import (
     get_provider_block,
@@ -3162,7 +3163,8 @@ def api_profile_get(request: Request) -> JSONResponse:
     if isinstance(ctx, JSONResponse):
         return ctx
     cfg, a, uid, raw, _user, token = ctx
-    return JSONResponse({"ok": True, "user": _public_profile(cfg, a, uid, raw, token)}, headers={"Cache-Control": "no-store"})
+    user = _public_profile(cfg, a, uid, raw, token)
+    return JSONResponse({"ok": True, "user": user, "layout": resolved_layout(user["preferences"].get("layout"))}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("")
@@ -3175,9 +3177,11 @@ def api_profile_update(request: Request, payload: dict[str, Any] = Body(default_
             incoming = (payload or {}).get("preferences")
             merged = dict(current)
             if isinstance(incoming, dict):
-                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "week_start", "media_card", "language", "theme", "start_page", "hub_hidden", *WIDGET_DISPLAY_KEYS):
+                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "week_start", "media_card", "language", "theme", "start_page", *WIDGET_DISPLAY_KEYS):
                     if key in incoming:
                         merged[key] = bool(incoming[key]) if key in {"playing_card", "quick_add"} else incoming[key]
+                if "layout" in incoming:
+                    merged["layout"] = merge_layout(current.get("layout"), incoming["layout"])
             raw["preferences"] = clean_user_preferences(merged)
             if user.get("is_admin") and isinstance(incoming, dict) and "media_card" in incoming:
                 cfg.setdefault("ui", {})["media_card"] = "compact" if incoming["media_card"] == "compact" else "full"
@@ -3188,7 +3192,7 @@ def api_profile_update(request: Request, payload: dict[str, Any] = Body(default_
         return updated
     cfg, (a, uid, raw, user, token) = updated
     _audit(request, "profile_updated", actor=user, target_type=_target_type(uid), target_id=uid, message=f"{user.get('username') or 'User'} updated their profile")
-    return JSONResponse({"ok": True, "user": _public_profile(cfg, a, uid, raw, token)}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"ok": True, "user": _public_profile(cfg, a, uid, raw, token), "layout": resolved_layout(raw.get("preferences", {}).get("layout"))}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/avatar")

@@ -1,6 +1,6 @@
 /* tests/dashboard-widgets.browser.mjs */
 /* CrossWatch - Overview widget presentation and Main isolation checks */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude */
 
 import './i18n-browser-setup.mjs';
 import test from 'node:test';
@@ -97,11 +97,9 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     assert.ok(width>=760 ? art.width>88 && art.height>56 : art.width>=80 && art.height>=80,JSON.stringify(art));
     const heights=await page.locator('#recent-history-widget,#latest-ratings-widget,#recent-scrobble-widget').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().height)));
     if(width>=760) assert.equal(new Set(heights).size,1,JSON.stringify(heights));
-    assert.equal(await page.locator('#recent-history-widget .cw-dash-layout-controls').isVisible(),false);
     await first.locator('.cw-history-thumb').click();
     assert.equal(await page.evaluate(()=>window.__opened.title),'The Institute');
     assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3));
-    assert.equal(await page.locator('.cw-dashboard-layout-toolbar').count(),0);
   } else {
     assert.equal(await page.locator('#recent-history-list .cw-history-widget-item').count(),4);
     assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),5);
@@ -115,7 +113,10 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
   }
   state.empty=true;
   await page.evaluate(()=>window.CW.DashboardWidgets.refresh({force:true}));
-  await page.locator('#recent-history-list .cw-dash-empty').waitFor();
+  if(profile) {
+    await page.waitForFunction(()=>document.querySelector('#recent-history-widget').hasAttribute('data-empty'));
+    assert.equal(await page.locator('#recent-history-widget').isVisible(),false);
+  } else await page.locator('#recent-history-list .cw-dash-empty').waitFor();
   if(process.env.CW_WIDGET_SCREENSHOTS)await page.screenshot({path:`${process.env.CW_WIDGET_SCREENSHOTS}/${theme}-${profile?'overview':'main'}-${width}-empty.png`,fullPage:true});
   assert.deepEqual(errors,[]);
 });

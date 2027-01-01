@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFile, mkdir} from 'node:fs/promises';
 import {chromium, webkit} from 'playwright';
+import {savedLayout} from './ui-layout-test-helper.mjs';
 
 const template = execFileSync('python', ['-c', "import ui_frontend; print(ui_frontend.get_history_html({'is_admin':True,'username':'viewer','display_name':'Viewer'}))"], {encoding:'utf8', maxBuffer:1024*1024});
 const now = Math.floor(Date.now() / 1000);
@@ -87,7 +88,7 @@ async function fixture(t, theme, width, data = plays) {
     const bootstrap = doc.createElement('script');
     bootstrap.textContent = 'window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},Meta:{peek:()=>null,batch:async()=>null}};';
     doc.body.append(bootstrap);
-    for (const path of ['helpers/mobile-experience', 'helpers/card-actions', 'helpers/selection-bar', 'helpers/profile-datetime', 'helpers/month-bar', 'helpers/icon-select', 'helpers/account-menu', 'js/profile-page']) {
+    for (const path of ['helpers/mobile-experience', 'helpers/card-actions', 'helpers/selection-bar', 'helpers/profile-datetime', 'helpers/month-bar', 'helpers/icon-select', 'helpers/ui-layout', 'helpers/account-menu', 'js/profile-page']) {
       const script = doc.createElement('script');
       script.src = `/assets/${path}.js`;
       doc.body.append(script);
@@ -271,6 +272,7 @@ test('Phones can pin My history as a shortcut while the More sheet keeps its fix
   assert.equal(await page.locator('#cw-mobile-navigation a[data-mobile-route="history"]').count(), 0);
   assert.equal(await page.locator('#cw-mobile-navigation #tab-profile').isVisible(), true);
   if (process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/my-history-more-390.png`});
+  await page.route('**/api/profile', (route) => route.fulfill({json:savedLayout(['history']).save()}));
   await page.evaluate(() => localStorage.setItem('cw.mobile.shortcuts.v1', JSON.stringify(['history'])));
   await page.reload();
   await page.locator('#my-history-feed .cw-hist-row').first().waitFor();
