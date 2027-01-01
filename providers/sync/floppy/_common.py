@@ -1,6 +1,6 @@
 # providers/sync/floppy/_common.py
 # CrossWatch - Floppy sync helpers
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import hashlib
@@ -402,17 +402,19 @@ def _cache_load(file: Path, key: str, stamp: str) -> list[Mapping[str, Any]] | N
     return data["rows"]
 
 
-def _write_file(file: Path, payload: Mapping[str, Any]) -> None:
+def _write_file(file: Path, payload: Mapping[str, Any]) -> bool:
     tmp = file.with_name(f"{file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), "utf-8")
         os.replace(tmp, file)
+        return True
     except Exception:
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
+        return False
 
 
 def _title_markers(rows: list[Mapping[str, Any]]) -> dict[str, str]:
