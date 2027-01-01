@@ -23,10 +23,12 @@
           <label><input type="checkbox" data-mobile-push><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">smartphone</span><span>${TH("common.mobileSettings.push")}</span><small>${TH("common.mobileSettings.pushSub")}</small></label>
           <h3>${TH("common.mobileSettings.touch")}</h3>
           <label><input type="checkbox" data-mobile-haptics><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">vibration</span><span>${TH("common.mobileSettings.haptics")}</span><small>${TH("common.mobileSettings.hapticsSub")}</small></label>
+          ${window.CW?.GestureTips ? `<button type="button" class="cw-mobile-customize" data-mobile-gestures><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">swipe</span><span>${TH("common.gestures.title")}</span><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button>` : ""}
         </div>`;
       menu.appendChild(picker);
       picker.querySelector("summary").addEventListener("click", ensure);
-      picker.querySelector(".cw-mobile-customize")?.addEventListener("click", event => {
+      picker.querySelector("[data-mobile-gestures]")?.addEventListener("click", () => window.CW.GestureTips.open());
+      picker.querySelector("a.cw-mobile-customize")?.addEventListener("click", event => {
         const target = new URL(event.currentTarget.href);
         target.searchParams.set("returnTo", `${location.pathname}${location.search}${location.hash}`);
         event.currentTarget.href = `${target.pathname}${target.search}${target.hash}`;

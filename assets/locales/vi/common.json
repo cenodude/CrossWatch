@@ -210,6 +210,19 @@
       "disabledMain": "Đã tắt trong cài đặt chính",
       "disabledProfile": "Đã tắt trong cài đặt hồ sơ của bạn"
     },
+    "gestures": {
+      "title": "Thao tác chạm",
+      "next": "Tiếp",
+      "done": "Đã hiểu",
+      "pages": "Vuốt giữa các trang",
+      "pagesText": "Vuốt sang trái hoặc phải để đến trang sau hoặc trang trước trong thanh dưới cùng.",
+      "titleName": "Vuốt một tựa phim",
+      "titleNameText": "Trong các danh sách của Hub, vuốt một tựa phim sang trái để xem chi tiết. Vuốt sang phải để đóng lại.",
+      "hold": "Nhấn và giữ",
+      "holdText": "Giữ một ảnh bìa để xem mọi thao tác với tựa phim đó.",
+      "pull": "Kéo để làm mới",
+      "pullText": "Trong Hub, kéo trang xuống để lấy dữ liệu mới nhất."
+    },
     "pwa": {
       "install": "Cài đặt CrossWatch",
       "addHome": "Thêm CrossWatch vào Màn hình chính.",
