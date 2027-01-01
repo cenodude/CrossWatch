@@ -1195,7 +1195,8 @@
       "uploadFailedToast": "Không thể tải ảnh hồ sơ lên"
     },
     "types": {
-      "all": "Tất cả"
+      "all": "Tất cả",
+      "moviesShows": "Phim & phim bộ"
     },
     "loadFailed": "Không thể tải hồ sơ",
     "media": {

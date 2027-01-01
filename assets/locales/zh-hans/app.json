@@ -1195,7 +1195,8 @@
       "uploadFailedToast": "无法上传个人资料图片"
     },
     "types": {
-      "all": "全部"
+      "all": "全部",
+      "moviesShows": "电影与剧集"
     },
     "loadFailed": "无法加载个人资料",
     "media": {

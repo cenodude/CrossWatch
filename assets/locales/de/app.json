@@ -1195,7 +1195,8 @@
       "uploadFailedToast": "Profilbild konnte nicht hochgeladen werden"
     },
     "types": {
-      "all": "Alle"
+      "all": "Alle",
+      "moviesShows": "Filme und Serien"
     },
     "loadFailed": "Profil konnte nicht geladen werden",
     "media": {

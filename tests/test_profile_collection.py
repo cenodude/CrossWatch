@@ -372,6 +372,42 @@ def test_profile_collection_provider_counts_follow_the_type_filter(monkeypatch) 
     assert shows["partial"] == 0
 
 
+def test_profile_collection_filters_movies_and_shows_together(monkeypatch) -> None:
+    _ready(monkeypatch, "PLEX", "TRAKT")
+    show = {"tmdb": "3"}
+    state = {"providers": {
+        "PLEX": _baseline({
+            "tmdb:1": {"type": "movie", "title": "Both", "year": 2020, "ids": {"tmdb": "1"}},
+            "tmdb:2": {"type": "movie", "title": "Plex Only", "year": 2022, "ids": {"tmdb": "2"}},
+            "tmdb:3": {"type": "show", "title": "Plex Show", "year": 2021, "ids": show},
+            "tmdb:3#season:1": {"type": "season", "title": "Plex Show", "season": 1, "year": 2021, "show_ids": show},
+            "tmdb:3#s01e01": {"type": "episode", "title": "Plex Show", "season": 1, "episode": 1, "year": 2021, "show_ids": show},
+        }),
+        "TRAKT": _baseline({"tmdb:1": {"type": "movie", "title": "Both", "year": 2020, "ids": {"tmdb": "1"}}}),
+    }}
+
+    def ask(**kw):
+        return profileAPI.build_profile_collection_payload(state, {}, **{"media_type": "movie_show", "sort": "title", **kw})
+
+    def titles(**kw):
+        return [(item["type"], item["title"]) for item in ask(**kw)["items"]]
+
+    both, plex, plex_show = ("movie", "Both"), ("movie", "Plex Only"), ("show", "Plex Show")
+    payload = ask(include_keys=True)
+    assert titles() == [both, plex, plex_show]
+    assert payload["total"] == len(payload["selection"]) == 3
+    assert payload["partial"] == 1
+    assert {row["provider"]: (row["count"], row["missing"]) for row in payload["providers"]} == {"plex": (3, 0), "trakt": (1, 1)}
+    assert payload["counts"]["episode"] == payload["counts"]["season"] == 1
+    assert titles(provider="trakt") == [both]
+    assert titles(missing="trakt") == [plex]
+    assert titles(search="show") == [plex_show]
+    assert titles(page=2, page_size=2) == [plex_show]
+    shelved = ask(shelf="all")
+    assert {item["type"] for item in shelved["items"]} <= {"movie", "show"}
+    assert shelved["total"] == sum(ask(shelf="all", media_type=kind)["total"] for kind in ("movie", "show"))
+
+
 def test_collection_type_counts_are_read_once_per_index(monkeypatch) -> None:
     _ready(monkeypatch, "PLEX", "TRAKT")
     profileAPI.clear_collection_indexes()

@@ -349,6 +349,40 @@ def test_ratings_an_account_cannot_take_are_not_missing_there() -> None:
     assert profile_history.build_history_payload(index, resolve_art=False, coverage="partial")["items"] == []
 
 
+def test_ratings_filter_movies_and_shows_together() -> None:
+    rated = {"rated_at": "2026-09-09T20:00:00Z"}
+    show = {"type": "show", "title": "Ted Lasso", "ids": {"tmdb": "97546"}, "rating": 9, **rated}
+    season = {"type": "season", "title": "Ted Lasso", "season": 4, "show_ids": {"tmdb": "97546"}, "rating": 6, **rated}
+    episode = {**TED_LASSO, "rating": 10, **rated}
+    state = {"providers": {"TRAKT": _ratings({
+        "tmdb:949": {**HEAT, "rating": 7}, "tmdb:97546": show, "tmdb:97546#season:4": season, "tvdb:383203:4:4": episode,
+    })}}
+    index = profile_history.build_history_index("ratings", state=state, tracker_items={}, user_filter={})
+
+    def found(**kwargs: Any) -> dict[str, Any]:
+        return profile_history.build_history_payload(index, media_type="movie_show", resolve_art=False, **kwargs)
+
+    payload = found(sort="rating_high", include_keys=True)
+    assert [(item["type"], item["rating"]) for item in payload["items"]] == [("show", 9), ("movie", 7)]
+    assert payload["total"] == 2
+    assert len(payload["selection"]) == 2
+    assert payload["counts"]["all"] == 4
+    assert [item["type"] for item in found(rating="7")["items"]] == ["movie"]
+    assert found(rating="10")["items"] == []
+    second = found(sort="rating_high", page=2, page_size=1)
+    assert second["page_count"] == 2
+    assert [item["type"] for item in second["items"]] == ["movie"]
+
+
+def test_anime_ratings_count_as_shows_in_movies_and_shows() -> None:
+    anime = {"type": "anime", "title": "Frieren", "ids": {"anilist": "154587"}, "rating": 9, "rated_at": "2026-09-09T20:00:00Z"}
+    index = profile_history.build_history_index(
+        "ratings", state={"providers": {"ANILIST": _ratings({"anilist:154587": anime})}}, tracker_items={}, user_filter={})
+    payload = profile_history.build_history_payload(index, media_type="movie_show", resolve_art=False)
+    assert [(item["type"], item["title"]) for item in payload["items"]] == [("show", "Frieren")]
+    assert payload["counts"]["show"] == 1
+
+
 def test_ratings_filter_by_score_and_conflict() -> None:
     index = _ratings_index()
 
@@ -745,6 +779,67 @@ def test_synced_history_shows_one_row_per_show() -> None:
     assert profile_history.build_history_payload(index, media_type="episode", resolve_art=False)["total"] == 4
     assert [item["title"] for item in profile_history.build_history_payload(index, media_type="show", sort="title", resolve_art=False)["items"]] == ["Game of Thrones", "Ted Lasso"]
     assert profile_history.build_history_payload(index, media_type="show", search="thrones", resolve_art=False)["total"] == 1
+
+
+def _mixed_history() -> dict[str, Any]:
+    lasso, thrones = {"tmdb": 97546, "tvdb": 383203}, {"tmdb": 1399}
+    state = {"providers": {
+        "TRAKT": _history({
+            "tvdb:383203:1:1@1": _episode(lasso, 1, 1, "2026-09-01T10:00:00Z"),
+            "tvdb:383203:1:2@1": _episode(lasso, 1, 2, "2026-09-15T10:00:00Z"),
+            "tmdb:10@1": TURNING_POINT,
+            "tmdb:20@1": KUSAMA,
+        }),
+        "SIMKL": _history({
+            "tmdb:10@1": TURNING_POINT,
+            "tmdb:1399:1:1@1": _episode(thrones, 1, 1, "2026-08-10T10:00:00Z", "Game of Thrones"),
+        }),
+    }}
+    return profile_history.build_history_index("synced", state=state, tracker_items={})
+
+
+@pytest.mark.parametrize("keep", [None, lambda _row: True])
+def test_synced_history_mixes_movies_with_one_row_per_show(keep: Any) -> None:
+    index = _mixed_history()
+
+    def found(**kwargs: Any) -> dict[str, Any]:
+        return profile_history.build_history_payload(index, media_type="movie_show", resolve_art=False, keep=keep, **kwargs)
+
+    def titles(**kwargs: Any) -> list[str]:
+        return [item["title"] for item in found(**kwargs)["items"]]
+
+    payload = found(include_keys=True)
+    assert [(item["type"], item["title"], item.get("episodes_watched")) for item in payload["items"]] == [
+        ("show", "Ted Lasso", 2), ("movie", "Turning Point", None), ("show", "Game of Thrones", 1), ("movie", "Kusama: Infinity", None)]
+    lasso, movie = payload["items"][:2]
+    assert (lasso["last_season"], lasso["last_episode"]) == (1, 2)
+    assert movie["key"] and movie["year"] == 2026
+    assert {ref["provider"] for ref in movie["present"]} == {"TRAKT", "SIMKL"}
+    assert payload["total"] == payload["counts"]["movie"] + payload["counts"]["show"] == 4
+    assert payload["selection"] == [] and payload["selection_truncated"] is False
+    assert payload["months"] == [{"month": "2026-09", "count": 2}, {"month": "2026-08", "count": 2}]
+    assert titles(sort="oldest") == ["Kusama: Infinity", "Game of Thrones", "Turning Point", "Ted Lasso"]
+    assert titles(sort="title") == ["Game of Thrones", "Kusama: Infinity", "Ted Lasso", "Turning Point"]
+    assert titles(page=2, page_size=3) == ["Kusama: Infinity"]
+    assert titles(month="2026-08", page_size=2) == ["Game of Thrones", "Kusama: Infinity"]
+    assert titles(search="kusama") == ["Kusama: Infinity"]
+    assert titles(search="thrones") == ["Game of Thrones"]
+    assert titles(provider="simkl") == ["Turning Point", "Game of Thrones"]
+
+
+def test_mixed_history_keeps_every_movie_play_from_scrobbles(monkeypatch: pytest.MonkeyPatch) -> None:
+    def play(number: int, epoch: int, **item: Any) -> dict[str, Any]:
+        return {"id": number, "key": f"scrobble:{number}", "sort_epoch": epoch, **item}
+
+    heat = {"type": "movie", "title": "Heat", "ids": {"tmdb": "949"}}
+    lasso = {"type": "episode", "title": "Ted Lasso", "season": 1, "ids": {"show_ids": {"tmdb": "97546"}}}
+    monkeypatch.setattr(profile_history, "_scrobble_rows", lambda _filter: [
+        play(1, 1_790_000_000, **heat), play(2, 1_790_100_000, **heat),
+        play(3, 1_790_200_000, **lasso, episode=1), play(4, 1_790_300_000, **lasso, episode=2),
+    ])
+    index = profile_history.build_history_index("scrobble")
+    payload = profile_history.build_history_payload(index, media_type="movie_show", resolve_art=False)
+    assert [(item["type"], item.get("id")) for item in payload["items"]] == [("show", None), ("movie", 2), ("movie", 1)]
 
 
 def test_dropping_scrobble_indexes_keeps_synced_ones() -> None:
