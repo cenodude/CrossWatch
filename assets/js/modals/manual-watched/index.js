@@ -206,7 +206,7 @@ export default {
       mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : props?.mode === "remove" ? "manage" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
       canSearch: !props?.item?.tmdb && !(props?.mode === "rows" && props?.rowsCtx),
       step: plAsk ? (props?.item?.tmdb ? "check" : "search") : props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
-      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "", at: "",
+      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", all: false, providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "", at: "",
         review: { gen: 0, loading: false, stamp: "", items: [], accounts: new Map(), active: "", filter: "", page: 0, query: "", open: new Set(), sent: new Map() } },
       pl: { ask: plAsk, info: null, error: "" },
       picked: new Map(),
@@ -225,7 +225,9 @@ export default {
       rmSeasons: new Set(),
       rmRatings: new Set(),
       rmOff: new Set(),
+      rmPick: new Map(),
       rmOpen: "",
+      ev: { loading: false, trackers: [], error: "" },
       samePlay: 0,
       suggest: new Map(),
       marks: new Map(),
@@ -582,6 +584,7 @@ export default {
       state.rmSeasons = new Set();
       state.rmRatings = new Set();
       state.rmOff = new Set();
+      state.rmPick = new Map();
       state.rmOpen = "";
       dlReset();
     };
@@ -955,7 +958,12 @@ export default {
       return whole && (whole.present || []).length ? whole : null;
     };
     const heldWatchedSeasons = () => !isShow() || contextEpisode() != null ? [] : (heldPart("history")?.seasons || []).filter((row) => (row.present || []).length && (contextSeason() == null || Number(row.season) === contextSeason()));
-    const removeKinds = () => ["history", "rating", "watchlist", "collection"].filter((key) => {
+    const removeKinds = () => {
+      const kinds = heldKinds();
+      const more = kinds.some((kind) => kind !== "collection" || titlePresent(kind).some((ref) => String(ref.provider).toUpperCase() === "CROSSWATCH"));
+      return more && contextSeason() == null && IA()?.removeEverything ? [...kinds, "everything"] : kinds;
+    };
+    const heldKinds = () => ["history", "rating", "watchlist", "collection"].filter((key) => {
       if (key === "history") return isShow() ? !!heldWhole() || heldWatchedSeasons().length > 0 || heldEpisodes("history").length > 0 : titlePresent("history").length > 0;
       if (key === "rating") return titlePresent("rating").length > 0 || heldEpisodes("rating").length > 0 || heldSeasons().length > 0;
       return titlePresent(key).length > 0;
@@ -1012,26 +1020,28 @@ export default {
       landDirect();
       render();
     };
-    const rmEntries = () => {
-      const feature = REMOVE_FEATURES[state.removeKind];
+    const rmEntries = () => state.removeKind === "everything" ? [...evTrackers(), ...evAccounts()] : kindEntries(state.removeKind, state);
+    const kindEntries = (kind, picks) => {
+      const feature = REMOVE_FEATURES[kind];
       const ia = IA();
       const out = new Map();
       const add = (ref, item, line, dedupe) => {
         const all = dedupe.startsWith("all|");
-        if (!rmTarget(dedupe === "whole" ? "whole" : state.removeKind === "history" && dedupe.startsWith("season|") ? "season" : feature, ref)) return;
+        if (!rmTarget(dedupe === "whole" ? "whole" : kind === "history" && dedupe.startsWith("season|") ? "season" : feature, ref)) return;
         const key = `${dedupe}|${providerKey(ref)}`;
-        if (!out.has(key)) out.set(key, { ref: { provider: String(ref.provider || "").toUpperCase(), instance: String(ref.instance || "default") }, item, line, all, rating: ref.rating ?? null });
+        if (!out.has(key)) out.set(key, { ref: { provider: String(ref.provider || "").toUpperCase(), instance: String(ref.instance || "default") }, item, line, all, feature, part: dedupe, rating: ref.rating ?? null });
       };
       const what = (key) => key ? epCode(...key.split(":").map(Number)) : "";
-      if (state.removeKind === "history") {
-        const whole = state.rmWhole ? heldWhole() : null;
+      if (kind === "history") {
+        if (picks.rmMovie) titlePresent("history").forEach((ref) => add(ref, baseTitle(), T("library.quickAdd.flow.rmAllOfIt"), "all|"));
+        const whole = picks.rmWhole ? heldWhole() : null;
         const show = baseTitle();
         for (const ref of whole?.present || []) add(ref, { ...show, ids: { ...whole.ids, ...show.ids } }, T("library.quickAdd.flow.rmWholeShow"), "whole");
-        for (const row of heldWatchedSeasons().filter((entry) => state.rmSeasons.has(String(entry.season)))) {
+        for (const row of heldWatchedSeasons().filter((entry) => picks.rmSeasons.has(String(entry.season)))) {
           const part = baseSeason(row.season);
           for (const ref of row.present) add(ref, { ...part, show_ids: { ...row.ids, ...part.show_ids } }, T("library.quickAdd.flow.rmWholeSeason", {what: seasonName(row.season)}), `season|${row.season}`);
         }
-        for (const pick of state.rmPlays) {
+        for (const pick of picks.rmPlays) {
           const [key, index] = pick.split("|");
           const play = state.plays.get(key)?.rows?.[Number(index)];
           if (!play) continue;
@@ -1046,28 +1056,94 @@ export default {
             add(ref, ia.playItem(base, play, ref, target), line, all ? `all|${key}` : `play|${pick}`);
           }
         }
-        for (const key of state.rmEpisodes) {
+        for (const key of picks.rmEpisodes) {
           const row = heldEpisodes("history").find((entry) => epKey(entry.season, entry.episode) === key);
           for (const ref of row?.present || []) add(ref, baseEpisode(row.season, row.episode), T("library.quickAdd.flow.rmAllOfEpisode", {what: what(key)}), `all|${key}`);
         }
-      } else if (state.removeKind === "rating") {
-        for (const key of state.rmRatings) {
+      } else if (kind === "rating") {
+        for (const key of picks.rmRatings) {
           if (key === "title") titlePresent("rating").forEach((ref) => add(ref, baseTitle(), T("library.quickAdd.flow.rmRating"), "title"));
           else if (!key.includes(":")) heldSeasons().filter((row) => String(row.season) === key).forEach((row) => (row.present || []).forEach((ref) => add(ref, baseSeason(row.season), T("library.quickAdd.flow.rmRatingOf", {what: seasonName(row.season)}), key)));
           else heldEpisodes("rating").filter((row) => epKey(row.season, row.episode) === key).forEach((row) => (row.present || []).forEach((ref) => add(ref, baseEpisode(row.season, row.episode), T("library.quickAdd.flow.rmRatingOf", {what: what(key)}), key)));
         }
-      } else if (state.removeKind) {
-        titlePresent(state.removeKind).forEach((ref) => add(ref, baseTitle(), T(state.removeKind === "watchlist" ? "library.quickAdd.flow.rmWatchlist" : "library.quickAdd.flow.rmCollection"), "title"));
+      } else if (kind) {
+        titlePresent(kind).forEach((ref) => add(ref, baseTitle(), T(kind === "watchlist" ? "library.quickAdd.flow.rmWatchlist" : "library.quickAdd.flow.rmCollection"), "title"));
       }
       return [...out.values()];
+    };
+    const EV_FEATURES = ["history", "ratings", "watchlist", "progress", "collection"];
+    const evCounts = (counts) => EV_FEATURES.filter((feature) => Number(counts?.[feature]) > 0).map((feature) => T(`library.quickAdd.flow.ev.${feature}`, {count: Number(counts[feature])}));
+    const evLoad = async (into, items, redraw) => {
+      const load = Object.assign(into, { loading: true, trackers: [], error: "", token: {} }).token;
+      try {
+        const data = await fjson("/api/tracker/titles/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
+        if (into.token !== load) return;
+        into.trackers = (Array.isArray(data.trackers) ? data.trackers : []).map((row) => ({ ...row, ref: { provider: "CROSSWATCH", instance: String(row.instance || "default") } }));
+      } catch (err) {
+        if (into.token !== load) return;
+        into.error = err?.message === "too_many_titles" ? T("library.quickAdd.flow.evTooMany", {limit: 500}) : T("library.quickAdd.flow.evFailed");
+      }
+      into.loading = false;
+      redraw();
+    };
+    const heldKeys = () => new Set(["history", "rating", "watchlist", "collection"].flatMap((key) => {
+      const part = heldPart(key);
+      return part ? [part, part.whole, ...(part.episodes || []), ...(part.seasons || [])].flatMap((row) => (row?.present || []).map(providerKey)) : [];
+    }));
+    const evTrackers = () => state.ev.trackers.filter((row) => allowedRow(row.ref) && (heldKeys().has(providerKey(row.ref)) || Object.keys(state.rmTargets).some((feature) => rmTarget(feature, row.ref))))
+      .flatMap((row) => EV_FEATURES.filter((feature) => Number(row.counts?.[feature]) > 0)
+        .map((feature) => ({ ref: row.ref, tracker: row, feature, line: T(`library.quickAdd.flow.ev.${feature}`, {count: Number(row.counts[feature])}) })));
+    const evAccounts = () => {
+      const every = {
+        rmMovie: !isShow(),
+        rmWhole: isShow(),
+        rmPlays: new Set(),
+        rmSeasons: new Set(heldWatchedSeasons().map((row) => String(row.season))),
+        rmEpisodes: new Set(isShow() ? heldEpisodes("history").map((row) => epKey(row.season, row.episode)) : []),
+        rmRatings: new Set(["title", ...heldSeasons().map((row) => String(row.season)), ...heldEpisodes("rating").map((row) => epKey(row.season, row.episode))]),
+      };
+      const own = (kind) => {
+        const accounts = new Map();
+        for (const entry of kindEntries(kind, every)) {
+          if (entry.ref.provider === "CROSSWATCH") continue;
+          const key = providerKey(entry.ref);
+          accounts.set(key, [...(accounts.get(key) || []), entry]);
+        }
+        return accounts;
+      };
+      const history = [...own("history").values()].flatMap((rows) => {
+        const whole = rows.filter((row) => row.part === "whole");
+        if (whole.length) return whole;
+        const seasons = new Set(rows.filter((row) => row.part.startsWith("season|")).map((row) => row.part.split("|")[1]));
+        const kept = rows.filter((row) => row.part.startsWith("season|") || !seasons.has(row.part.split("|")[1].split(":")[0]));
+        const episodes = kept.filter((row) => row.part.startsWith("all|") && row.part !== "all|").length;
+        return kept.map((row) => row.part.startsWith("all|") && row.part !== "all|" ? { ...row, line: T("library.quickAdd.flow.evEpisodes", {count: episodes}) } : row);
+      });
+      const ratings = [...own("rating").values()].flatMap((rows) => rows.map((row) => ({ ...row, line: T("library.quickAdd.flow.ev.ratings", {count: rows.length}) })));
+      const watchlist = [...own("watchlist").values()].flat().map((row) => ({ ...row, line: T("library.quickAdd.flow.ev.watchlist", {count: 1}) }));
+      return [...history, ...ratings, ...watchlist];
+    };
+    const rmIsOn = (ref) => {
+      const key = providerKey(ref);
+      if (state.removeKind !== "everything") return !state.rmOff.has(key);
+      return state.rmPick.get(key) ?? (String(ref.provider).toUpperCase() === "CROSSWATCH" && heldKeys().has(key));
+    };
+    const evState = () => state.ev.loading || !Object.keys(state.rmTargets).length ? T("library.quickAdd.checking") : state.ev.error || (rmEntries().length ? "" : T(Object.values(state.rmTargets).some((rows) => rows.length) ? "library.quickAdd.flow.noRemoveAccounts" : "library.quickAdd.flow.evFailed"));
+    const evNotes = (trackers, chosen, lasting) => {
+      const back = new Map();
+      trackers.flatMap((row) => row.returns_from || []).filter((ref) => !chosen.has(providerKey(ref))).forEach((ref) => back.set(providerKey(ref), accName(ref)));
+      return [
+        back.size ? T("library.quickAdd.flow.evReturns", {names: [...back.values()].join(", ")}) : "",
+        lasting.length ? T("library.quickAdd.flow.evNoUndo", {names: lasting.join(", ")}) : "",
+      ].filter(Boolean).map((text) => `<p class="cw-mw-muted" data-ev-note>${esc(text)}</p>`).join("");
     };
     const rmAccounts = () => {
       const seen = new Map();
       rmEntries().forEach((entry) => { if (!seen.has(providerKey(entry.ref))) seen.set(providerKey(entry.ref), entry.ref); });
       return [...seen.values()];
     };
-    const rmOnlyOne = () => rmAccounts().length === 1;
-    const rmChosen = () => rmOnlyOne() ? rmEntries() : rmEntries().filter((entry) => !state.rmOff.has(providerKey(entry.ref)));
+    const rmOnlyOne = () => rmAccounts().length === 1 && state.removeKind !== "everything";
+    const rmChosen = () => rmOnlyOne() || tracker ? rmEntries() : rmEntries().filter((entry) => rmIsOn(entry.ref));
     const pickRemoveKind = (kind) => {
       state.removeKind = kind;
       state.rmPlays = new Set();
@@ -1076,7 +1152,12 @@ export default {
       state.rmSeasons = new Set(kind === "history" && contextSeason() != null && !heldEpisodes("history").length ? heldWatchedSeasons().map((row) => String(row.season)) : []);
       state.rmRatings = new Set();
       state.rmOff = new Set();
+      state.rmPick = new Map();
       state.rmOpen = "";
+      if (kind === "everything") {
+        const token = titleToken();
+        void evLoad(state.ev, [baseTitle()], () => { if (titleToken() === token) render(); });
+      }
       if (kind === "watchlist" || kind === "collection") state.rmRatings = new Set();
       if (kind === "rating" && contextSeason() == null && titlePresent("rating").length) state.rmRatings.add("title");
       if (kind === "history" && singleKey() !== null) {
@@ -1104,10 +1185,17 @@ export default {
     };
     const removeDetails = () => {
       const kinds = removeKinds();
-      const labels = { history: T("library.quickAdd.flow.kindWatches"), rating: T("library.quickAdd.flow.kindRating"), watchlist: T("library.quickAdd.watchlist"), collection: T("library.quickAdd.collection") };
-      const seg = kinds.length > 1 ? `<div class="cw-mw-seg" role="radiogroup">${kinds.map((kind) => `<button type="button" class="${state.removeKind === kind ? "on" : ""}" data-remove-kind="${kind}" role="radio" aria-checked="${state.removeKind === kind}">${esc(labels[kind])}</button>`).join("")}</div>` : "";
+      const labels = { history: T("library.quickAdd.flow.kindWatches"), rating: T("library.quickAdd.flow.kindRating"), watchlist: T("library.quickAdd.watchlist"), collection: T("library.quickAdd.collection"), everything: T("library.quickAdd.flow.kindEverything") };
+      const seg = kinds.length > 1 ? `<div class="cw-mw-seg is-wrap" role="radiogroup">${kinds.map((kind) => `<button type="button" class="${state.removeKind === kind ? "on" : ""}" data-remove-kind="${kind}" role="radio" aria-checked="${state.removeKind === kind}">${esc(labels[kind])}</button>`).join("")}</div>` : "";
       let body = "";
-      if (state.removeKind === "history" && singleKey() !== null) body = `<div class="cw-mw-box">${playRows(singleKey())}</div>`;
+      if (state.removeKind === "everything") {
+        const entries = rmEntries();
+        const names = { history: labels.history, ratings: T("library.actions.feature.ratings"), watchlist: labels.watchlist, progress: T("library.actions.resumePoints"), collection: labels.collection };
+        body = evState() ? `<div class="cw-mw-eps-state">${esc(evState())}</div>` : `<div class="cw-mw-box">${EV_FEATURES.map((feature) => {
+          const refs = [...new Map(entries.filter((entry) => entry.feature === feature).map((entry) => [providerKey(entry.ref), entry.ref])).values()];
+          return refs.length ? `<div class="cw-mw-rm is-static" data-ev-row="${feature}"><span class="cw-mw-rm-text"><b>${esc(names[feature])}</b><small>${esc(T("library.quickAdd.flow.onAccounts", {names: refs.map(accName).join(", ")}))}</small></span>${logos(refs)}</div>` : "";
+        }).join("")}</div>`;
+      } else if (state.removeKind === "history" && singleKey() !== null) body = `<div class="cw-mw-box">${playRows(singleKey())}</div>`;
       else if (state.removeKind === "history") {
         const whole = heldWhole();
         const wholeRow = whole ? `<button type="button" class="cw-mw-rm${state.rmWhole ? " on" : ""}" data-rm-whole aria-pressed="${state.rmWhole}">${box(state.rmWhole)}<span class="cw-mw-rm-text"><b>${TH("library.quickAdd.wholeShow")}</b><small>${esc(T("library.quickAdd.flow.allWatchesOn", {names: whole.present.map(accName).join(", ")}))}</small></span>${logos(whole.present)}</button>` : "";
@@ -1139,10 +1227,12 @@ export default {
     };
     const removeWhere = () => {
       const refs = rmAccounts();
+      const entries = state.removeKind === "everything" ? rmEntries() : [];
       if (!refs.length) return `<p class="cw-mw-muted">${TH("library.quickAdd.flow.noRemoveAccounts")}</p>`;
       return `<div class="cw-mw-box is-accounts">${refs.map((ref) => {
-        const on = !state.rmOff.has(providerKey(ref));
-        return `<button type="button" class="cw-mw-acc${on ? " on" : ""}" data-rm-ref="${esc(providerKey(ref))}" role="switch" aria-checked="${on}"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><span class="cw-mw-acc-text"><b>${esc(accName(ref))}</b></span><span class="cw-mw-switch" aria-hidden="true"></span></button>`;
+        const on = rmIsOn(ref);
+        const sub = [...new Set(entries.filter((entry) => providerKey(entry.ref) === providerKey(ref)).map((entry) => entry.line))].join(", ");
+        return `<button type="button" class="cw-mw-acc${on ? " on" : ""}" data-rm-ref="${esc(providerKey(ref))}" role="switch" aria-checked="${on}"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><span class="cw-mw-acc-text"><b>${esc(accName(ref))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="cw-mw-switch" aria-hidden="true"></span></button>`;
       }).join("")}</div>`;
     };
     const removeCheck = () => {
@@ -1155,9 +1245,12 @@ export default {
         if (wiped && !groups.get(key).lines.includes(T("library.quickAdd.flow.rmRatingToo"))) groups.get(key).lines.push(T("library.quickAdd.flow.rmRatingToo"));
       });
       const feature = REMOVE_FEATURES[state.removeKind];
-      const synced = [...groups.values()].some(({ ref }) => rmTarget(feature, ref)?.in_pair !== false);
+      const every = state.removeKind === "everything";
+      const synced = every ? rmChosen().some((entry) => rmTarget(entry.feature, entry.ref)?.in_pair !== false) : [...groups.values()].some(({ ref }) => rmTarget(feature, ref)?.in_pair !== false);
+      const trackers = [...new Set(rmChosen().map((entry) => entry.tracker).filter(Boolean))];
+      const extra = every ? evNotes(trackers, new Set(groups.keys()), [...groups.values()].filter(({ ref }) => ref.provider !== "CROSSWATCH").map(({ ref }) => accName(ref))) : "";
       const note = synced ? `<p class="cw-mw-muted" data-rm-sync-note>${TH("library.quickAdd.flow.rmSyncNote")}</p>` : "";
-      return `<div class="cw-mw-box">${[...groups.values()].map(({ ref, lines }) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(ref))}</b><ul>${lines.map((line) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(line)}</li>`).join("")}</ul></div></div>`).join("")}</div>${note}`;
+      return `<div class="cw-mw-box">${[...groups.values()].map(({ ref, lines }) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(ref))}</b><ul>${lines.map((line) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(line)}</li>`).join("")}</ul></div></div>`).join("")}</div>${note}${extra}`;
     };
     const submitRemove = async () => {
       const entries = rmChosen();
@@ -1165,6 +1258,22 @@ export default {
       if (!entries.length || !ia?.removeItems || state.saving) return;
       state.saving = true;
       render();
+      if (state.removeKind === "everything") {
+        const trackers = [...new Set(entries.map((entry) => entry.tracker).filter(Boolean))];
+        const job = ia.removeEverything({
+          item: baseTitle(),
+          items: [baseTitle()],
+          trackers: trackers.map((row) => ({ instance: row.ref.instance, name: accName(row.ref), total: row.total })),
+          groups: ["ratings", "history", "watchlist"].map((feature) => ({ feature, entries: entries.filter((entry) => !entry.tracker && entry.feature === feature).map((entry) => ({ ref: entry.ref, item: entry.item, name: accName(entry.ref) })) })),
+          onChanged: () => {
+            window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", { detail: { removed: "everything" } }));
+            return props?.onSaved?.();
+          },
+        });
+        closeModal();
+        await job;
+        return;
+      }
       const feature = REMOVE_FEATURES[state.removeKind];
       const job = ia.removeItems({
         feature,
@@ -1249,7 +1358,7 @@ export default {
         rx.error = String(err?.message || T("editor.sendModal.loadFailed"));
       }
       rx.loading = false;
-      if (state.step === "where" && rxSoleRemoval()) state.step = "check";
+      if (state.step === "where" && !rx.all && rxSoleRemoval()) state.step = "check";
       render();
     };
     const rxSoleRemoval = () => {
@@ -1279,7 +1388,59 @@ export default {
     const rxTitleBar = () => `<div class="cw-mw-top"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${RX_ICONS[rxKind()] || "send"}</span></span><div class="cw-mw-who"><b>${esc(T("editor.sendModal.selectedRows", {count: rxRows().length || rxRows("add").length || rxRows("remove").length, kind: rxKindLabel()}))}</b><small>${TH(state.rx.ctx?.source === "hub" ? "library.quickAdd.flow.fromHub" : "library.quickAdd.flow.fromEditor")}</small></div></div>`;
     const rxWhat = () => [["add", "send", T("editor.sendModal.addTo"), T("library.quickAdd.flow.rxAddHint", {kind: rxKindLabel()}), rxRows("add").length], ["remove", "delete", T("editor.sendModal.removeFrom"), T("library.quickAdd.flow.rxRemoveHint", {kind: rxKindLabel()}), rxRows("remove").length]]
       .map(([op, icon, label, hint, count]) => `<button type="button" class="cw-mw-opt${op === "remove" ? " is-remove" : ""}${state.rx.op === op ? " on" : ""}" data-rx-op="${op}" aria-pressed="${state.rx.op === op}"${count ? "" : " disabled"}><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></span><span class="cw-mw-opt-text"><b>${esc(label)}</b><small>${esc(hint)}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>`).join("");
-    const rxWhere = () => {
+    const rxCanAll = () => state.rx.op === "remove" && !!state.rx.ctx?.wholeTitles && !!IA()?.removeEverything && !state.rx.result && !state.saving;
+    const rxScope = () => !rxCanAll() ? "" : `<div class="cw-mw-seg is-wrap" role="radiogroup">${[[false, T("library.quickAdd.flow.evOnly", {kind: rxKindLabel()})], [true, T("library.quickAdd.flow.evTracker")]].map(([all, label]) => `<button type="button" class="${state.rx.all === all ? "on" : ""}" data-rx-all="${all}" role="radio" aria-checked="${state.rx.all === all}">${esc(label)}</button>`).join("")}</div>`;
+    const evHome = () => new Set(rxRows("remove").flatMap((row) => (row.present || []).map(providerKey)));
+    const evIsOn = (row) => state.rx.selected.has(providerKey(row.ref)) !== evHome().has(providerKey(row.ref));
+    const evShown = () => state.ev.trackers.filter((row) => rxInScope(row.ref));
+    const evChosen = () => evShown().filter(evIsOn);
+    const evSwitch = (all) => {
+      const rx = state.rx;
+      if (rx.all === all) return;
+      rx.all = all;
+      rx.selected = new Set();
+      if (all) {
+        state.step = "where";
+        void evLoad(state.ev, rxRows("remove").map(rx.ctx.rowToSendItem), render);
+      } else {
+        state.step = "where";
+        void rxLoad();
+      }
+      render();
+    };
+    const evWhere = () => {
+      if (state.ev.loading || state.ev.error) return `<div class="cw-mw-eps-state">${esc(state.ev.error || T("library.quickAdd.checking"))}</div>`;
+      if (!evShown().length) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.flow.evNone")}</div>`;
+      return `<div class="cw-mw-box is-accounts">${evShown().map((row) => {
+        const on = evIsOn(row);
+        const sub = [T("library.quickAdd.flow.evTitles", {count: row.titles.length}), ...evCounts(row.counts)].join(", ");
+        return `<button type="button" class="cw-mw-acc${on ? " on" : ""}" data-rx-ref="${esc(providerKey(row.ref))}" role="switch" aria-checked="${on}"><span class="cw-mw-acc-logo">${logoHtml("CROSSWATCH")}</span><span class="cw-mw-acc-text"><b>${esc(accName(row.ref))}</b><small>${esc(sub)}</small></span><span class="cw-mw-switch" aria-hidden="true"></span></button>`;
+      }).join("")}</div>`;
+    };
+    const evCheck = () => `<div class="cw-mw-box">${evChosen().map((row) => {
+      const lines = row.titles.map((title) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(`${title.title || T("library.quickAdd.untitled")}${title.year ? ` (${title.year})` : ""} · ${evCounts(title.counts).join(", ")}`)}</li>`);
+      if (row.unmatched) lines.push(`<li class="skip"><span class="material-symbols-rounded" aria-hidden="true">remove</span>${esc(T("library.quickAdd.flow.evNotHere", {count: row.unmatched}))}</li>`);
+      return `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml("CROSSWATCH")}</span><div class="cw-mw-sum-text"><b>${esc(accName(row.ref))}</b><ul>${lines.join("")}</ul></div></div>`;
+    }).join("")}</div>${evNotes(evChosen(), new Set(), [])}`;
+    const evSubmit = async () => {
+      const rx = state.rx;
+      const trackers = evChosen();
+      if (!trackers.length || state.saving) return;
+      state.saving = true;
+      render();
+      const job = IA().removeEverything({
+        items: rxRows("remove").map(rx.ctx.rowToSendItem),
+        trackers: trackers.map((row) => ({ instance: row.ref.instance, name: accName(row.ref), total: row.total })),
+        onChanged: () => {
+          rx.ctx.clearSelection?.();
+          return rx.ctx.loadState?.();
+        },
+      });
+      closeModal();
+      await job;
+    };
+    const rxWhere = () => `${rxScope()}${state.rx.all ? evWhere() : rxWhereRows()}`;
+    const rxWhereRows = () => {
       const rx = state.rx;
       if (rx.loading) return `<div class="cw-mw-eps-state">${TH("editor.sendModal.loading")}</div>`;
       if (rx.error) return `<div class="cw-mw-eps-state">${esc(rx.error)}</div>`;
@@ -1330,8 +1491,9 @@ export default {
       const rx = state.rx;
       if (rx.result) return rxResult(rx.result);
       if (rxCopy()) return rvBody();
+      if (rx.all) return evCheck();
       const total = rxRows().length;
-      return `<div class="cw-mw-box">${rxChosen().map((row) => {
+      return `${rxSoleRemoval() ? rxScope() : ""}<div class="cw-mw-box">${rxChosen().map((row) => {
         const lines = [];
         if (rx.op === "remove") lines.push({ cls: "is-remove", icon: "remove_circle", text: T("library.quickAdd.flow.rxRemoves", {count: Number(row.matched) || 0, kind: rxKindLabel()}) });
         else {
@@ -1998,6 +2160,7 @@ export default {
     };
     const rxSubmit = async () => {
       if (rxCopy()) return rxCopySubmit();
+      if (state.rx.all) return evSubmit();
       const rx = state.rx;
       const targets = rxTargets(rxChosen());
       if (!targets.length || state.saving) return;
@@ -2053,7 +2216,7 @@ export default {
     const pickedStep = () => listMode() ? "check" : dlSearch ? "download" : "what";
     const flowSteps = () => dlSearch ? ["search", "download"]
       : listMode() ? [...(state.canSearch ? ["search"] : []), "check"]
-      : rowsMode() ? ["what", ...(rxSoleRemoval() ? [] : ["where"]), "check"]
+      : rowsMode() ? ["what", ...(!state.rx.all && rxSoleRemoval() ? [] : ["where"]), "check"]
       : state.redating ? [...(state.canSearch ? ["search"] : []), "what", "details", "when", "check"]
       : dlSolo() ? [...(state.canSearch ? ["search"] : []), "what", "download"]
       : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...((state.removing && rmOnlyOne()) || tracker ? [] : ["where"]), ...(dlOn() ? ["download"] : []), ...(tracker && !state.removing ? [] : ["check"])];
@@ -2063,6 +2226,7 @@ export default {
       if (listMode()) return plError();
       if (rowsMode()) {
         if (step === "what") return state.rx.op ? "" : T("library.quickAdd.selectAction");
+        if (state.rx.all) return state.ev.loading ? T("library.quickAdd.checking") : state.ev.error || (evChosen().length ? "" : T("library.quickAdd.selectProvider"));
         if (state.rx.loading) return T("library.quickAdd.checking");
         if (rxDates() && state.rx.when === "custom" && !state.rx.on) return T("library.quickAdd.chooseDate");
         if (rxDates() && state.rx.when === "custom" && futureAt(state.rx.on, state.rx.at)) return T("tracker.log.badDate");
@@ -2088,6 +2252,7 @@ export default {
       }
       if (state.removing) {
         if (state.titleLoading) return T("library.quickAdd.checking");
+        if (state.removeKind === "everything" && evState()) return evState();
         if (step === "details") return rmEntries().length ? "" : T("library.quickAdd.flow.pickRemove");
         if (step === "where" || step === "check") return rmChosen().length ? "" : T("library.quickAdd.selectProvider");
       }
@@ -2123,7 +2288,7 @@ export default {
       }
       const next = steps[Math.min(steps.length - 1, Math.max(0, index + direction))];
       if (next === "search" && !state.canSearch) return;
-      if (rowsMode() && next === "where" && state.rx.loadedFor !== state.rx.op) void rxLoad();
+      if (rowsMode() && !state.rx.all && next === "where" && state.rx.loadedFor !== state.rx.op) void rxLoad();
       if (rowsMode() && state.rx.review.loading && next !== "check") Object.assign(state.rx.review, { gen: state.rx.review.gen + 1, loading: false, stamp: "" });
       state.step = next;
       state.status = "";
@@ -2624,7 +2789,7 @@ export default {
     const footHint = (step) => {
       if (rowsMode() && step === "check" && rxCopy() && !state.rx.result && !state.rx.review.loading && state.rx.review.accounts.size && ![...state.rx.review.accounts.values()].some((acc) => acc.ok)) return T("library.quickAdd.review.checkFailed");
       if (rowsMode() && step === "check" && rxCopy() && !state.rx.result && !state.rx.review.loading) return T("library.quickAdd.review.ticked", {count: [...state.rx.review.accounts.values()].reduce((sum, acc) => sum + (acc.ok ? acc.picked.size : 0), 0)});
-      if (rowsMode()) return step === "where" ? T("library.quickAdd.flow.accountCount", {count: rxChosen().length}) : "";
+      if (rowsMode()) return step === "where" ? T("library.quickAdd.flow.accountCount", {count: state.rx.all ? evChosen().length : rxChosen().length}) : "";
       if (state.redating) return step === "details" ? T("library.quickAdd.selected", {count: state.redate.picked.size}) : "";
       if (state.removing && step !== "what") return T("library.quickAdd.flow.accountCount", {count: rmChosen().length ? new Set(rmChosen().map((entry) => providerKey(entry.ref))).size : 0});
       if (step === "details" && pickingEpisodes() && !oneScore()) return T("library.quickAdd.selected", {count: state.picked.size});
@@ -3245,6 +3410,7 @@ export default {
       "[data-remove-watch]",
       "[data-rx-op]",
       "[data-rx-ref]",
+      "[data-rx-all]",
       "[data-rx-when]",
       "[data-rx-recheck]",
       "[data-rx-queue-cancel]",
@@ -3351,6 +3517,7 @@ export default {
       const rxOp = target.closest("[data-rx-op]");
       if (rxOp) {
         state.rx.op = rxOp.getAttribute("data-rx-op") || "";
+        state.rx.all = false;
         state.rx.selected = new Set();
         state.rx.previewId = "";
         state.rx.loadedFor = "";
@@ -3361,6 +3528,11 @@ export default {
       if (rxWhenPick) {
         state.rx.when = rxWhenPick.getAttribute("data-rx-when") || "same";
         render();
+        return true;
+      }
+      const rxAll = target.closest("[data-rx-all]");
+      if (rxAll) {
+        evSwitch(rxAll.getAttribute("data-rx-all") === "true");
         return true;
       }
       const rxRef = target.closest("[data-rx-ref]");
@@ -3512,7 +3684,8 @@ export default {
       const rmRef = target.closest("[data-rm-ref]");
       if (rmRef) {
         const key = rmRef.getAttribute("data-rm-ref") || "";
-        if (state.rmOff.has(key)) state.rmOff.delete(key); else state.rmOff.add(key);
+        if (state.removeKind === "everything") rmAccounts().filter((ref) => providerKey(ref) === key).forEach((ref) => state.rmPick.set(key, !rmIsOn(ref)));
+        else if (state.rmOff.has(key)) state.rmOff.delete(key); else state.rmOff.add(key);
         render();
         return true;
       }

@@ -42,7 +42,7 @@ from cw_platform.tracker_store import (
     tracker_roots,
 )
 from cw_platform.value_coercion import coerce_bool
-from services import tracker_check, tracker_import, tracker_migration, tracker_storage_maintenance
+from services import tracker_check, tracker_import, tracker_migration, tracker_storage_maintenance, tracker_titles
 from services.tracker_month import available_month, available_wrapped, get_report as month_report
 
 router = APIRouter(prefix="/api/tracker", tags=["tracker"])
@@ -1171,6 +1171,49 @@ def tracker_delete(request: Request, payload: dict[str, Any] = Body(...)) -> Any
     except KeyError as exc:
         return _error("not_found", 404, key=str(exc.args[0]) if exc.args else None)
     return {"ok": True, "provider_instance": inst, "batch": batch, "count": len(keys)}
+
+
+@router.post("/titles/preview", dependencies=_READY)
+def tracker_titles_preview(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
+    titles = tracker_titles.titles_of(payload.get("items") or [])
+    if not titles:
+        return _error("no_titles", 400)
+    if len(titles) > tracker_titles.MAX_TITLES:
+        return _error("too_many_titles", 400, limit=tracker_titles.MAX_TITLES, count=len(titles))
+    trackers = []
+    if not _pair_scoped():
+        for row in _instances(_cfg(), _user(request)):
+            cfg, inst, store = _store(row["id"], request)
+            try:
+                found = tracker_titles.preview(store, titles, _delete_effects(cfg, inst))
+            except TrackerUnreadable:
+                return _unreadable()
+            if found["total"]:
+                trackers.append({"instance": inst, "label": row["label"], **found})
+    return {"ok": True, "titles": len(titles), "trackers": trackers}
+
+
+@router.post("/titles/delete", dependencies=_READY)
+def tracker_titles_delete(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
+    blocked = _write_guard()
+    if blocked is not None:
+        return blocked
+    titles = tracker_titles.titles_of(payload.get("items") or [])
+    expected = _int(payload.get("expected"))
+    if not titles or not expected:
+        return _error("no_titles", 400)
+    if len(titles) > tracker_titles.MAX_TITLES:
+        return _error("too_many_titles", 400, limit=tracker_titles.MAX_TITLES, count=len(titles))
+    _, inst, store = _store(payload.get("provider_instance"), request)
+    try:
+        result = tracker_titles.delete(store, inst, titles, expected)
+    except TrackerUnreadable:
+        return _unreadable()
+    except KeyError:
+        return _error("not_found", 404)
+    except TrackerConflict as exc:
+        return _error(exc.code, 409)
+    return {"ok": True, "provider_instance": inst, **result}
 
 
 @router.post("/undo", dependencies=_READY)

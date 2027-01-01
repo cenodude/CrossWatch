@@ -33,7 +33,10 @@
         "noRecord": "{{name}} hat für diesen Titel keinen {{noun}}-Eintrag",
         "stillReports": "{{name}} meldet diesen Titel weiterhin",
         "originalHasRewatches": "{{name}} kann die erste Wiedergabe nicht entfernen, solange es Wiederholungen gibt. Entferne zuerst die Wiederholungen.",
-        "noResume": "Kein Fortsetzungspunkt auf {{name}}"
+        "noResume": "Kein Fortsetzungspunkt auf {{name}}",
+        "removedPart": "{{name}}: {{done}} von {{total}} entfernt",
+        "titlesChanged": "{{name}} hat sich seit deiner Prüfung geändert. Prüfe es erneut.",
+        "restoreFailed": "{{name}} konnte nicht wiederhergestellt werden"
       },
       "keepsOne": "{{name}} speichert eine Wiedergabe pro Titel",
       "needsDate": "{{name}} braucht ein Wiedergabedatum",
@@ -64,7 +67,9 @@
         "loggingRewatch": "Wiederholte Sichtung wird auf {{target}} erfasst…",
         "markingOn": "Wird auf {{target}} als gesehen markiert…",
         "rewatchLogged": "Wiederholte Sichtung auf {{target}} erfasst",
-        "markedOn": "Auf {{target}} als gesehen markiert"
+        "markedOn": "Auf {{target}} als gesehen markiert",
+        "restoring": "{{target}} wird wiederhergestellt…",
+        "restored": "Wiederhergestellt: {{target}}"
       },
       "notInPair": "In keinem Sync-Paar für {{noun}}",
       "rateOutOf": "{{value}} von {{max}} bewerten",
@@ -92,7 +97,6 @@
       "onOf": "Auf {{present}} von {{total}} Konten",
       "missingOn": "Fehlt auf {{names}}",
       "noChanges": "{{name}} erlaubt hier keine Änderungen",
-      "removeRecords": "{{what}} entfernen",
       "title": "Titel",
       "count": {
         "record_one": "{{count}} Eintrag",
@@ -123,10 +127,7 @@
         "progress": "Kein Fortsetzungspunkt"
       },
       "feature": {
-        "watchlist": "Watchlist",
-        "history": "Verlauf",
-        "ratings": "Bewertungen",
-        "collection": "Sammlung"
+        "ratings": "Bewertungen"
       },
       "slow": "Der Anbieter hat zu lange nicht geantwortet",
       "runPairsFirst": "Lass zuerst deine Sync-Paare laufen. CrossWatch entfernt nur Einträge, die es bei einem Abgleich gesehen hat",
@@ -165,11 +166,7 @@
       "watched": "Gesehen",
       "remove": "Entfernen",
       "markAllWatched": "Alle als gesehen markieren",
-      "nothingToRemove": "Nichts, was CrossWatch entfernen kann",
-      "removeEverything": "Überall entfernen",
       "thisTitle": "Dieser Titel",
-      "clearsEvery": "Entfernen löscht jede Sichtung bei deinen Anbietern.",
-      "nothingSelected": "Nichts ausgewählt",
       "clickConfirm": "Zum Bestätigen erneut klicken",
       "notYours": "Keines deiner Konten dafür",
       "onRelease": "Bei Erscheinen",
@@ -499,7 +496,33 @@
         "notVerified": "Es konnte nicht geprüft werden, was gespeichert wurde. Sieh in deinen Konten nach, bevor du es erneut hinzufügst.",
         "partlyDone": "Nicht alles wurde gespeichert.",
         "unairedSkipped_one": "{{count}} Folge übersprungen, weil sie noch nicht ausgestrahlt wurde.",
-        "unairedSkipped_other": "{{count}} Folgen übersprungen, weil sie noch nicht ausgestrahlt wurden."
+        "unairedSkipped_other": "{{count}} Folgen übersprungen, weil sie noch nicht ausgestrahlt wurden.",
+        "kindEverything": "Alles",
+        "ev": {
+          "history_one": "{{count}} Wiedergabe",
+          "history_other": "{{count}} Wiedergaben",
+          "ratings_one": "{{count}} Bewertung",
+          "ratings_other": "{{count}} Bewertungen",
+          "watchlist_one": "{{count}} Watchlist-Eintrag",
+          "watchlist_other": "{{count}} Watchlist-Einträge",
+          "progress_one": "{{count}} Fortsetzungspunkt",
+          "progress_other": "{{count}} Fortsetzungspunkte",
+          "collection_one": "{{count}} Sammlungseintrag",
+          "collection_other": "{{count}} Sammlungseinträge"
+        },
+        "evEpisodes_one": "Jede Wiedergabe von {{count}} Folge",
+        "evEpisodes_other": "Jede Wiedergabe von {{count}} Folgen",
+        "evTitles_one": "{{count}} Titel",
+        "evTitles_other": "{{count}} Titel",
+        "evNotHere_one": "{{count}} Titel ist nicht in diesem Tracker",
+        "evNotHere_other": "{{count}} Titel sind nicht in diesem Tracker",
+        "evOnly": "Nur {{kind}}",
+        "evTracker": "Alles im CW Tracker",
+        "evNone": "Keiner dieser Titel ist im CW Tracker.",
+        "evTooMany": "Alles funktioniert für höchstens {{limit}} Titel auf einmal. Wähle weniger Titel aus.",
+        "evFailed": "Deine Konten konnten nicht geprüft werden. Versuche es erneut.",
+        "evReturns": "Die nächste Synchronisierung kann dies aus {{names}} wieder hinzufügen.",
+        "evNoUndo": "Für {{names}} kannst du das nicht rückgängig machen."
       }
     },
     "timeline": {

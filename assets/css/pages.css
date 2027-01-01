@@ -3325,9 +3325,6 @@ button.cw-mm-provider[data-ia-chip],button.cw-mm-provider:is([data-mm-episode],[
 .cw-ia-row{display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 16px}
 .cw-ia-row .cw-ia-logo{width:30px;height:30px}
 .cw-ia-row .cw-ia-logo img{width:18px;height:18px}
-.cw-ia-check{cursor:pointer}
-.cw-ia-check input{width:18px;height:18px;margin:0;cursor:pointer}
-.cw-ia-check.is-empty{cursor:default}
 .cw-ia-pill{flex:0 0 auto;padding:3px 9px}
 .cw-ia-link{flex:0 0 auto;min-height:36px;padding:0 10px;cursor:pointer}
 .cw-ia-lock{display:grid;place-items:center;flex:0 0 auto;width:36px;height:36px}

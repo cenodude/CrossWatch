@@ -1,6 +1,6 @@
 # services/editor_removal.py
 # CrossWatch - Selective removal of records known to pair sync baselines or the CrossWatch trackers
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -409,7 +409,8 @@ def _plan(payload, request):
 def preview_removal(payload, request=None):
     stamp = _state_stamp(payload)
     plan = _plan(payload, request)
-    _keep_plan(payload, request, stamp, plan)
+    if plan[3]:
+        _keep_plan(payload, request, stamp, plan)
     _, feature, selected, targets, digest, missing = plan
     public = []
     for target in targets:

@@ -1,6 +1,6 @@
 # cw_platform/tracker_store.py
 # CrossWatch - Local tracker storage
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import errno
@@ -397,6 +397,12 @@ def _item_note_key(key: str, data: Any) -> str:
 
 def _map_of(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
+
+
+def _title_ids(data: Any) -> set[tuple[str, str]]:
+    item = _map_of(data)
+    ids = item.get("show_ids") if _text(item.get("type")) in ("season", "episode") else item.get("ids")
+    return {(str(k), str(v)) for k, v in _map_of(ids).items() if v not in (None, "") and not isinstance(v, (dict, list))}
 
 
 def _change_find(*rows: Any) -> str:
@@ -2100,6 +2106,105 @@ class TrackerStore(TrackerAutomation):
                 raise ValueError(f"{feature}:{key} is not a record")
             out.append((feature, key, value))
         return out
+
+    @staticmethod
+    def _title_rows(conn: sqlite3.Connection, title: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+        show = bool(title.get("show"))
+        ids = {str(k): str(v) for k, v in _map_of(title.get("ids")).items() if v not in (None, "")}
+        tmdb, imdb, base = ids.get("tmdb", ""), ids.get("imdb", ""), str(title.get("base") or "")
+        if not ids:
+            return []
+        marks = ", ".join("?" for _ in FEATURES)
+        head = "SELECT feature, item_key, data, sort_title FROM items WHERE scope=''"
+        kinds = "kind IN ('show', 'anime', 'season', 'episode')" if show else "kind='movie'"
+        queries: list[tuple[str, list[Any]]] = []
+        if show and tmdb:
+            queries.append((f"{head} AND feature IN ({marks}) AND show_key=?", [*FEATURES, f"tmdb:{tmdb}"]))
+            queries.append((f"{head} AND tmdb=? AND kind IN ('show', 'anime')", [tmdb]))
+        elif not show:
+            if tmdb:
+                queries.append((f"{head} AND tmdb=? AND {kinds}", [tmdb]))
+            if imdb:
+                queries.append((f"{head} AND imdb=? AND {kinds}", [imdb]))
+            if base:
+                queries.append((f"{head} AND feature IN ({marks}) AND item_key=? AND {kinds}", [*FEATURES, base]))
+                queries.append((f"{head} AND feature IN ({marks}) AND item_key >= ? AND item_key < ? AND {kinds}", [*FEATURES, f"{base}@", f"{base}A"]))
+        found: dict[tuple[str, str], str] = {}
+        names = {str(title.get("title") or "").lower()}
+        for sql, args in queries:
+            for feature, key, text, name in conn.execute(sql, args):
+                if feature in FEATURES:
+                    found.setdefault((str(feature), str(key)), str(text))
+                    names.add(str(name or ""))
+        near: dict[tuple[str, str], str] = {}
+        rest = " AND coalesce(show_key, '') != ? AND coalesce(tmdb, '') != ?" if tmdb else ""
+        for name in sorted(names - {""}):
+            args = [*FEATURES, name, *([f"tmdb:{tmdb}", tmdb] if tmdb else [])]
+            for feature, key, text, _ in conn.execute(f"{head} AND feature IN ({marks}) AND sort_title=? AND {kinds}{rest}", args):
+                if (str(feature), str(key)) not in found:
+                    near[(str(feature), str(key))] = str(text)
+        if near:
+            known = {(k, v) for k, v in ids.items()}
+            for text in found.values():
+                known |= _title_ids(_safe_loads(text))
+            for ref, text in near.items():
+                own = _title_ids(_safe_loads(text))
+                other = next((value for name, value in own if name == "tmdb"), "")
+                if own & known and not (tmdb and other and other != tmdb):
+                    found[ref] = text
+        return [(feature, key, text) for (feature, key), text in sorted(found.items())]
+
+    def title_counts(self, titles: Iterable[Mapping[str, Any]]) -> list[dict[str, int]]:
+        wanted = list(titles)
+        with self._db() as conn:
+            if conn is None:
+                return [{} for _ in wanted]
+            try:
+                seen: set[tuple[str, str]] = set()
+                out = []
+                for title in wanted:
+                    counts: Counter[str] = Counter()
+                    for feature, key, _ in self._title_rows(conn, title):
+                        if (feature, key) not in seen:
+                            seen.add((feature, key))
+                            counts[feature] += 1
+                    out.append(dict(counts))
+                return out
+            except sqlite3.Error as exc:
+                raise TrackerUnreadable("history", [DB_NAME]) from exc
+
+    def delete_titles(self, titles: Iterable[Mapping[str, Any]], *, expected: int) -> tuple[str, dict[str, list[str]]]:
+        batch = uuid.uuid4().hex
+        now = time.time_ns()
+        removed: dict[str, list[str]] = {}
+        notes: set[str] = set()
+        with self.mutation(), self._db() as conn:
+            if conn is None:
+                raise KeyError("titles")
+            with self._write(conn):
+                for title in titles:
+                    rows = self._title_rows(conn, title)
+                    refs = [(feature, key) for feature, key, _ in rows]
+                    conn.executemany("DELETE FROM items WHERE scope='' AND feature=? AND item_key=?", refs)
+                    conn.executemany("DELETE FROM checks WHERE scope='' AND feature=? AND item_key=?", refs)
+                    conn.executemany(
+                        "INSERT INTO changes(batch, scope, feature, action, old_key, new_key, before, after, created_ns, find)"
+                        " VALUES(?, '', ?, 'delete', ?, NULL, ?, NULL, ?, ?)",
+                        ((batch, feature, key, before, now, _change_find(before)) for feature, key, before in rows),
+                    )
+                    for feature, key, before in rows:
+                        removed.setdefault(feature, []).append(key)
+                        notes.add(_item_note_key(key, _safe_loads(before)))
+                total = sum(len(keys) for keys in removed.values())
+                if total != expected:
+                    raise TrackerConflict("titles_changed", str(total))
+                if not total:
+                    raise KeyError("titles")
+                self._drop_orphan_notes(conn, batch, sorted(notes), now)
+                self._touch(conn, removed, now)
+                self._prune_changes(conn, now)
+        self._log(next(iter(removed)), "info", "tracker_titles_removed", count=total, batch=batch)
+        return batch, removed
 
     _TITLE_SHOWS = "scope='' AND feature='history' AND kind='episode' AND show_key >= 'title:' AND show_key < 'title;'"
 

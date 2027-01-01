@@ -33,7 +33,10 @@
         "noRecord": "{{name}} 沒有此作品的{{noun}}紀錄",
         "stillReports": "{{name}} 仍回報此作品",
         "originalHasRewatches": "{{name}} 在仍有重看紀錄時無法移除首次觀看。請先移除重看紀錄。",
-        "noResume": "{{name}} 上沒有續播位置"
+        "noResume": "{{name}} 上沒有續播位置",
+        "removedPart": "{{name}}：已移除 {{done}}/{{total}}",
+        "titlesChanged": "{{name}} 在你檢查後有所變更。請重新檢查。",
+        "restoreFailed": "無法還原 {{name}}"
       },
       "keepsOne": "{{name}} 每部作品只保留一次播放",
       "needsDate": "{{name}} 需要觀看日期",
@@ -64,7 +67,9 @@
         "loggingRewatch": "正在 {{target}} 上記錄重看…",
         "markingOn": "正在 {{target}} 上標記為已看…",
         "rewatchLogged": "已在 {{target}} 上記錄重看",
-        "markedOn": "已在 {{target}} 上標記為已看"
+        "markedOn": "已在 {{target}} 上標記為已看",
+        "restoring": "正在還原 {{target}}…",
+        "restored": "已還原：{{target}}"
       },
       "notInPair": "不在{{noun}}的同步配對中",
       "rateOutOf": "評 {{value}} 分（滿分 {{max}}）",
@@ -92,7 +97,6 @@
       "onOf": "在 {{total}} 個帳號中的 {{present}} 個上",
       "missingOn": "在 {{names}} 上缺少",
       "noChanges": "{{name}} 不允許在此變更",
-      "removeRecords": "移除{{what}}",
       "title": "標題",
       "count": {
         "record_one": "{{count}} 筆紀錄",
@@ -123,10 +127,7 @@
         "progress": "沒有續播位置"
       },
       "feature": {
-        "watchlist": "待看清單",
-        "history": "觀看紀錄",
-        "ratings": "評分",
-        "collection": "收藏"
+        "ratings": "評分"
       },
       "slow": "服務回應時間過長",
       "runPairsFirst": "請先執行你的同步配對。CrossWatch 只會移除在同步中看過的紀錄",
@@ -165,11 +166,7 @@
       "watched": "已看",
       "remove": "移除",
       "markAllWatched": "全部標記為已看",
-      "nothingToRemove": "沒有 CrossWatch 可以移除的項目",
-      "removeEverything": "從所有地方移除",
       "thisTitle": "此作品",
-      "clearsEvery": "移除會清除你服務上的每一次觀看紀錄。",
-      "nothingSelected": "未選取任何項目",
       "clickConfirm": "再按一次以確認",
       "notYours": "這不是你用於此功能的帳號",
       "onRelease": "上映當天",
@@ -499,7 +496,33 @@
         "notVerified": "無法檢查已儲存的內容。再次新增前請先查看你的帳號。",
         "partlyDone": "未全部儲存。",
         "unairedSkipped_one": "已略過 {{count}} 集尚未播出的劇集。",
-        "unairedSkipped_other": "已略過 {{count}} 集尚未播出的劇集。"
+        "unairedSkipped_other": "已略過 {{count}} 集尚未播出的劇集。",
+        "kindEverything": "全部",
+        "ev": {
+          "history_one": "{{count}} 次觀看",
+          "history_other": "{{count}} 次觀看",
+          "ratings_one": "{{count}} 個評分",
+          "ratings_other": "{{count}} 個評分",
+          "watchlist_one": "{{count}} 個待看項目",
+          "watchlist_other": "{{count}} 個待看項目",
+          "progress_one": "{{count}} 個續播位置",
+          "progress_other": "{{count}} 個續播位置",
+          "collection_one": "{{count}} 個收藏項目",
+          "collection_other": "{{count}} 個收藏項目"
+        },
+        "evEpisodes_one": "{{count}} 集的所有觀看紀錄",
+        "evEpisodes_other": "{{count}} 集的所有觀看紀錄",
+        "evTitles_one": "{{count}} 部作品",
+        "evTitles_other": "{{count}} 部作品",
+        "evNotHere_one": "{{count}} 部作品不在此追蹤器中",
+        "evNotHere_other": "{{count}} 部作品不在此追蹤器中",
+        "evOnly": "僅{{kind}}",
+        "evTracker": "CW Tracker 中的全部內容",
+        "evNone": "CW Tracker 中沒有這些作品。",
+        "evTooMany": "「全部」一次最多可處理 {{limit}} 部作品。請減少所選作品。",
+        "evFailed": "無法檢查你的帳號。請再試一次。",
+        "evReturns": "下次同步可能會從 {{names}} 重新新增此項。",
+        "evNoUndo": "對 {{names}} 的移除無法復原。"
       }
     },
     "timeline": {
