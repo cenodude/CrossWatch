@@ -386,17 +386,17 @@ const guides = [
   [
     "Captures",
     "Snapshots of watchlists, ratings and history",
-    "/crosswatch/main-dashboard/navigation/captures",
+    "/crosswatch/captures",
   ],
   [
     "Backup & restore",
     "Protect configuration, mappings and tracker data",
-    "/crosswatch/main-dashboard/tools/backup-and-restore",
+    "/crosswatch/tools/backup-and-restore",
   ],
   [
     "Mappings & episode groups",
     "Fix incorrect matches and episode numbering",
-    "/crosswatch/main-dashboard/navigation/editor/mappings-and-episode-groups",
+    "/crosswatch/tools/mappings-and-episode-groups",
   ],
   [
     "Anime ID mapping",
@@ -406,7 +406,7 @@ const guides = [
   [
     "Published lists",
     "Lists for Kometa, Radarr and Sonarr",
-    "/crosswatch/main-dashboard/navigation/playlists/published-lists",
+    "/crosswatch/playlists/published-lists",
   ],
   [
     "Radarr and Sonarr",
@@ -416,52 +416,52 @@ const guides = [
   [
     "Downloads",
     "Follow downloads, fix problems and find missing titles",
-    "/crosswatch/main-dashboard/tools/downloads",
+    "/crosswatch/tools/downloads",
   ],
   [
     "My requests",
     "Ask for a download and follow it until it is ready",
-    "/crosswatch/main-dashboard/navigation/my-requests",
+    "/crosswatch/account/my-requests",
   ],
   [
     "Library",
     "Filter, change and clean up your downloaded titles",
-    "/crosswatch/main-dashboard/tools/downloads#manage-your-library",
+    "/crosswatch/tools/downloads#manage-your-library",
   ],
   [
     "Autopilot",
     "Keep next episodes ready and replace stuck downloads",
-    "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work",
+    "/crosswatch/tools/downloads#let-autopilot-do-the-work",
   ],
   [
     "Events & activity",
     "Explore titles, sync runs and raw events",
-    "/crosswatch/main-dashboard/tools/events",
+    "/crosswatch/tools/events",
   ],
   [
     "Diagnostic logs",
     "Read, download and share logs for troubleshooting",
-    "/crosswatch/main-dashboard/tools/logs",
+    "/crosswatch/tools/logs",
   ],
   [
     "Analyzer",
     "Compare snapshots and investigate differences",
-    "/crosswatch/main-dashboard/tools/analyzer",
+    "/crosswatch/tools/analyzer",
   ],
   [
     "Topology advisor",
     "Understand sync conflicts and loops",
-    "/crosswatch/main-dashboard/tools/sync-topology-advisor",
+    "/crosswatch/settings/configure-pairs/sync-topology-advisor",
   ],
   [
     "Quick Add",
     "Add media activity or request a download",
-    "/crosswatch/main-dashboard/navigation/quick-add",
+    "/crosswatch/navigation/quick-add",
   ],
   [
     "Local tracker",
     "Keep an optional copy of your history in CrossWatch",
-    "/crosswatch/main-dashboard/navigation/cw-tracker",
+    "/crosswatch/hub/cw-tracker",
   ],
   ...providers.map(([name, , , category, path]) => [
     `${name} setup`,
