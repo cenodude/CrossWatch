@@ -944,41 +944,11 @@ for(const theme of ['original','flat-dark','flat-light']) {
 }
 
 
-for (const width of [390,1440]) test(`Hub Overview flips between recent activity and trending at ${width}px`, async t => {
-  const {page}=await fixture(t,'flat-dark',width,{count:12,activity:true,trending:true});
-  const card=page.locator('#profile-side-flip');
-  await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
-  assert.equal(await card.getAttribute('data-face'),'activity');
-  await page.locator('.cw-hub-flip-front [data-hub-flip]').click();
-  await page.waitForFunction(()=>document.querySelector('#profile-side-flip')?.dataset.face==='trending');
-  await page.waitForFunction(()=>document.querySelectorAll('#profile-trending .cw-hub-spot-pick').length===8);
-  assert.equal(await page.locator('.cw-hub-flip-front').getAttribute('aria-hidden'),'true');
-  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 1');
-  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'1');
-  await page.locator('#profile-trending [data-spot-pick="2"]').click();
-  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 3');
-  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'3');
-  assert.equal(await page.locator('#profile-trending [data-spot-pick="2"]').getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#profile-trending [aria-pressed="true"]').count(),1);
-  if(process.env.CW_PROFILE_SCREENSHOTS) { await page.waitForTimeout(700); await page.locator('#profile-side-flip').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-${width}.png`}); }
-  await page.locator('.cw-hub-flip-back [data-hub-flip]').click();
-  assert.equal(await card.getAttribute('data-face'),'activity');
-  assert.equal(await page.locator('.cw-hub-flip-back').getAttribute('aria-hidden'),'true');
+test('Hub Overview shows recent activity without asking for trending titles', async t => {
+  const {page,state}=await fixture(t,'flat-dark',1440,{count:12,activity:true,trending:true});
   await page.waitForFunction(()=>document.querySelectorAll('#profile-activity .cw-hub-act-row').length===5);
   assert.match(await page.locator('#profile-activity .cw-hub-act-row').first().innerText(),/The Institute.*Played 62%/s);
-  assert.equal(await page.locator('#profile-activity .is-live').count(),0);
-  await page.reload();
-  await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
-  assert.equal(await card.getAttribute('data-face'),'activity');
-  await page.evaluate(()=>{window.openManualWatchedModal=props=>{window.__quickAdd=props;};});
-  await page.locator('.cw-hub-flip-front [data-hub-flip]').click();
-  assert.equal(await card.getAttribute('data-face'),'trending');
-  await page.locator('#profile-side-flip [data-trend-type="show"]').click();
-  await page.waitForFunction(()=>document.querySelector('#profile-trending .cw-hub-spot-hero h3')?.textContent==='Show 1');
-  assert.equal(await page.locator('#profile-side-flip [data-trend-type="show"]').getAttribute('aria-pressed'),'true');
-  await page.locator('#profile-trending .cw-hub-spot-hero [data-trend-add]').click();
-  assert.deepEqual(await page.evaluate(()=>window.__quickAdd),{action:'watchlist',item:{tmdb:'950',type:'show',title:'Show 1',year:'2026'}});
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.equal(state.queries.some(item=>item.path==='/api/metadata/trending'),false);
 });
 
 test('Hub Overview shows trending titles when the watchlist is empty', async t => {
@@ -987,8 +957,6 @@ test('Hub Overview shows trending titles when the watchlist is empty', async t =
   assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Trend 1');
   assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-pick').count(),4);
   assert.match(await page.locator('#profile-watchlist .cw-hub-feature-note').innerText(),/TMDB/);
-  assert.equal(await page.locator('#profile-side-flip').getAttribute('data-face'),'activity');
-  assert.equal(await page.locator('.cw-hub-flip-front [data-hub-flip]').isHidden(),true);
   if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('.cw-hub-blocks').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-empty.png`});
 });
 

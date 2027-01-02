@@ -14,8 +14,8 @@
   const presets = parse(card.dataset.presets, {});
   const choices = parse(card.dataset.choices, {});
   const looks = parse(card.dataset.looks, {});
-  const PAGES = { hub: ["hub_tabs", "hub_overview", "hub_upnext", "hub_playback"], sync: ["sync_phone", "sync_lanes", "sync_widgets"] };
-  const PARTS = { overview: "hub_overview", upnext: "hub_upnext", playback: "hub_playback" };
+  const PAGES = { hub: ["hub_tabs", "hub_overview", "hub_discover", "hub_upnext", "hub_playback"], sync: ["sync_phone", "sync_lanes", "sync_widgets"] };
+  const PARTS = { overview: "hub_overview", discover: "hub_discover", upnext: "hub_upnext", playback: "hub_playback" };
   const LABELS = ["default", "both", "icons"];
   const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
   const user = document.querySelector(".cw-profile-shell")?.dataset.username || "default";
@@ -119,7 +119,7 @@
 
   function partHtml(key, label) {
     if (key !== opened()) return "";
-    return `<li class="cw-cust-part" id="customize-${key}">${key === "overview" ? presetsHtml() + stylesHtml() : ""}<ol data-cust-list="${PARTS[key]}" aria-label="${TH(label)}">${listHtml(PARTS[key])}</ol></li>`;
+    return `<li class="cw-cust-part" id="customize-${key}">${key === "overview" ? presetsHtml() : ""}${stylesHtml(PARTS[key])}<ol data-cust-list="${PARTS[key]}" aria-label="${TH(label)}">${listHtml(PARTS[key])}</ol></li>`;
   }
 
   const enhance = (host) => host.querySelectorAll("select").forEach((select) => window.CW?.IconSelect?.enhance?.(select, { className: "cw-plain-select" }));
@@ -155,22 +155,27 @@
     return `<div class="cw-cust-field"><span id="cust-${name}">${label}</span><div class="cw-cust-choice" role="group" aria-labelledby="cust-${name}">${values.map(([value, text]) => `<button type="button" data-cust-${name}="${value}" aria-pressed="${value === current}">${text}</button>`).join("")}</div></div>`;
   }
 
-  const styled = () => blocks.hub_overview.filter((block) => state("hub_overview", "desktop").style?.[block.key]);
+  const styled = (surface) => blocks[surface].filter((block) => state(surface, "desktop")?.style?.[block.key]);
+  const styleFor = (surface, key, value) => (surface === "hub_overview" && value === "default" ? layout.defaults(surface).style[key] : value);
 
-  function stylesHtml() {
-    if (device === "phone" || !styled().length) return "";
-    const used = new Set(styled().map((block) => state("hub_overview").style[block.key]));
-    return segHtml("style", choices.hub_overview.style.map((value) => [value, TH(`profile.customize.style.${value}`)]), used.size === 1 ? [...used][0] : "", TH("profile.customize.style.title"));
+  function stylesHtml(surface) {
+    const list = device === "phone" ? [] : styled(surface);
+    if (!list.length) return "";
+    const values = choices[surface].style;
+    const current = values.find((value) => list.every((block) => state(surface).style[block.key] === styleFor(surface, block.key, value)));
+    return segHtml("style", values.map((value) => [value, TH(`profile.customize.style.${value}`)]), current || "", TH("profile.customize.style.title"));
   }
 
-  const lookTabs = (name) => (name === "covers" ? ["watchlist", "history", "ratings", "collection"] : ["playback"]).filter((key) => blocks.hub_tabs.some((block) => block.key === key) && !layout.hidden("hub_tabs", key, "phone"));
+  const lookTabs = (name) => ({ covers: ["watchlist", "history", "ratings", "collection"], discover: ["discover"] }[name] || ["playback"]).filter((key) => blocks.hub_tabs.some((block) => block.key === key) && !layout.hidden("hub_tabs", key, "phone"));
+
+  const lookShown = (name) => name === "overview" || lookTabs(name).length > 0 || (name === "discover" && shown("hub_overview").some((block) => block.key === name));
 
   function renderLooks() {
     const saved = state("phone_look", "phone");
     if (!saved) return;
-    const text = { covers: "profile.customize.look.covers", playback: "profile.overview.continueWatching", overview: "profile.customize.look.overview" };
+    const text = { covers: "profile.customize.look.covers", playback: "profile.overview.continueWatching", overview: "profile.customize.look.overview", discover: "profile.discover.title" };
     const option = (value) => (/^\d$/.test(value) ? value : TH(value === "posters" ? "profile.customize.view.posters" : `profile.customize.style.${value}`));
-    lookHost.innerHTML = Object.entries(looks).filter(([name]) => name === "overview" || lookTabs(name).length).map(([name, values]) => segHtml(`look-${name}`, values.map((value) => [value, option(value)]), saved[name], TH(text[name]))).join("");
+    lookHost.innerHTML = Object.entries(looks).filter(([name]) => lookShown(name)).map(([name, values]) => segHtml(`look-${name}`, values.map((value) => [value, option(value)]), saved[name], TH(text[name]))).join("");
   }
 
   const shortcuts = () => window.CW?.PhoneNav?.current?.() || ["", "", ""];
@@ -244,23 +249,51 @@
     if (style === "posters") return some(4, (index) => `<span class="cw-cust-pv-cover">${image(index)}${bar(index)}</span>`);
     if (style === "compact") return `<span class="cw-cust-pv-rows" data-size="${block.key === "watchlist" ? "small" : "wide"}">${Array.from({ length: block.key === "watchlist" ? 4 : 6 }, (_, index) => `<span>${block.key === "airing" ? "" : items.length ? image(index % items.length) : "<i></i>"}${text}</span>`).join("")}</span>`;
     if (style === "artwork") {
-      const count = { continue: 4, upnext: 3, airing: 5, watchlist: 9 }[block.key];
+      const count = { continue: 4, upnext: 3, airing: 5, discover: 5, watchlist: 9 }[block.key];
       return Array.from({ length: count }, (_, index) => `<span>${items.length ? image(index % items.length) : "<i></i>"}${bar(index)}</span>`).join("");
     }
     if (view === "posters") return `<span class="cw-cust-pv-posters">${some({ small: 3, wide: 5, large: 8 }[size], image)}</span>`;
     if (size === "large") return some(4, (index) => `<span class="cw-cust-pv-card">${image(index)}</span>`);
     if (size) return `<span class="cw-cust-pv-rows" data-size="${size}">${some(size === "wide" ? 6 : 3, (index) => `<span>${image(index)}${text}</span>`)}</span>`;
     if (block.key === "continue") return some(4, (index) => `<span class="cw-cust-pv-card">${image(index)}<u><i style="width:${Math.round(items[index]?.progress ?? 55 - index * 10)}%"></i></u></span>`);
-    if (block.key === "upnext") return some(4, (index) => `<span class="cw-cust-pv-card">${image(index)}</span>`);
+    if (["upnext", "discover"].includes(block.key)) return some(4, (index) => `<span class="cw-cust-pv-card">${image(index)}</span>`);
     if (block.key === "airing") return `<span class="cw-cust-pv-day is-today">${image(0)}</span>${"<span class=\"cw-cust-pv-day\"></span>".repeat(7)}`;
     if (block.key === "watchlist") return `<span class="cw-cust-pv-poster">${image(0)}</span>${text}<span class="cw-cust-pv-fan">${some(4, image)}</span>`;
     if (block.key === "activity") return `<span class="cw-cust-pv-lines">${"<i></i>".repeat(4)}</span><span class="cw-cust-pv-fan">${some(4, image)}</span>`;
     return `<span class="cw-cust-pv-rows">${some(3, (index) => `<span>${image(index)}${text}</span>`)}</span>`;
   }
 
-  const styleOf = (block) => (device === "phone" ? (state("phone_look")?.overview === "posters" && state("hub_overview").style?.[block.key] ? "posters" : "default") : state("hub_overview").style?.[block.key] || "default");
+  function styleOf(block) {
+    if (device !== "phone") return state("hub_overview").style?.[block.key] || "default";
+    const look = state("phone_look");
+    if (look?.overview === "posters" && state("hub_overview", "desktop").style?.[block.key]) return "posters";
+    return block.key === "discover" ? look?.discover || "artwork" : "default";
+  }
+
   const previewBlock = (block, style = styleOf(block)) => ({ key: block.key, width: style === "artwork" ? "full" : block.width, html: `<span class="cw-cust-pv-name">${icon(block.icon)}<b>${TH(block.label)}</b></span><span class="cw-cust-pv-art" data-art="${esc(block.key)}" data-style="${style}">${previewArt(block, "", "", style)}</span>` });
+
+  function discoverArt(key, index) {
+    const from = (items) => (at) => (items?.length ? `<img src="${esc(items[(at + index) % items.length].src)}" alt="" decoding="async">` : "<i></i>");
+    const [wide, small] = [from(covers.discover), from(covers.titles)];
+    const some = (count, draw) => Array.from({ length: count }, (_, at) => draw(at)).join("");
+    const text = '<span class="cw-cust-pv-text"><i></i><i></i></span>';
+    const style = key === "spotlight" ? "artwork" : device === "phone" ? state("phone_look").discover : state("hub_discover").style[key];
+    if (style === "compact") return [style, `<span class="cw-cust-pv-rows" data-size="wide">${some(6, (at) => `<span>${small(at)}${text}</span>`)}</span>`];
+    if (style !== "artwork") return [style, some(4, (at) => `<span class="cw-cust-pv-card">${wide(at)}</span>`)];
+    const back = `<span class="cw-cust-pv-back">${wide(0)}</span>${text}`;
+    const row = (from, count) => `<span class="cw-cust-pv-row">${some(count, (at) => small(at + from))}</span>`;
+    return [style, {
+      spotlight: () => back + row(0, 4),
+      linked: () => back + row(1, 5),
+      trending: () => some(7, (at) => `<span><b>${at + 1}</b>${small(at)}</span>`),
+    }[key]?.() || some({ popular: 4, soon: 7 }[key] || 6, (at) => `<span>${(key === "soon" && (at || device === "phone")) || (key === "new" && at === 3) ? small(at) : wide(at)}</span>`)];
+  }
+
   function previewSection(surface, block, index) {
+    if (surface === "hub_discover") {
+      const [style, art] = discoverArt(block.key, index);
+      return { key: block.key, width: "full", html: `<span class="cw-cust-pv-name">${icon(block.icon)}<b>${TH(block.label)}</b></span><span class="cw-cust-pv-art" data-art="disc-${esc(block.key)}" data-style="${style}">${art}</span>` };
+    }
     const items = covers[surface === "hub_upnext" ? "upnext" : "continue"] || [];
     const item = (at) => items[(at + index) % (items.length || 1)];
     const image = (at) => (item(at) ? `<img src="${esc(item(at).src)}" alt="" decoding="async">` : "<i></i>");
@@ -427,7 +460,8 @@
     if (look) {
       void save({ phone: { phone_look: { [look]: button.getAttribute(`data-cust-look-${look}`) } } });
     } else if (button.dataset.custStyle) {
-      void save({ desktop: { hub_overview: { style: Object.fromEntries(styled().map((block) => [block.key, button.dataset.custStyle])) } } });
+      const surface = PARTS[opened()];
+      void save({ desktop: { [surface]: { style: Object.fromEntries(styled(surface).map((block) => [block.key, styleFor(surface, block.key, button.dataset.custStyle)])) } } });
     } else if (button.dataset.custDevice) {
       device = button.dataset.custDevice;
       trying = "";

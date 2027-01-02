@@ -34,9 +34,9 @@ def test_one_change_keeps_everything_else():
     saved = merge_layout(saved, {"desktop": {"hub_overview": {"order": moved}}})
     saved = merge_layout(saved, {"phone": {"phone_nav": {"shortcuts": ["history"]}}})
     saved = merge_layout(saved, {"phone": {"phone_nav": {"labels": "both"}}})
-    assert saved == {"desktop": {"hub_overview": {"order": moved, "hidden": ["ratings"]}}, "phone": {"phone_nav": {"shortcuts": ["history", "", ""], "labels": "both"}}}
+    assert saved == {"desktop": {"hub_overview": {"order": moved, "hidden": ["ratings"], "seen": ["discover"]}}, "phone": {"phone_nav": {"shortcuts": ["history", "", ""], "labels": "both"}}}
     saved = merge_layout(saved, {"desktop": {"hub_overview": {"order": surface_keys("hub_overview")}}})
-    assert saved["desktop"]["hub_overview"] == {"hidden": ["ratings"]}
+    assert saved["desktop"]["hub_overview"] == {"hidden": ["ratings"], "seen": ["discover"]}
     assert merge_layout(saved, "broken") == saved
 
 
@@ -57,6 +57,34 @@ def test_ready_made_layouts_only_use_existing_blocks():
 def test_blocks_follow_permissions_and_app_switches():
     keys = [block.key for block in available_blocks("hub_overview", {"watchlist": True}, {"show_latest_ratings_widget": False})]
     assert keys == ["upnext", "airing", "watchlist", "activity", "history", "scrobble"]
+
+
+def test_discover_needs_its_permission():
+    assert "discover" in [block.key for block in available_blocks("hub_tabs", {"discover": True}, {})]
+    assert "discover" in [block.key for block in available_blocks("hub_overview", {"discover": True}, {})]
+    assert [block.key for block in available_blocks("hub_discover", {"discover": True}, {})] == ["spotlight", "new", "linked", "trending", "popular", "soon"]
+    assert available_blocks("hub_discover", {}, {}) == []
+
+
+@pytest.mark.parametrize("saved", [{"hidden": ["ratings"]}, {"order": ["ratings", "continue"]}])
+def test_the_discover_row_stays_off_in_a_layout_someone_made_before(saved):
+    layout = clean_layout({"desktop": {"hub_overview": saved}})
+    resolved = resolved_layout(layout)
+    assert "discover" in resolved["desktop"]["hub_overview"]["hidden"]
+    assert resolved["phone"]["hub_overview"]["hidden"] == []
+    assert "discover" not in resolved["desktop"]["hub_tabs"]["hidden"]
+    hidden = [key for key in resolved["desktop"]["hub_overview"]["hidden"] if key != "discover"]
+    layout = merge_layout(layout, {"desktop": {"hub_overview": {"hidden": [*hidden, "history"]}}})
+    assert "discover" not in resolved_layout(layout)["desktop"]["hub_overview"]["hidden"]
+    assert clean_layout(layout) == layout
+
+
+def test_a_first_change_or_only_a_style_keeps_the_discover_row():
+    for change in ({"hidden": ["ratings"]}, {"order": ["ratings", "continue"]}, {"style": {"continue": "compact"}}):
+        layout = merge_layout({}, {"desktop": {"hub_overview": change}})
+        assert "discover" not in resolved_layout(layout)["desktop"]["hub_overview"]["hidden"]
+    layout = merge_layout({"desktop": {"hub_overview": {"hidden": ["ratings"]}}}, {"desktop": {"hub_overview": resolved_layout({})["defaults"]["hub_overview"]}})
+    assert resolved_layout(layout)["desktop"]["hub_overview"] == resolved_layout({})["desktop"]["hub_overview"]
 
 
 def test_hidden_tabs_from_before_are_taken_over():
@@ -100,8 +128,9 @@ def test_tab_sections_follow_the_playback_permission():
 
 def test_styles_only_keep_known_values_and_start_at_the_default():
     default = resolved_layout({})
-    assert default["desktop"]["hub_overview"]["style"] == {key: "default" for key in ("continue", "upnext", "airing", "watchlist")}
-    assert default["phone"]["phone_look"] == {"covers": "2", "playback": "default", "overview": "default"}
+    assert default["desktop"]["hub_overview"]["style"] == {"continue": "default", "upnext": "default", "airing": "default", "discover": "artwork", "watchlist": "default"}
+    assert set(default["desktop"]["hub_discover"]["style"].values()) == {"artwork"}
+    assert default["phone"]["phone_look"] == {"covers": "2", "playback": "default", "overview": "default", "discover": "artwork"}
     assert ui_layout.phone_look_tokens(default) == ""
     saved = clean_layout({"desktop": {"hub_overview": {"style": {"continue": "artwork", "upnext": "huge", "airing": "default", "ratings": "compact"}}}})
     assert saved == {"desktop": {"hub_overview": {"style": {"continue": "artwork"}}}}

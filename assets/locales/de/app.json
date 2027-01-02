@@ -816,13 +816,7 @@
       "watchedAgo": "Gesehen {{time}}",
       "trendingTitle": "Diese Woche angesagt",
       "trendingNote": "Noch nichts auf der Merkliste · Angesagt auf TMDB",
-      "trendingMovies": "Filme",
-      "trendingShows": "Serien",
-      "trendingType": "Art der angesagten Titel",
-      "showTrending": "Angesagte Titel anzeigen",
-      "showActivity": "Letzte Aktivität anzeigen",
-      "addTitleWatchlist": "{{title}} zur Merkliste hinzufügen",
-      "trendingUnavailable": "Angesagte Titel sind gerade nicht verfügbar."
+      "addTitleWatchlist": "{{title}} zur Merkliste hinzufügen"
     },
     "collection": {
       "title": "Sammlungen",
@@ -1863,6 +1857,23 @@
       "servers": "Titel zählen, die ein Medienserver nicht hat",
       "group": "Titel in Gruppen anzeigen",
       "saved": "Gespeichert. Der Vergleich nutzt deine Einstellungen."
+    },
+    "discover": {
+      "title": "Entdecken",
+      "spotlight": "Highlights",
+      "new": "Neu für dich",
+      "newReleases": "Neuerscheinungen",
+      "because": "Weil du das gesehen hast",
+      "becauseTitle": "Weil du {{title}} gesehen hast",
+      "popular": "Beliebt",
+      "soon": "Demnächst",
+      "notInterested": "Kein Interesse",
+      "hiddenDone": "{{title}} wird nicht mehr angezeigt",
+      "hiddenCount": "Kein Interesse · {{count}}",
+      "putBack": "Zurückholen",
+      "nothingHidden": "Hier ist nichts",
+      "nothing": "Gerade gibt es nichts zu entdecken",
+      "unavailable": "TMDB antwortet gerade nicht"
     },
     "customize": {
       "title": "Anpassen",

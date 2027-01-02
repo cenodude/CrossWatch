@@ -636,6 +636,15 @@ def _hub_block_menu(label: str) -> str:
     return f'<button class="cw-hub-block-menu" type="button" data-hub-block-menu aria-haspopup="menu" aria-expanded="false" data-block-name="[[t:{label}]]" title="{name}" aria-label="{name}"><span class="material-symbols-rounded" aria-hidden="true">more_horiz</span></button>'
 
 
+_DISCOVER_PANEL = """  <section id="profile-panel-discover" class="cw-profile-panel cw-disc" aria-labelledby="profile-tab-discover">
+    <div class="cw-hub-records cw-disc-bar"><div class="cw-hub-records-chips" data-disc-types role="group" aria-label="[[t:tracker.filters.type]]"></div></div>
+    <div id="profile-discover-rows" class="cw-disc-rows"></div>
+    <div data-disc-none hidden></div>
+    <button class="cw-disc-gone" type="button" data-disc-hidden hidden><span class="material-symbols-rounded" aria-hidden="true">thumb_down</span><span></span></button>
+  </section>
+"""
+
+
 def _profile_origin_dialog() -> str:
     return """  <dialog id="profile-origin-dialog" class="cw-hub-tool-dialog" aria-labelledby="profile-origin-title">
     <form method="dialog" class="cw-tool">
@@ -3244,8 +3253,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 """ if preferences_allowed else ""
     from cw_platform.config_base import load_config
 
-    widget_switches = (load_config() or {}).get("ui") or {}
-    customize_perms = {**perms, "sync": bool(perms.get("dashboard")) and bool(perms.get("write"))}
+    config = load_config() or {}
+    widget_switches = config.get("ui") or {}
+    discover_allowed = bool(str((config.get("tmdb") or {}).get("api_key") or "").strip())
+    customize_perms = {**perms, "discover": discover_allowed, "sync": bool(perms.get("dashboard")) and bool(perms.get("write"))}
     customize_page = '<div class="cw-cust-choice" role="group" aria-label="[[t:profile.customize.page]]"><button type="button" data-cust-page="hub" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">bar_chart</span><span>[[t:navigation.tabs.hub]]</span></button><button type="button" data-cust-page="sync" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">sync</span><span>[[t:navigation.tabs.main]]</span></button></div>' if customize_perms["sync"] else ""
     customize_sync = """
               <section id="customize-sync" aria-labelledby="customize-sync-title" data-cust-for="sync" data-cust-on="phone" hidden><h3 id="customize-sync-title">[[t:navigation.tabs.main]]</h3><ol data-cust-list="sync_phone"></ol></section>
@@ -3373,6 +3384,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     playback_tab = f'    <button id="profile-tab-playback" type="button" data-profile-tab="playback"{tab_attrs("playback")}><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span class="cw-tab-full" data-tab-label>[[t:profile.overview.continueWatching]]</span><span class="cw-tab-short">[[t:profile.tabs.continueShort]]</span></button>' if playback_allowed else ""
     playback_panel = _profile_playback_panel() if playback_allowed else ""
     upnext_panel = _profile_upnext_panel()
+    discover_tab = f'    <button id="profile-tab-discover" type="button" data-profile-tab="discover"{tab_attrs("discover")}><span class="material-symbols-rounded" aria-hidden="true">explore</span><span data-tab-label>[[t:profile.discover.title]]</span></button>' if discover_allowed else ""
+    discover_row = f"""    <article class="cw-hub-section cw-hub-discover" {block("discover")}>
+      <div class="cw-hub-section-head"><h2 data-disc-heading>[[t:profile.discover.new]]</h2><span class="cw-hub-section-actions"><a href="/hub#discover">[[t:profile.discover.title]]</a>{_hub_block_menu("profile.discover.title")}</span></div>
+      <div id="profile-discover-row"></div>
+    </article>
+""" if discover_allowed else ""
+    discover_panel = _DISCOVER_PANEL if discover_allowed else ""
     watchlist_allowed = bool(perms.get("watchlist"))
     watchlist_tab = f'    <button id="profile-tab-watchlist" type="button" data-profile-tab="watchlist"{tab_attrs("watchlist")}><span class="material-symbols-rounded" aria-hidden="true">bookmark</span><span data-tab-label>[[t:common.media.watchlist]]</span></button>' if watchlist_allowed else ""
     watchlist_panel = _profile_timeline_panel(
@@ -3455,6 +3473,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
   <div class="cw-hub-tabbar">
   <div class="cw-profile-tabs" role="tablist" aria-label="[[t:profile.tabs.label]]">
     <button id="profile-tab-overview" class="active" type="button" data-profile-tab="overview"><span class="material-symbols-rounded" aria-hidden="true">space_dashboard</span><span data-tab-label>[[t:profile.tabs.overview]]</span></button>
+{discover_tab}
     <button id="profile-tab-upnext" type="button" data-profile-tab="upnext"{tab_attrs("upnext")}><span class="material-symbols-rounded" aria-hidden="true">queue_play_next</span><span data-tab-label>[[t:profile.upNext.title]]</span></button>
 {playback_tab}
 {watchlist_tab}
@@ -3489,21 +3508,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       <div id="profile-airing-days" class="trk-calendar" role="region" aria-label="[[t:profile.overview.upcoming30]]" tabindex="0"></div>
       <p id="profile-airing-notice" role="status" hidden></p>
     </article>
-      <article class="cw-hub-section cw-hub-panel" {block("watchlist")}>
+{discover_row}      <article class="cw-hub-section cw-hub-panel" {block("watchlist")}>
         <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">bookmark</span><span class="cw-hub-title-full">[[t:profile.overview.recentWatchlist]]</span><span class="cw-hub-title-short">[[t:common.media.watchlist]]</span></h2><span class="cw-hub-section-actions"><a href="{watchlist_href}">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></a>{_hub_block_menu("common.media.watchlist")}</span></div>
         <div id="profile-watchlist"></div>
       </article>
-      <article id="profile-side-flip" class="cw-hub-section cw-hub-flip" {block("activity")} data-face="activity">
-        <div class="cw-hub-flip-turn">
-          <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-front" aria-label="[[t:profile.overview.recentActivity]]">
-            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button><button class="cw-hub-flip-toggle" type="button" data-hub-flip="trending" aria-label="[[t:profile.overview.showTrending]]" title="[[t:profile.overview.showTrending]]" hidden><span class="material-symbols-rounded" aria-hidden="true">flip</span></button>{_hub_block_menu("profile.overview.recentActivity")}</span></div>
-            <div id="profile-activity" class="cw-hub-trending"></div>
-          </section>
-          <section class="cw-hub-panel cw-hub-flip-face cw-hub-flip-back" aria-label="[[t:profile.overview.trendingTitle]]" aria-hidden="true" inert>
-            <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">trending_up</span>[[t:profile.overview.trendingTitle]]</h2><span class="cw-hub-section-actions"><span class="cw-hub-trend-types" role="group" aria-label="[[t:profile.overview.trendingType]]"><button type="button" data-trend-type="movie" aria-pressed="true">[[t:profile.overview.trendingMovies]]</button><button type="button" data-trend-type="show" aria-pressed="false">[[t:profile.overview.trendingShows]]</button></span><button class="cw-hub-flip-toggle" type="button" data-hub-flip="activity" aria-label="[[t:profile.overview.showActivity]]" title="[[t:profile.overview.showActivity]]"><span class="material-symbols-rounded" aria-hidden="true">flip</span></button>{_hub_block_menu("profile.overview.recentActivity")}</span></div>
-            <div id="profile-trending" class="cw-hub-trending" aria-live="polite"></div>
-          </section>
-        </div>
+      <article id="profile-activity-card" class="cw-hub-section cw-hub-panel" {block("activity")}>
+        <div class="cw-hub-section-head"><h2><span class="material-symbols-rounded cw-hub-section-icon" aria-hidden="true">layers</span>[[t:profile.overview.recentActivity]]</h2><span class="cw-hub-section-actions"><button id="profile-activity-view-all" type="button">[[t:common.actions.viewAll]]<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></button>{_hub_block_menu("profile.overview.recentActivity")}</span></div>
+        <div id="profile-activity"></div>
       </article>
     <article id="recent-history-widget" class="cw-dash-widget cw-dash-widget--history{widget_off("history")}" {block("history")}>
       <div class="cw-dash-widget-head">
@@ -3624,6 +3635,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       </div>
     </div>
 {collection_bulk}  </section>
+{discover_panel}
 {upnext_panel}
 {history_panel}
 {ratings_panel}
@@ -3794,9 +3806,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-compare.js?v=__CW_VERSION__" defer></script>
+<script src="/assets/js/hub-discover.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else '<script src="/assets/js/item-actions.js?v=__CW_VERSION__" defer></script>'
-    if standalone:
-        for name in ("hub-side", "hub-compare"):
+    for name in ("hub-side", "hub-compare", "hub-discover"):
+        if standalone or (name == "hub-discover" and not discover_allowed):
             media_scripts = media_scripts.replace(f'<script src="/assets/js/{name}.js?v=__CW_VERSION__" defer></script>\n', "")
     html = f"""<!DOCTYPE html>
 <html lang="en" data-cw-role="{role}" data-cw-page="{page_name}" data-cw-perm-dashboard="{dashboard}" data-cw-perm-watchlist="{watchlist}" data-cw-perm-playback="{playback}" data-cw-perm-write="{write}" data-cw-profile-id="{profile_id}">

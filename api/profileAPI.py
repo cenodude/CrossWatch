@@ -69,6 +69,7 @@ from cw_platform.profile_preferences import WIDGET_DISPLAY_KEYS, display_timezon
 from cw_platform.ui_layout import merge_layout, resolved_layout
 from cw_platform.user_profile_avatars import profile_avatar_url
 from cw_platform.provider_instances import (
+    DEFAULT_OVERVIEW_SCOPE,
     get_provider_block,
     instance_display_label,
     instances_for_user_profile,
@@ -1903,6 +1904,9 @@ def forget_profile_indexes(profile_id: str) -> None:
         snapshot = list(_INDEX_WARM_REQUESTS.items()) if gone and _INDEX_WARM_STATE["enabled"] else None
     if snapshot is not None:
         _save_index_warm(snapshot)
+    from cw_platform.local_db import discover
+
+    discover.forget(CONFIG_DIR, wanted)
     profile_history.drop_profile_indexes(wanted)
     with _COLLECTION_CACHE_LOCK:
         for key in [key for key in _COLLECTION_INDEXES if key and key[0] == wanted]:
@@ -2949,6 +2953,135 @@ def api_profile_compare_left_out(request: Request, payload: dict[str, Any] = Bod
     except compare_store.CompareError:
         return _json_error("too_many_titles", 400)
     return JSONResponse({"ok": True, "count": len(added), "keys": added}, headers={"Cache-Control": "no-store"})
+
+
+_DISCOVER_LOCK = threading.Lock()
+_DISCOVER_TOKEN = re.compile(r"(movie|show):[1-9][0-9]{0,9}")
+
+
+def _discover_scope(request: Request, user_profile: str) -> tuple[dict[str, Any], str, bool] | JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    watchlist = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+    return cfg, str(effective_user_profile_id(cfg, token, user_profile) or "").strip(), watchlist
+
+
+def _discover_owner(profile_id: str) -> str:
+    return profile_id or DEFAULT_OVERVIEW_SCOPE
+
+
+def _discover_key(cfg: dict[str, Any]) -> bool:
+    return bool(str((cfg.get("tmdb") or {}).get("api_key") or "").strip())
+
+
+def _discover_known(cfg: dict[str, Any], profile_id: str, sources: tuple[str, ...]) -> Callable[[list[str]], set[str]]:
+    from services import recommendations
+
+    found = [index for index in (_search_history_index(cfg, profile_id, source) for source in sources) if index is not None]
+    return lambda tokens: {token for index in found for token in recommendations.known_tokens(profile_history._store(index), tokens)}
+
+
+@router.get("/discover")
+def api_profile_discover(request: Request, user_profile: str = Query("")) -> JSONResponse:
+    from cw_platform.local_db import discover as discover_store
+    from services import hub_discover
+
+    scope = _discover_scope(request, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    cfg, profile_id, watchlist = scope
+    if not _discover_key(cfg):
+        return JSONResponse({"ok": True, "available": False}, headers={"Cache-Control": "no-store"})
+    hidden = discover_store.hidden(CONFIG_DIR, _discover_owner(profile_id))
+    with hub_discover.Feed(cfg, hub_discover.today()) as feed:
+        body = hub_discover.lists(feed, {item["token"] for item in hidden}, _discover_known(cfg, profile_id, ("synced", "scrobble")))
+    for kind in ("movie", "show"):
+        rows = [item for items in body.values() for item in items if item["type"] == kind]
+        marks = build_title_marks(cfg, profile_id, kind, list(dict.fromkeys(int(item["tmdb"]) for item in rows)), watchlist=watchlist) if rows else {}
+        for item in rows:
+            found = marks.get(item["tmdb"]) or {}
+            item.update({name: True for name, key in (("watched", "history"), ("listed", "watchlist")) if found.get(key)})
+    return JSONResponse({"ok": True, "available": True, **body, "hidden": len(hidden)}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/discover/picks")
+def api_profile_discover_picks(request: Request, refresh: bool = Query(False), user_profile: str = Query("")) -> JSONResponse:
+    from cw_platform.local_db import discover as discover_store
+    from services import hub_discover, recommendations
+    from services.request_servers import marks as title_marks
+
+    scope = _discover_scope(request, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    cfg, profile_id, watchlist = scope
+    if not _discover_key(cfg):
+        return JSONResponse({"ok": True, "available": False}, headers={"Cache-Control": "no-store"})
+    hidden = {item["token"] for item in discover_store.hidden(CONFIG_DIR, _discover_owner(profile_id))}
+    with hub_discover.Feed(cfg, hub_discover.today()) as feed:
+        fresh, stamp = feed.fresh()
+        sources = ("synced", "scrobble", "ratings", *(("watchlist",) if watchlist else ()))
+
+        parts = (hub_discover.SCHEMA, feed.today.isoformat(), feed.language, stamp, sorted(hidden), watchlist, title_marks.signal(cfg, profile_id))
+        wanted = hashlib.sha256(repr(parts).encode()).hexdigest()
+
+        def reply(body: dict[str, Any], stale: bool) -> JSONResponse:
+            gone = hidden | _discover_known(cfg, profile_id, sources)(hub_discover.tokens(body)) if stale else set()
+            return JSONResponse({"ok": True, "available": True, **hub_discover.without(body, gone), "stale": stale}, headers={"Cache-Control": "no-store"})
+
+        saved = discover_store.saved(CONFIG_DIR, profile_id)
+        if saved and (saved[0] == wanted or not refresh or not any(fresh.values())):
+            return reply(saved[1], saved[0] != wanted)
+        if not any(fresh.values()):
+            return reply({"personal": False, "new": [], "linked": []}, False)
+        with _DISCOVER_LOCK:
+            saved = discover_store.saved(CONFIG_DIR, profile_id)
+            if saved and saved[0] == wanted:
+                return reply(saved[1], False)
+            plays = ("synced", "scrobble")
+            found = {source: _profile_history_index(cfg, profile_id, source, remember=source in plays, settle=source in plays) for source in sources}
+            stores = {source: profile_history._store(index) for source, (index, _version) in found.items()}
+            history = stores["synced"] if hub_discover.titles(stores["synced"]) else stores["scrobble"]
+            now = time.time()
+            liked = recommendations.tastes(history, now, ratings=stores["ratings"], watchlist=stores.get("watchlist"), dropped=set(title_marks.dropped_tokens(cfg, profile_id)))
+            body = hub_discover.picks(feed, fresh, liked, now, hidden=hidden,
+                                      known=lambda tokens: {token for store in stores.values() for token in recommendations.known_tokens(store, tokens)})
+            settling = any(version.startswith("settling:") for _index, version in found.values())
+            discover_store.save(CONFIG_DIR, profile_id, "" if settling else wanted, body)
+        return reply(body, False)
+
+
+@router.get("/discover/hidden")
+def api_profile_discover_hidden(request: Request, user_profile: str = Query("")) -> JSONResponse:
+    from cw_platform.local_db import discover as discover_store
+
+    scope = _discover_scope(request, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    items = [{"type": item["token"].partition(":")[0], "tmdb": item["token"].partition(":")[2], "title": item["title"], "year": item["year"]}
+             for item in discover_store.hidden(CONFIG_DIR, _discover_owner(scope[1]))]
+    return JSONResponse({"ok": True, "items": items}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/discover/hidden")
+def api_profile_discover_hide(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    from cw_platform.local_db import discover as discover_store
+
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    scope, own = _discover_scope(request, user_profile), _discover_scope(request, "")
+    if isinstance(scope, JSONResponse):
+        return scope
+    if isinstance(own, JSONResponse) or _discover_owner(scope[1]) != _discover_owner(own[1]):
+        return _json_error("profile_scope_denied", 403)
+    token = f"{payload.get('type')}:{payload.get('tmdb')}"
+    if not _DISCOVER_TOKEN.fullmatch(token) or not isinstance(payload.get("hidden"), bool):
+        return _json_error("invalid_request", 400)
+    year = payload.get("year")
+    title = " ".join(str(payload.get("title") or "").split())[:200]
+    discover_store.set_hidden(CONFIG_DIR, _discover_owner(scope[1]), token, payload["hidden"], title, year if isinstance(year, int) and not isinstance(year, bool) else 0)
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 _SEARCH_SOURCES = (("synced", "history"), ("watchlist", "watchlist"), ("ratings", "ratings"))

@@ -816,13 +816,7 @@
       "watchedAgo": "{{time}}观看",
       "trendingTitle": "本周热门",
       "trendingNote": "待看清单还是空的 · TMDB 热门",
-      "trendingMovies": "电影",
-      "trendingShows": "剧集",
-      "trendingType": "热门类型",
-      "showTrending": "显示热门作品",
-      "showActivity": "显示最近活动",
-      "addTitleWatchlist": "将 {{title}} 加入待看清单",
-      "trendingUnavailable": "暂时无法获取热门作品。"
+      "addTitleWatchlist": "将 {{title}} 加入待看清单"
     },
     "collection": {
       "title": "收藏",
@@ -1863,6 +1857,23 @@
       "servers": "计入媒体服务器没有的作品",
       "group": "分组显示作品",
       "saved": "已保存。对比将使用你的设置。"
+    },
+    "discover": {
+      "title": "发现",
+      "spotlight": "精选",
+      "new": "为你推荐的新作",
+      "newReleases": "新上映",
+      "because": "因为你看过",
+      "becauseTitle": "因为你看过《{{title}}》",
+      "popular": "热门",
+      "soon": "即将上映",
+      "notInterested": "不感兴趣",
+      "hiddenDone": "不再显示《{{title}}》",
+      "hiddenCount": "不感兴趣 · {{count}}",
+      "putBack": "恢复",
+      "nothingHidden": "这里没有内容",
+      "nothing": "目前没有可发现的内容",
+      "unavailable": "TMDB 暂时没有响应"
     },
     "customize": {
       "title": "自定义",

@@ -1,6 +1,6 @@
 # services/request_servers/marks.py
 # CrossWatch - What a profile watched, rated, wants and dropped, for the Library tab
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import contextvars
@@ -57,7 +57,7 @@ def _token(kind: str, name: str, value: str) -> str:
     return f"{kind}:{value}" if name == "tmdb" else f"{kind}:{name}:{value}"
 
 
-def _dropped(cfg: dict[str, Any], profile: str) -> Iterator[str]:
+def dropped_tokens(cfg: dict[str, Any], profile: str) -> Iterator[str]:
     from cw_platform.tracker_store import TrackerUnreadable
     from services import hub_tracker
 
@@ -94,7 +94,7 @@ def _rows(cfg: dict[str, Any], profile: str, viewer: Viewer) -> Iterator[request
         yield str(token), 0, 0, float(rating or 0), 0, 0
     for (token,) in scan("watchlist", _WANTED):
         yield str(token), 0, 0, 0.0, 1, 0
-    for token in _dropped(cfg, profile):
+    for token in dropped_tokens(cfg, profile):
         yield token, 0, 0, 0.0, 0, 1
 
 

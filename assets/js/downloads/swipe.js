@@ -1,6 +1,6 @@
 /* assets/js/downloads/swipe.js */
 /* CrossWatch - Swipe the large artwork card to the next title */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 export function wireStageSwipe(root, move, signal) {
   let swipe = null;
@@ -12,7 +12,7 @@ export function wireStageSwipe(root, move, signal) {
   root.addEventListener("touchstart", (event) => {
     end();
     const card = event.target.closest?.("[data-no-swipe]");
-    if (card?.matches(".dlc-stage") && window.CW?.MobileUI?.mobile?.() && event.touches.length === 1) swipe = { card, x: event.touches[0].clientX, y: event.touches[0].clientY, dx: 0, on: false };
+    if (card?.matches(".dlc-stage,.cw-disc-stage") && window.CW?.MobileUI?.mobile?.() && event.touches.length === 1) swipe = { card, x: event.touches[0].clientX, y: event.touches[0].clientY, dx: 0, on: false };
   }, { passive: true, signal });
   root.addEventListener("touchmove", (event) => {
     if (!swipe || event.touches.length !== 1) return;

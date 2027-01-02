@@ -6,8 +6,8 @@
   const root = document.documentElement;
   const phone = window.matchMedia("(max-width:760px)");
   const HOSTS = { hub_overview: ".cw-hub-blocks", hub_tabs: ".cw-profile-tabs", sync_widgets: ".cw-dashboard-widgets" };
-  const SCROLLERS = ".trk-calendar,#profile-progress,#profile-upnext-row,.cw-hub-spot-rail";
-  const LOOKS = { covers: "2", playback: "default", overview: "default" };
+  const SCROLLERS = ".trk-calendar,#profile-progress,#profile-upnext-row,#profile-discover-row,.cw-hub-spot-rail";
+  const LOOKS = { covers: "2", playback: "default", overview: "default", discover: "artwork" };
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const read = () => {
     try { return JSON.parse(root.dataset.cwLayout || "null"); } catch { return null; }
@@ -23,8 +23,8 @@
   const hidden = (surface, key, name = device()) => !!get(name, surface)?.hidden?.includes(key);
   const order = (surface, name = device()) => [...(get(name, surface)?.order || [])];
   const defaults = (surface) => clone(layout?.defaults?.[surface] || {});
-  const style = (key) => (device() === "desktop" && layout?.desktop?.hub_overview?.style?.[key]) || "default";
   const look = (name) => (device() === "phone" && layout?.phone?.phone_look?.[name]) || LOOKS[name];
+  const style = (key, surface = "hub_overview") => (device() === "desktop" ? layout?.desktop?.[surface]?.style?.[key] || layout?.defaults?.[surface]?.style?.[key] : surface === "hub_discover" || key === "discover" ? look("discover") : "") || "default";
   const isMap = (value) => !!value && typeof value === "object" && !Array.isArray(value);
   const isSet = (path) => !!layout?.set?.includes(path);
 

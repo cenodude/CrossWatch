@@ -816,13 +816,7 @@
       "watchedAgo": "Gekeken {{time}}",
       "trendingTitle": "Populair deze week",
       "trendingNote": "Nog geen items op je watchlist · Populair op TMDB",
-      "trendingMovies": "Films",
-      "trendingShows": "Series",
-      "trendingType": "Soort populaire titels",
-      "showTrending": "Populaire titels tonen",
-      "showActivity": "Recente activiteit tonen",
-      "addTitleWatchlist": "{{title}} aan watchlist toevoegen",
-      "trendingUnavailable": "Populaire titels zijn nu niet beschikbaar."
+      "addTitleWatchlist": "{{title}} aan watchlist toevoegen"
     },
     "collection": {
       "title": "Collecties",
@@ -1863,6 +1857,23 @@
       "servers": "Titels meetellen die een mediaserver niet heeft",
       "group": "Titels in groepen tonen",
       "saved": "Opgeslagen. Vergelijken gebruikt je instellingen."
+    },
+    "discover": {
+      "title": "Ontdekken",
+      "spotlight": "Uitgelicht",
+      "new": "Nieuw voor jou",
+      "newReleases": "Nieuw uitgebracht",
+      "because": "Omdat je dit keek",
+      "becauseTitle": "Omdat je {{title}} keek",
+      "popular": "Populair",
+      "soon": "Binnenkort",
+      "notInterested": "Geen interesse",
+      "hiddenDone": "{{title}} wordt niet meer getoond",
+      "hiddenCount": "Geen interesse · {{count}}",
+      "putBack": "Terugzetten",
+      "nothingHidden": "Hier staat niets",
+      "nothing": "Er is nu niets te ontdekken",
+      "unavailable": "TMDB reageert nu niet"
     },
     "customize": {
       "title": "Aanpassen",

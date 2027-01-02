@@ -24,6 +24,7 @@ const NAV_PAGES = [
 ];
 const HUB_TABS = [
   ["overview", "space_dashboard", "profile.tabs.overview", ""],
+  ["discover", "explore", "profile.discover.title", ""],
   ["watchlist", "bookmark", "common.media.watchlist", "watchlist"],
   ["history", "history", "profile.history.title", ""],
   ["ratings", "star", "profile.ratings.title", ""],
@@ -208,7 +209,7 @@ function collectPages(out) {
   const hub = T("navigation.tabs.hub");
   for (const [key, glyph, label, perm] of HUB_TABS) {
     if (perm && permOff(perm)) continue;
-    const button = onHub() ? document.querySelector(`[data-profile-tab="${key}"]`) : true;
+    const button = onHub() ? document.querySelector(`[data-profile-tab="${key}"]`) : key !== "discover";
     if (!button || button.hidden) continue;
     out.push({ id: `hub:${key}`, group: "pages", icon: glyph, label: T(label), sub: hub, run: () => goHub(key) });
   }
