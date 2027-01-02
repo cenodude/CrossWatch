@@ -1,6 +1,6 @@
 /* assets/js/modals/setup-wizard/index.js */
 /* CrossWatch - setup wizard modal component */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
@@ -95,6 +95,8 @@ export default {
     const resetRequired = !!props.auth_reset_required;
     const state = {
       step: resetRequired ? "credentials" : "intro",
+      needsCode: window.__cwAuthBootstrapState?.status?.setup_required !== false,
+      setupCode: "",
       username: "admin",
       password: "",
       password2: "",
@@ -118,6 +120,8 @@ export default {
 
       try {
         await saveRequiredAppAuth({
+          setupCode: state.setupCode,
+          needsCode: state.needsCode,
           username: state.username,
           password: state.password,
         });
@@ -177,7 +181,7 @@ export default {
       hostEl.querySelector('[data-x="next"]')?.addEventListener("click", () => {
         state.step = "credentials";
         render();
-        hostEl.querySelector("#sw-auth-user")?.focus({preventScroll: true});
+        hostEl.querySelector(state.needsCode ? "#sw-auth-code" : "#sw-auth-user")?.focus({preventScroll: true});
       });
     }
 
@@ -241,8 +245,10 @@ export default {
         });
         wrap.append(toggle);
       }
-      const usernameInput = hostEl.querySelector("#sw-auth-user");
-      if (usernameInput) usernameInput.disabled = state.saving;
+      for (const id of ["sw-auth-code", "sw-auth-user"]) {
+        const input = hostEl.querySelector(`#${id}`);
+        if (input) input.disabled = state.saving;
+      }
       hostEl.querySelector("#sw-auth-error")?.setAttribute("role", "alert");
       const saveBtn = hostEl.querySelector('[data-x="save"]');
       const submitError = state.error;

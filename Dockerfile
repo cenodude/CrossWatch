@@ -66,6 +66,7 @@ RUN python -m compileall -q -j 0 /app
 ARG APP_VERSION=v0.0.0
 ENV APP_VERSION=${APP_VERSION}
 RUN printf '%s' "${APP_VERSION}" > /app/VERSION && chmod 0444 /app/VERSION
+RUN python -m cw_platform.build_files && chmod 0444 /app/.build-files.json
 ENV RUNTIME_DIR=/config \
     WEB_HOST=0.0.0.0 \
     WEB_PORT=8787 \

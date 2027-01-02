@@ -2230,7 +2230,11 @@
       "mismatch": "Passwörter stimmen nicht überein.",
       "enterPassword": "Passwort eingeben",
       "confirm": "Passwort bestätigen",
-      "repeat": "Passwort wiederholen"
+      "repeat": "Passwort wiederholen",
+      "code": "Einrichtungscode",
+      "codeWhere": "Du findest diesen Code im Container-Protokoll: docker logs crosswatch",
+      "codeRequired": "Einrichtungscode ist erforderlich.",
+      "codeWrong": "Dieser Einrichtungscode stimmt nicht. Nimm den neuesten Code aus dem Container-Protokoll."
     }
   },
   "about": {

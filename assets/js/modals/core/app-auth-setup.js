@@ -30,6 +30,7 @@ async function _postJson(url, body) {
     body: JSON.stringify(body || {}),
   });
   const data = await _readJson(res);
+  if (["setup_code_required", "setup_code_invalid"].includes(data?.code)) throw new Error(T("auth.setup.codeWrong"));
   if (!res.ok || (data && data.ok === false)) {
     throw new Error((data && (data.error || data.message)) || `HTTP ${res.status}`);
   }
@@ -66,9 +67,11 @@ export function hasEnabledAppAuth(status) {
 
 export function syncAppAuthState(root, state) {
   if (!root || !state) return state;
+  const codeEl = root.querySelector('[data-field="setupCode"]');
   const usernameEl = root.querySelector('[data-field="username"]');
   const passwordEl = root.querySelector('[data-field="password"]');
   const password2El = root.querySelector('[data-field="password2"]');
+  if (codeEl) state.setupCode = codeEl.value;
   if (usernameEl) state.username = usernameEl.value;
   if (passwordEl) state.password = passwordEl.value;
   if (password2El) state.password2 = password2El.value;
@@ -76,6 +79,7 @@ export function syncAppAuthState(root, state) {
 }
 
 export function validateAppAuthState(state) {
+  if (state?.needsCode !== false && !String(state?.setupCode || "").trim()) return T("auth.setup.codeRequired");
   if (!String(state?.username || "").trim()) return T("auth.setup.usernameRequired");
   if (!String(state?.password || "")) return T("auth.setup.passwordRequired");
   if (String(state?.password || "").length < MIN_PASSWORD_LENGTH) return T("auth.setup.minLength", {count: MIN_PASSWORD_LENGTH});
@@ -106,7 +110,7 @@ export function wireLiveAppAuthValidation(root, state, errorId = "", saveBtn = n
     errEl.classList.toggle("show", !!next);
   };
 
-  for (const sel of ['[data-field="username"]', '[data-field="password"]', '[data-field="password2"]']) {
+  for (const sel of ['[data-field="setupCode"]', '[data-field="username"]', '[data-field="password"]', '[data-field="password2"]']) {
     const el = root.querySelector(sel);
     if (!el || el.dataset.liveAuthWired === "1") continue;
     el.addEventListener("input", update);
@@ -136,8 +140,15 @@ export function renderAppAuthFields({
 }) {
   const errCls = state?.error ? "err show" : "err";
   const errAttr = errorId ? ` id="${escapeHtml(errorId)}"` : "";
+  const codeField = state?.needsCode === false ? "" : `
+      <div class="field full">
+        <label for="${escapeHtml(idPrefix)}-code">${TH("auth.setup.code")}</label>
+        <input id="${escapeHtml(idPrefix)}-code" data-field="setupCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" value="${escapeHtml(state?.setupCode)}">
+        <div class="subtxt">${TH("auth.setup.codeWhere")}</div>
+      </div>`;
   const body = `
     <form class="authGrid" autocomplete="off" onsubmit="return false">
+      ${codeField}
       <div class="field full">
         <label for="${escapeHtml(idPrefix)}-user">${TH("auth.login.username")}</label>
         <input id="${escapeHtml(idPrefix)}-user" data-field="username" type="text" autocomplete="username" placeholder="admin" value="${escapeHtml(state?.username)}">
@@ -162,8 +173,10 @@ export function renderAppAuthFields({
   `;
 }
 
-export async function saveRequiredAppAuth({ username, password, keepPending = false }) {
+export async function saveRequiredAppAuth({ setupCode, needsCode = true, username, password, keepPending = false }) {
+  const code = String(setupCode || "").trim();
   const user = String(username || "").trim();
+  if (needsCode && !code) throw new Error(T("auth.setup.codeRequired"));
   const pass = String(password || "");
   if (!user) throw new Error(T("auth.setup.usernameRequired"));
   if (!pass) throw new Error(T("auth.setup.passwordRequired"));
@@ -171,6 +184,7 @@ export async function saveRequiredAppAuth({ username, password, keepPending = fa
 
   const data = await _postJson("/api/app-auth/credentials", {
     enabled: true,
+    setup_code: code,
     username: user,
     password: pass,
   });

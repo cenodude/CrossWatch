@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config, save_config, update_config as _atomic_update_config
 from cw_platform.access_policy import clean_managed_permissions
-from cw_platform import i18n
+from cw_platform import i18n, setup_code
 from cw_platform.profile_preferences import clean_user_preferences
 from cw_platform.event_archive.audit import record_audit
 from cw_platform.notification_store import forget_user as forget_notification_state
@@ -54,6 +54,8 @@ MAX_SESSIONS = 10
 MAX_REMEMBER_SESSION_DAYS = 365
 DEFAULT_REMEMBER_ME_DAYS = 60
 MIN_PASSWORD_LENGTH = 8
+PASSWORD_ITERATIONS = 600_000
+RECOVERY_CODE_ITERATIONS = 260_000
 FORGOT_HELP_URL = "https://wiki.crosswatch.app/"
 ADMIN_USER_ID = "administrator"
 TOTP_ISSUER = "CrossWatch"
@@ -327,9 +329,9 @@ def _clean_create_permissions(v: Any) -> dict[str, bool]:
     return clean_managed_permissions(defaults)
 
 
-def _password_hash(password: str) -> dict[str, Any]:
+def _password_hash(password: str, *, iterations: int = PASSWORD_ITERATIONS) -> dict[str, Any]:
     salt = secrets.token_bytes(16)
-    iters = 260_000
+    iters = int(iterations)
     return {
         "scheme": "pbkdf2_sha256",
         "iterations": iters,
@@ -563,6 +565,34 @@ def _find_user_for_login(a: dict[str, Any], username: Any, password: Any) -> dic
         if isinstance(pwd, dict) and _password_matches(pwd, ptxt):
             return public
     return None
+
+
+def _password_record(a: dict[str, Any], user: dict[str, Any]) -> tuple[str, str]:
+    pwd = _recovery_code_owner(a, user).get("password")
+    return (str(pwd.get("salt") or ""), str(pwd.get("hash") or "")) if isinstance(pwd, dict) else ("", "")
+
+
+def _checked_user(a: dict[str, Any], user: dict[str, Any], username: Any, record: tuple[str, str]) -> dict[str, Any] | None:
+    clean = _clean_username(username)
+    if not clean or not all(record) or _password_record(a, user) != record:
+        return None
+    if user.get("is_admin"):
+        return _admin_identity(a) if clean == str(a.get("username") or "") else None
+    uid = _normalize_app_user_id(user.get("id"))
+    public = _public_user(uid, _cfg_users(a)[uid])
+    return public if public["enabled"] and not _token_only_user(public) and public["username"] == clean else None
+
+
+def _strengthen_password(a: dict[str, Any], user: dict[str, Any], password: str) -> None:
+    pwd = _recovery_code_owner(a, user).get("password")
+    if not isinstance(pwd, dict):
+        return
+    try:
+        current = int(pwd.get("iterations") or 260_000)
+    except (TypeError, ValueError):
+        return
+    if current < PASSWORD_ITERATIONS:
+        pwd.update(_password_hash(password))
 
 
 def _recovery_code_owner(a: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
@@ -1767,6 +1797,8 @@ def api_status(request: Request) -> JSONResponse:
     configured = credentials_configured(cfg)
     enabled = bool(a.get("enabled"))
     pending_setup = setup_lock_required(cfg)
+    if pending_setup:
+        setup_code.ready()
     active = auth_required(cfg)
     token = request.cookies.get(COOKIE_NAME)
     s = _find_session(a, token)
@@ -1869,10 +1901,12 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
             _audit(req, "2fa_recovery_code_used", actor=user, message=f"{user.get('username') or 'User'} used a recovery code", target_type="user", target_id=user.get("id"))
 
     _rate_limit_reset(req)
+    signed_in: dict[str, Any] = user
+    checked = _password_record(a, signed_in)
 
     def _mutate_login(latest: dict[str, Any]) -> tuple[dict[str, Any], str, int]:
         latest_a = _cfg_auth(latest)
-        latest_user = _find_user_for_login(latest_a, u, ptxt)
+        latest_user = _checked_user(latest_a, signed_in, u, checked) or _find_user_for_login(latest_a, u, ptxt)
         if latest_user is None:
             raise ValueError("invalid_credentials")
         latest_totp = _totp_record_for_user(latest_a, latest_user)
@@ -1881,6 +1915,7 @@ def api_login(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResp
                 raise ValueError("invalid_recovery_code")
             if not recovery_match and not _totp_verify(latest_totp.get("secret"), code):
                 raise ValueError("invalid_verification_code")
+        _strengthen_password(latest_a, latest_user, ptxt)
         if remember_me:
             latest_a["remember_session_enabled"] = True
             if _cfg_remember_session_days(latest_a) == 30:
@@ -2302,6 +2337,23 @@ def api_users_delete(request: Request, user_id: str) -> JSONResponse:
     return JSONResponse({"ok": True, "deleted": deleted}, headers={"Cache-Control": "no-store"})
 
 
+def _setup_code_refused(request: Request, value: Any) -> JSONResponse | None:
+    headers = {"Cache-Control": "no-store"}
+    ok_rl, retry = _rate_limit_ok(request)
+    if not ok_rl:
+        body = _login_error_payload(error=f"Try again in {retry}s", attempts=_rate_limit_state(request)["n"], retry_after=retry, code="rate_limited")
+        return JSONResponse(body, status_code=429, headers=headers)
+    if not str(value or "").strip():
+        setup_code.ready()
+        return JSONResponse({"ok": False, "error": "Setup code required", "code": "setup_code_required"}, status_code=403, headers=headers)
+    if setup_code.matches(value):
+        return None
+    st = _rate_limit_fail(request)
+    _audit(request, "setup_code_failed", status="failed", message="A wrong setup code was entered", fields={"attempts": st["n"], "retry_after": st["retry_after"]})
+    body = _login_error_payload(error="Invalid setup code", attempts=st["n"], retry_after=st["retry_after"], code="setup_code_invalid")
+    return JSONResponse(body, status_code=403, headers=headers)
+
+
 @router.post("/credentials")
 def api_set_credentials(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     req = request
@@ -2322,6 +2374,11 @@ def api_set_credentials(request: Request, payload: dict[str, Any] = Body(...)) -
 
     if not enabled and not initial_admin:
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+    needs_code = setup_lock_required(cfg)
+    if needs_code:
+        refused = _setup_code_refused(req, payload.get("setup_code"))
+        if refused is not None:
+            return refused
 
     a = cfg.setdefault("app_auth", {})
     if not isinstance(a, dict):
@@ -2434,6 +2491,9 @@ def api_set_credentials(request: Request, payload: dict[str, Any] = Body(...)) -
     except ValueError:
         return JSONResponse({"ok": False, "error": _ERR_UPDATE_CREDENTIALS_FAILED}, status_code=400)
     a, token2, exp2 = enabled_result
+    if needs_code:
+        setup_code.clear()
+        _rate_limit_reset(req)
     _audit(req, "credentials_updated", actor=current_user(cfg, token2), message="Application authentication credentials were updated", fields={"enabled": True, "username": username, "password_changed": bool(password), "remember_session_enabled": a.get("remember_session_enabled"), "remember_session_days": a.get("remember_session_days")})
 
     resp = JSONResponse({"ok": True, "enabled": True, "expires_at": exp2}, headers={"Cache-Control": "no-store"})

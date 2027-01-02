@@ -1,6 +1,6 @@
 # services/support.py
 # CrossWatch - Support export helpers (state.json rebuild and diagnostic bundle)
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import io
@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from cw_platform import build_files
 from cw_platform.config_base import CONFIG as CONFIG_DIR
 from cw_platform.config_base import _current_version_norm, load_config, redact_config
 from cw_platform.local_db import crosswatch_db_path
@@ -436,6 +437,13 @@ def _environment() -> dict[str, Any]:
     }
 
 
+def _build_state() -> dict[str, Any]:
+    try:
+        return build_files.compare()
+    except Exception as exc:
+        return {"status": "error", "error": type(exc).__name__}
+
+
 def _sync_reports() -> list[dict[str, Any]]:
     try:
         return list_reports(CONFIG_DIR, limit=_REPORT_LIMIT)
@@ -614,6 +622,7 @@ def build_bundle(pair_ids: Sequence[str] | None = None, sections: Iterable[str] 
     payload = state["payload"]
     meta = dict(state["meta"])
     files: list[str] = []
+    build = _build_state()
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -647,6 +656,7 @@ def build_bundle(pair_ids: Sequence[str] | None = None, sections: Iterable[str] 
                 write_json("diagnostics/database.json", {"error": f"{type(exc).__name__}: {exc}"})
             write_json("diagnostics/events.json", _events_status())
             write_json("diagnostics/environment.json", _environment())
+            write_json("diagnostics/build.json", build)
             write_json("diagnostics/state_summary.json", _state_summary(payload))
             write_json("diagnostics/inventory.json", list_scopes())
 
@@ -661,6 +671,7 @@ def build_bundle(pair_ids: Sequence[str] | None = None, sections: Iterable[str] 
             "kind": "crosswatch_support_bundle",
             "schema_version": 1,
             "sections": sorted(wanted),
+            "build": {key: build[key] for key in ("status", "fingerprint", "changed_files") if key in build},
             "files": files,
         })
         zf.writestr("manifest.json", json.dumps(meta, ensure_ascii=False, indent=2, default=str))

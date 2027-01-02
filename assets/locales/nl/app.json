@@ -2230,7 +2230,11 @@
       "mismatch": "Wachtwoorden komen niet overeen.",
       "enterPassword": "Voer wachtwoord in",
       "confirm": "Wachtwoord bevestigen",
-      "repeat": "Herhaal wachtwoord"
+      "repeat": "Herhaal wachtwoord",
+      "code": "Installatiecode",
+      "codeWhere": "Je vindt deze code in het containerlogboek: docker logs crosswatch",
+      "codeRequired": "Installatiecode is vereist.",
+      "codeWrong": "Die installatiecode klopt niet. Gebruik de nieuwste code uit het containerlogboek."
     }
   },
   "about": {

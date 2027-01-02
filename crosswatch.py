@@ -75,6 +75,11 @@ def _fmt_bytes(value: Any) -> str:
     return "0 B"
 
 from api.versionAPI import CURRENT_VERSION
+from cw_platform import build_files, setup_code
+
+if __name__ == "__main__":
+    build_files.start()
+
 from services import register as register_services
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import (
@@ -1791,7 +1796,7 @@ def main(host: str = "0.0.0.0", port: int = 8787) -> None:
 
     ip = get_primary_ip() or "127.0.0.1"
     boot = LOG.child("BOOT")
-    boot.info(_c(f"CROSSWATCH Engine {CURRENT_VERSION} running:", BLUE))
+    boot.info(_c(f"CROSSWATCH Engine {CURRENT_VERSION}{build_files.version_mark()} running:", BLUE))
     boot.info(f"  {_c('Local:', DIM)}   {_c(f'{protocol}://127.0.0.1:{port}', GREEN)}")
     boot.info(f"  {_c('Docker:', DIM)}  {_c(f'{protocol}://{ip}:{port}', GREEN)}")
     boot.info(f"  {_c('Bind:', DIM)}    {_c(f'{host}:{port}', GREEN)}")
@@ -1914,6 +1919,9 @@ def main(host: str = "0.0.0.0", port: int = 8787) -> None:
 
         uv_args["ssl_certfile"] = str(cert_path)
         uv_args["ssl_keyfile"] = str(key_path)
+
+    if app_auth_setup_lock_required(cfg):
+        setup_code.ready()
 
     logging.getLogger("uvicorn.error").addFilter(_ShutdownCancelFilter())
     uvicorn.run(app, **uv_args)

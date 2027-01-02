@@ -46,6 +46,7 @@ from api.appAuthAPI import (
     _origin_blocked_response,
     _password_hash,
     _password_matches,
+    RECOVERY_CODE_ITERATIONS,
     _prune_sessions,
     _public_session_state,
     _public_user,
@@ -413,7 +414,7 @@ def _decode_avatar(payload: dict[str, Any]) -> tuple[bytes, str] | JSONResponse:
 
 def _generate_recovery_codes(raw: dict[str, Any]) -> list[str]:
     codes = [f"{secrets.token_hex(5).upper()}-{secrets.token_hex(5).upper()}" for _ in range(10)]
-    raw["recovery_codes"] = [_password_hash(code) for code in codes]
+    raw["recovery_codes"] = [_password_hash(code, iterations=RECOVERY_CODE_ITERATIONS) for code in codes]
     return codes
 
 

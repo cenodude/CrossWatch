@@ -239,6 +239,7 @@ def app_setup(
     ctx: typer.Context,
     username: str = typer.Option("admin", "--username", "-u", help="CrossWatch admin username."),
     password: str = typer.Option("", "--password", "-p", help="CrossWatch admin password. Prompts when omitted."),
+    setup_code: str = typer.Option("", "--setup-code", help="Code from the container log. Not needed with --local."),
     create_token: bool = typer.Option(True, "--token/--no-token", help="Create and save a CLI API token after setup."),
     token_name: str = typer.Option("CLI", "--token-name", help="Label for the generated CLI token."),
     save: bool = typer.Option(True, "--save/--no-save", help="Store the generated token in the CLI settings file."),
@@ -248,7 +249,7 @@ def app_setup(
     pwd = password
     if not pwd:
         pwd = str(typer.prompt("Password", hide_input=True, confirmation_prompt=True) or "")
-    payload = as_dict(state.post("/api/app-auth/credentials", json_body={"enabled": True, "username": username, "password": pwd}))
+    payload = as_dict(state.post("/api/app-auth/credentials", json_body={"enabled": True, "username": username, "password": pwd, "setup_code": setup_code}))
     if payload.get("ok") is False:
         raise CLIError(error_text(payload, "Authentication setup failed"))
 
