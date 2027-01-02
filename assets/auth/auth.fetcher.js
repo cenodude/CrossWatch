@@ -57,7 +57,6 @@
     const turn = ++sequence;
     if (el("sec-fetcher")?.getClientRects().length) openWindow();
     if (el("fetcher_address")) el("fetcher_address").value = location.origin;
-    if (el("fetcher_get")) el("fetcher_get").href = window.CW?.HelpLinks?.url?.("fetcher") || "#";
     try {
       const reply = await fetchJSON(profile.api("/api/import/fetcher/status"), { cache: "no-store" });
       if (turn !== sequence) return;
