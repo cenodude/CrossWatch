@@ -254,7 +254,17 @@ _ADD_COLUMNS = (
     ("pair_last_run", "done", "TEXT NOT NULL DEFAULT ''"),
 )
 
+FINISHED_ID_NAMES = ("tmdb", "imdb", "tvdb")
+
+
+def finished_id(name: str) -> str:
+    return (f"CASE WHEN json_valid(detail) THEN json_extract(detail, CASE WHEN media_type='movie' THEN '$.ids.{name}' "
+            f"ELSE '$.ids.show_{name}' END) END")
+
+
 _EXTRA_INDEXES = (
+    *(f"CREATE INDEX IF NOT EXISTS idx_events_finished_{name} ON events({finished_id(name)}) WHERE event_type='scrobble_completed'"
+      for name in FINISHED_ID_NAMES),
     "CREATE INDEX IF NOT EXISTS idx_events_acknowledged ON events(acknowledged_at)",
     "CREATE INDEX IF NOT EXISTS idx_events_group_id ON events(group_id)",
     "CREATE INDEX IF NOT EXISTS idx_groups_activity ON event_groups(domain, activity_hash, last_event_at, id)",
