@@ -155,6 +155,10 @@ html[data-cw-theme="flat-dark"] body #page-settings #auth-providers>.section,htm
 .fetcher-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fetcher-row input{flex:1 1 260px;min-width:0}
 .fetcher-row a.btn{text-decoration:none}
+.fetcher-stores{margin-bottom:14px}
+.fetcher-stores .btn{display:inline-flex;align-items:center;gap:8px}
+#fetcher_get{color:var(--cw-theme-muted);font-size:12px;font-weight:700}
+@media(max-width:640px){#fetcher_get{flex-basis:100%}}
 .fetcher-browsers{display:grid;gap:8px;margin-top:14px}
 .fetcher-browsers:empty{display:none}
 .fetcher-browser{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--cw-theme-border);border-radius:10px;background:var(--cw-theme-input)}

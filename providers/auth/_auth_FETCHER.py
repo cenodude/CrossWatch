@@ -85,11 +85,15 @@ def html() -> str:
               </div>
             </div>
             <div id="fetcher_connect">
+              <div class="fetcher-row fetcher-stores" role="group" aria-labelledby="fetcher_get">
+                <span id="fetcher_get">Get the extension</span>
+                <a class="btn" href="https://chromewebstore.google.com/detail/crosswatch-fetcher/iahamlepflhfhdfiikmemgoacmihlmap" target="_blank" rel="noopener noreferrer"><img src="/assets/img/browsers/chrome.png" alt="" width="20" height="20">Chrome, Edge, Brave</a>
+                <a class="btn" href="https://addons.mozilla.org/firefox/addon/crosswatch-fetcher/" target="_blank" rel="noopener noreferrer"><img src="/assets/img/browsers/firefox.png" alt="" width="20" height="20">Firefox</a>
+              </div>
               <label for="fetcher_address">Address for the extension</label>
               <div class="fetcher-row">
                 <input id="fetcher_address" class="grow" readonly autocomplete="off" spellcheck="false">
                 <button id="fetcher_copy" class="btn" type="button">Copy</button>
-                <a id="fetcher_get" class="btn" href="#" target="_blank" rel="noopener noreferrer">Get the extension</a>
               </div>
             </div>
             <div id="fetcher_browsers" class="fetcher-browsers"></div>
