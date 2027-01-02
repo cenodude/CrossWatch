@@ -685,7 +685,7 @@ function mountDestinationTable() {
   const selected = () => new Set((ensureDraft().options.destination?.libraries || []).map(String));
   window.cwWhitelistTable.mount({
     host,
-    features: [{ key: "scr", label: T("scrobbler.routeModal.scrobble"), icon: "sensors", title: T("scrobbler.routeModal.libScopeHint") }],
+    features: [{ key: "scr", label: T("scrobbler.routeModal.scrobble"), title: T("scrobbler.routeModal.libScopeHint") }],
     note: T("scrobbler.routeModal.libEmpty"),
     getLibs: () => destinationLibraries.get(key) || [],
     isOn: (_feature, id) => selected().has(String(id)),

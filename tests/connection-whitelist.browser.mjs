@@ -1,6 +1,6 @@
 /* tests/connection-whitelist.browser.mjs */
 /* CrossWatch - Library whitelist selections survive the settings collectors on save. */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import './i18n-browser-setup.mjs';
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
@@ -141,3 +141,95 @@ test("a late library response for the previous instance never reaches the curren
   assert.doesNotMatch(result.text, /A library|Missing library/);
   assert.deepEqual(errors, []);
 });
+
+const stylesheets = ["themes/tokens.css", "css/base.css", "css/providers.css", "crosswatch.css", "css/auth-providers.css", "css/layout.css", "css/components.css", "css/pages.css", "css/page-theme.css", "ui-shell.css", "themes/flat.css", "themes/original-coverage.css"];
+
+async function table(t, {width = 1100, selected = {}, libraries = ["1", "2", "3"]} = {}) {
+  const browser = await chromium.launch({headless: true});
+  t.after(() => browser.close());
+  const tab = await browser.newPage({viewport: {width, height: 800}});
+  await tab.route("**/*", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/assets/")) {
+      try { return route.fulfill({body: await readFile(new URL(".." + path, import.meta.url)), contentType: path.endsWith(".css") ? "text/css" : "text/javascript"}); }
+      catch { return route.fulfill({status: 404, body: ""}); }
+    }
+    return route.fulfill({contentType: "text/html", body: `<!doctype html><html><head>
+      ${stylesheets.map(name => `<link rel="stylesheet" href="/assets/${name}">`).join("")}</head>
+      <body><div id="page-settings"><div id="auth-providers"><div id="host"></div></div></div>
+      <script>window.CW={};</script><script src="/assets/helpers/whitelist_table.js"></script></body></html>`});
+  });
+  await tab.goto("https://table.test/");
+  await tab.evaluate(({selected, libraries}) => {
+    const sets = Object.fromEntries(["hist", "rate", "prog", "coll", "scr"].map(key => [key, new Set(selected[key] || [])]));
+    window.picked = () => Object.fromEntries(Object.entries(sets).map(([key, set]) => [key, [...set].sort()]));
+    window.commits = 0;
+    window.cwWhitelistTable.mount({
+      host: document.getElementById("host"),
+      features: [["hist", "History"], ["rate", "Ratings"], ["prog", "Progress"], ["coll", "Collections"], ["scr", "Scrobble"]].map(([key, label]) => ({key, label})),
+      getLibs: () => libraries.map(id => ({id, title: `Library ${id}`})),
+      isOn: (key, id) => sets[key].has(id),
+      selectedIds: () => Object.values(sets).flatMap(set => [...set]),
+      setOn: (key, id, on) => { if (on) sets[key].add(id); else sets[key].delete(id); },
+      commit: () => { window.commits += 1; },
+    });
+  }, {selected, libraries});
+  const head = key => tab.locator(`input[data-col="${key}"]`).evaluate(box => box.indeterminate ? "some" : box.checked ? "all" : "none");
+  return {tab, head};
+}
+
+test("a heading checkbox selects and clears only its own column", async t => {
+  const {tab, head} = await table(t, {selected: {rate: ["2"]}});
+  const left = selector => tab.locator(selector).first().evaluate(node => node.getBoundingClientRect().left);
+  assert.equal(await left(".cw-wl-colhead.cw-wl-hist .cw-wl-box"), await left(".cw-wl-row .cw-wl-hist .cw-wl-box"));
+  assert.equal(await head("hist"), "none");
+  assert.equal(await head("rate"), "some");
+  await tab.locator(".cw-wl-colhead.cw-wl-hist").click();
+  assert.deepEqual((await tab.evaluate(() => window.picked())), {hist: ["1", "2", "3"], rate: ["2"], prog: [], coll: [], scr: []});
+  assert.equal(await head("hist"), "all");
+  assert.equal(await tab.locator('input[data-feat="hist"]:checked').count(), 3);
+  await tab.locator(".cw-wl-colhead.cw-wl-rate").click();
+  assert.equal(await head("rate"), "all");
+  await tab.locator(".cw-wl-colhead.cw-wl-hist").click();
+  assert.deepEqual((await tab.evaluate(() => window.picked())), {hist: [], rate: ["1", "2", "3"], prog: [], coll: [], scr: []});
+  assert.equal(await tab.evaluate(() => window.commits), 3);
+});
+
+test("a heading checkbox follows the rows and works from the keyboard", async t => {
+  const {tab, head} = await table(t);
+  const box = tab.locator('input[data-col="scr"]');
+  await box.focus();
+  await tab.keyboard.press("Space");
+  assert.equal(await head("scr"), "all");
+  assert.equal(await box.evaluate(node => node === document.activeElement), true);
+  await tab.locator('.cw-wl-row[data-id="2"] input[data-feat="scr"]').click();
+  assert.equal(await head("scr"), "some");
+  await tab.keyboard.press("Space");
+  assert.equal(await head("scr"), "all");
+});
+
+test("missing libraries stay selected when a column is cleared", async t => {
+  const {tab, head} = await table(t, {selected: {hist: ["1", "2", "3", "9"]}});
+  assert.equal(await head("hist"), "all");
+  await tab.locator(".cw-wl-colhead.cw-wl-hist").click();
+  assert.deepEqual((await tab.evaluate(() => window.picked().hist)), ["9"]);
+  assert.equal(await head("hist"), "some");
+});
+
+test("heading checkboxes are disabled without libraries", async t => {
+  const {tab} = await table(t, {libraries: []});
+  assert.equal(await tab.locator("input[data-col]:disabled").count(), 5);
+});
+
+for (const width of [320, 390]) {
+  test(`heading checkboxes are visible and usable at ${width}px`, async t => {
+    const {tab, head} = await table(t, {width});
+    for (const box of await tab.locator(".cw-wl-colhead").all()) {
+      const size = await box.boundingBox();
+      assert.ok(size.height >= 44 && size.x >= 0 && size.x + size.width <= width, JSON.stringify(size));
+    }
+    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await tab.locator(".cw-wl-colhead.cw-wl-coll").click();
+    assert.equal(await head("coll"), "all");
+  });
+}

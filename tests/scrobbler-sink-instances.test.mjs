@@ -1,17 +1,19 @@
 /* tests/scrobbler-sink-instances.test.mjs */
 /* CrossWatch - Scrobbler Sink Instance Tests */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import vm from "node:vm";
 import './i18n-vm-setup.mjs';
 
-function modal(name) {
+function modal(name, setup = "") {
   const source = readFileSync(new URL(`../assets/js/modals/scrobbler-${name}/index.js`, import.meta.url), "utf8")
+    .replace(/^import .*;\r?\n/gm, "")
     .replace(/export default \{ mount, unmount \};/, "")
     .replace(/export (async )?function/g, "$1function");
   const context = vm.createContext({window: {}, console});
+  vm.runInContext(setup, context);
   vm.runInContext(source, context);
   return (script) => JSON.parse(JSON.stringify(vm.runInContext(script, context)));
 }
@@ -20,6 +22,19 @@ const overview = {
   eligible_sources: [{provider: "plex", profiles: [{instance: "default", eligible: true}, {instance: "P01", eligible: true}]}],
   destination_availability: [{provider: "plex", profiles: [{instance: "default", configured: true}, {instance: "P01", configured: true}]}],
 };
+
+test("both dialogs show the shared provider logos", () => {
+  const meta = readFileSync(new URL("../assets/helpers/provider-meta.js", import.meta.url), "utf8");
+  for (const name of ["route", "webhook"]) {
+    const run = modal(name, meta);
+    for (const [provider, file] of [["crosswatch", "CROSSWATCH.svg"], ["floppy", "FLOPPY.png"]]) {
+      const path = run(`logo("${provider}")`).split("?")[0];
+      assert.equal(path, `/assets/img/${file}`);
+      assert.ok(existsSync(new URL(`..${path}`, import.meta.url)));
+      assert.match(run(`providerCardAttrs("${provider}")`), new RegExp(file.replace(".", "\\.")));
+    }
+  }
+});
 
 test("watcher provider options sort by label without changing the selected destination", () => {
   const run = modal("route");
