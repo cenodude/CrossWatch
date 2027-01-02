@@ -278,7 +278,7 @@ def test_scrobbler_webhook_modal_lists_floppy_sink() -> None:
     assert '"floppy"' in text.split("const sinks")[1].split("]")[0]
     assert '"floppy"' in text.split("const ratingSinks")[1].split("]")[0]
     assert 'floppy: "Floppy"' in text
-    assert 'floppy: "/assets/img/FLOPPY.png"' in text
+    assert "window.CW?.ProviderMeta?.logoPath?.(provider)" in text
     assert "for (const sink of ratingSinks)" in text
 
 

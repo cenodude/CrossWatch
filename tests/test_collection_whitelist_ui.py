@@ -19,7 +19,7 @@ def test_media_server_whitelist_ui_exposes_collection_category() -> None:
     assert "repeat(var(--wl-feature-count),var(--wl-col))" in css
     assert "--wl-coll:#ff7a1a" in css
     assert "cw-wl-coll" in css
-    assert 'coll: "inventory_2"' in table_js
+    assert 'data-col="${f.key}"' in table_js
     assert "__cwWlClickHandler" in table_js
     assert 'coll: "collection"' in providers_ui
     assert '{ key: "coll", label: "Collections" }' in providers_ui

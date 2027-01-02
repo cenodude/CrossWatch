@@ -1,6 +1,6 @@
 # tests/test_crosswatch_watcher_sink.py
 # CrossWatch - Local tracker watcher sink tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from pathlib import Path
@@ -404,15 +404,13 @@ def test_route_and_webhook_modals_have_no_crosswatch_rewatch_switch() -> None:
 def test_scrobbler_route_modal_lists_crosswatch_sink() -> None:
     text = english_source((ROOT / "assets" / "js" / "modals" / "scrobbler-route" / "index.js").read_text("utf-8"))
     scrobbler = english_source((ROOT / "assets" / "js" / "scrobbler.js").read_text("utf-8"))
-    css = (ROOT / "assets" / "css" / "providers.css").read_text("utf-8")
     meta = english_source((ROOT / "assets" / "helpers" / "provider-meta.js").read_text("utf-8"))
 
     assert '"crosswatch"' in text.split("const sinks")[1].split("]")[0]
     assert '"crosswatch"' in text.split("const ratingSinks")[1].split("]")[0]
     assert 'crosswatch: "CrossWatch"' in text
     assert "window.CW?.ProviderMeta?.logoPath?.(provider)" in text
-    assert ".scrm-provider-card.provider-crosswatch" in css
-    assert ".scrm-provider-card.provider-crosswatch::after{background-image:url(/assets/img/CROSSWATCH.svg)}" in css
+    assert "cssUrl(logo(provider))" in text
     assert "providerMeta().logoPath?.(v)" in scrobbler
     assert '"crosswatch"' in scrobbler.split("plexRatingSinks")[1].split("]")[0]
     assert 'mdblist: "/assets/img/MDBLIST.svg"' not in scrobbler
@@ -426,5 +424,5 @@ def test_scrobbler_webhook_modal_lists_crosswatch_sink() -> None:
     assert '"crosswatch"' in text.split("const sinks")[1].split("]")[0]
     assert '"crosswatch"' in text.split("const ratingSinks")[1].split("]")[0]
     assert 'crosswatch: "CrossWatch"' in text
-    assert 'crosswatch: "/assets/img/CROSSWATCH.svg"' in text
+    assert "window.CW?.ProviderMeta?.logoPath?.(provider)" in text
     assert "for (const sink of ratingSinks)" in text

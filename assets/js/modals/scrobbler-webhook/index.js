@@ -667,7 +667,7 @@ function mountDestinationTable() {
   const dest = destinationFor(sink);
   window.cwWhitelistTable.mount({
     host,
-    features: [{ key: "scr", label: T("scrobbler.routeModal.scrobble"), icon: "sensors", title: T("scrobbler.webhookModal.libScopeHint") }],
+    features: [{ key: "scr", label: T("scrobbler.routeModal.scrobble"), title: T("scrobbler.webhookModal.libScopeHint") }],
     note: T("scrobbler.routeModal.libEmpty"),
     getLibs: () => destinationLibraries.get(dest.key) || [],
     isOn: (_feature, id) => dest.libraries.has(String(id)),

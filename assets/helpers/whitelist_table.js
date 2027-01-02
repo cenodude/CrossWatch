@@ -1,5 +1,6 @@
-// assets/helpers/whitelist_table.js
-// Shared whitelist table for media-server connection modals (Plex / Emby / Jellyfin).
+/* assets/helpers/whitelist_table.js */
+/* CrossWatch - Shared library whitelist table for media server connections, routes and webhooks. */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 (function (w, d) {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -22,7 +23,6 @@
   }
 
   const LIB_ICON = `<span class="material-symbols-rounded" aria-hidden="true">movie</span>`;
-  const FEATURE_ICON = { hist: "history", rate: "star", prog: "progress_activity", coll: "inventory_2", scr: "graphic_eq" };
 
   function mount(opts) {
     const host = opts && opts.host;
@@ -59,17 +59,31 @@
 
     if (host.__cwWlTimer) { clearInterval(host.__cwWlTimer); host.__cwWlTimer = 0; }
 
+    function syncChecks() {
+      const libs = getLibs();
+      const listed = withMissing(libs);
+      host.querySelectorAll(".cw-wl-row").forEach((row) => {
+        row.querySelectorAll("input[data-feat]").forEach((box) => { box.checked = !!isOn(box.dataset.feat, row.dataset.id); });
+      });
+      host.querySelectorAll("input[data-col]").forEach((box) => {
+        const all = libs.length > 0 && libs.every((l) => isOn(box.dataset.col, libId(l)));
+        box.disabled = !libs.length;
+        box.checked = all;
+        box.indeterminate = !all && listed.some((l) => isOn(box.dataset.col, libId(l)));
+      });
+    }
+
     function toggleColumn(fkey) {
       const libs = getLibs();
       if (!libs.length) return;
       const allOn = libs.every((l) => isOn(fkey, libId(l)));
       libs.forEach((l) => setOn(fkey, libId(l), !allOn));
       commit();
-      render();
+      syncChecks();
     }
 
     function colHeadHTML() {
-      return features.map((f) => `<button type="button" class="cw-wl-colhead cw-wl-${f.key}" data-col="${f.key}"${f.title ? ` title="${esc(f.title)}"` : ""}><span class="material-symbols-rounded cw-wl-cico" aria-hidden="true">${f.icon || FEATURE_ICON[f.key] || "check_circle"}</span><span>${esc(f.label)}</span></button>`).join("");
+      return features.map((f) => `<label class="cw-wl-check cw-wl-colhead cw-wl-${f.key}"${f.title ? ` title="${esc(f.title)}"` : ""}><input type="checkbox" data-col="${f.key}" aria-label="${esc(f.label)} — ${TH("pairs.wl.toggleAll")}"><span class="cw-wl-box"></span><span>${esc(f.label)}</span></label>`).join("");
     }
 
     function rowsHTML(libs) {
@@ -115,13 +129,12 @@
             </div>
           </div>
         </div>`;
-      const stampEl = host.querySelector(".cw-wl-stamp");
+      syncChecks();
       host.__cwWlTimer = setInterval(() => {
         const el = host.querySelector(".cw-wl-stamp");
         if (!el) { clearInterval(host.__cwWlTimer); host.__cwWlTimer = 0; return; }
         el.textContent = stampText();
       }, 30000);
-      void stampEl;
     }
 
     async function doLoad(force, flash) {
@@ -154,10 +167,10 @@
     host.__cwWlClickHandler = (ev) => {
       const act = ev.target.closest?.("[data-act]");
       if (act && act.dataset.act === "load") return void doLoad(true, true);
-      const col = ev.target.closest?.(".cw-wl-colhead[data-col]");
-      if (col) return toggleColumn(col.dataset.col);
     };
     host.__cwWlChangeHandler = (ev) => {
+      const col = ev.target.closest?.("input[data-col]");
+      if (col) return toggleColumn(col.dataset.col);
       const cb = ev.target.closest?.('input[type="checkbox"][data-feat]');
       if (!cb) return;
       const row = ev.target.closest?.(".cw-wl-row");
@@ -165,7 +178,8 @@
       if (!id) return;
       setOn(cb.dataset.feat, id, cb.checked);
       commit();
-      if (row.dataset.missing === "1" && !features.some((f) => isOn(f.key, id))) render();
+      if (row.dataset.missing === "1" && !features.some((f) => isOn(f.key, id))) return render();
+      syncChecks();
     };
     host.addEventListener("click", host.__cwWlClickHandler);
     host.addEventListener("change", host.__cwWlChangeHandler);
