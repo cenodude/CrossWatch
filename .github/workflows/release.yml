@@ -33,6 +33,9 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/crosswatch
   DOCKERHUB_IMAGE: docker.io/${{ github.repository_owner }}/crosswatch
 
+permissions:
+  contents: read
+
 jobs:
   release:
     runs-on: ubuntu-latest

@@ -12,9 +12,7 @@ Security fixes are applied to `main` first and included in the next release.
 
 Do not report security issues through public GitHub Issues.
 
-Use GitHub Security Advisories:
-
-Repository, **Security**, **Advisories**, **New draft security advisory**
+[Report a vulnerability privately](https://github.com/cenodude/CrossWatch/security/advisories/new)
 
 Include:
 
