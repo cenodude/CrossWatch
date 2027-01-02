@@ -1,0 +1,30 @@
+version: 2
+
+multi-ecosystem-groups:
+  monthly-updates:
+    schedule:
+      interval: monthly
+    target-branch: dev-db
+    labels:
+      - dependencies
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates
+
+  - package-ecosystem: docker
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
+  - package-ecosystem: pip
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates
