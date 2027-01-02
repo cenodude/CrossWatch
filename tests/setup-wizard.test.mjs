@@ -10,7 +10,7 @@ const source = (await readFile(new URL("../assets/js/modals/setup-wizard/index.j
   .replaceAll("import.meta.url", '"https://example.com/setup.js"')
   .replace("export default", "globalThis.modal =");
 
-async function setup(recovery = false) {
+async function setup(recovery = false, status = {setup_required: true}) {
   const nodes = new Map(), created = [], calls = [], navigation = [];
   let closed = false, dismissible, resolveSave, rejectSave;
   const saved = new Promise((resolve, reject) => { resolveSave = resolve; rejectSave = reject; });
@@ -51,7 +51,7 @@ async function setup(recovery = false) {
   const context = vm.createContext({
     ...auth, URL,
     document: {getElementById: () => null, createElement: () => { const node = element(); created.push(node); return node; }},
-    window: {__CW_VERSION__:"0.12.0", notify() {}, cxCloseModal: () => {closed = true;}, showTab: tab => navigation.push(tab), cwSettingsSelect: tab => navigation.push(tab)},
+    window: {__CW_VERSION__:"0.12.0", __cwAuthBootstrapState: {status}, notify() {}, cxCloseModal: () => {closed = true;}, showTab: tab => navigation.push(tab), cwSettingsSelect: tab => navigation.push(tab)},
     setTimeout: handler => handler(),
     setModalDismissible: flag => {dismissible = flag;},
     saveRequiredAppAuth: credentials => {calls.push(credentials); return saved;},
@@ -98,6 +98,7 @@ test("passwords can be revealed independently without changing their values", as
 test("validation gates saving; successful sign-in opens Settings once", async () => {
   const app = await setup();
   app.click("next");
+  app.fill("setupCode", "ABCD-2345");
   app.fill("password", "short");
   app.fill("password2", "short");
   assert.equal(app.nodes.get('[data-x="save"]').disabled, true);
@@ -105,6 +106,9 @@ test("validation gates saving; successful sign-in opens Settings once", async ()
   app.fill("password2", "different-password");
   assert.equal(app.nodes.get('[data-x="save"]').disabled, true);
   app.fill("password2", "test-password");
+  app.fill("setupCode", " ");
+  assert.equal(app.nodes.get('[data-x="save"]').disabled, true);
+  app.fill("setupCode", "ABCD-2345");
   assert.equal(app.nodes.get('[data-x="save"]').disabled, false);
   const saving = app.click("save");
   assert.equal(app.nodes.get('[data-x="back"]').disabled, true);
@@ -112,6 +116,7 @@ test("validation gates saving; successful sign-in opens Settings once", async ()
   assert.equal(app.closed, false);
   await app.click("save");
   assert.equal(app.calls.length, 1);
+  assert.equal(app.calls[0].setupCode, "ABCD-2345");
   app.resolveSave({ok:true});
   await saving;
   assert.equal(app.closed, true);
@@ -121,6 +126,7 @@ test("validation gates saving; successful sign-in opens Settings once", async ()
 test("server failures remain visible and credentials stay available for retry", async () => {
   const app = await setup();
   app.click("next");
+  app.fill("setupCode", "ABCD-2345");
   app.fill("password", "test-password");
   app.fill("password2", "test-password");
   const saving = app.click("save");
@@ -137,4 +143,24 @@ test("authentication recovery opens credentials directly without Back", async ()
   assert.match(app.host.innerHTML, /Recovery required|Background activity is paused/);
   assert.doesNotMatch(app.host.innerHTML, /data-x="next"|data-x="back"|Setup progress/);
   assert.equal(app.dismissible, false);
+});
+
+test("a signed-in administrator who reopens setup is not asked for a code", async () => {
+  const app = await setup(false, {setup_required: false});
+  app.click("next");
+  assert.doesNotMatch(app.host.innerHTML, /data-field="setupCode"/);
+  app.fill("password", "test-password");
+  app.fill("password2", "test-password");
+  assert.equal(app.nodes.get('[data-x="save"]').disabled, false);
+  const saving = app.click("save");
+  assert.equal(app.calls[0].needsCode, false);
+  app.resolveSave({ok: true});
+  await saving;
+  assert.equal(app.closed, true);
+});
+
+test("setup asks for a code when the sign-in state is unknown", async () => {
+  const app = await setup(false, null);
+  app.click("next");
+  assert.match(app.host.innerHTML, /data-field="setupCode"/);
 });

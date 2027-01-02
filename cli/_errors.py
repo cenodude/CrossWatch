@@ -1,6 +1,6 @@
 # /cli/_errors.py
 # CrossWatch - CLI error types and exit codes
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any
@@ -59,6 +59,9 @@ class ApiError(CLIError):
         if setup_required:
             code = EXIT_UNAUTHORIZED
             hint = "Run 'cw --local auth setup --username admin' from the CrossWatch host or container to set the admin password and create a CLI token."
+        elif detail.lower() in {"setup code required", "invalid setup code"}:
+            code = EXIT_UNAUTHORIZED
+            hint = "Use --setup-code with the code from the container log, or run 'cw --local auth setup' on the host or container."
         elif self.status == 401:
             code = EXIT_UNAUTHORIZED
             hint = "Run 'cw --local auth token create' on the CrossWatch host/container; it saves the token by default. For a token from another machine, use CW_TOKEN or 'cw auth token use <token>'."

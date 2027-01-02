@@ -163,6 +163,12 @@ Both examples store persistent data in a Docker volume mounted at `/config`. Kee
 
 Open [http://localhost:8787](http://localhost:8787). If Docker is running on another machine, use that machine's address with port `8787`.
 
+CrossWatch asks for a setup code when you create your administrator. You can find it in the container log:
+
+```bash
+docker logs crosswatch
+```
+
 1. Connect the accounts you want to use.
 2. Create a sync pair: choose which services to connect and what to sync.
 3. Run the pair and check the results. Use Interactive Sync if you'd like to review changes before applying them.

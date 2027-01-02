@@ -1,6 +1,6 @@
 # tests/test_log_archive.py
 # CrossWatch - Log archive persistence, retention and access tests
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 
 from __future__ import annotations
 
@@ -71,8 +71,10 @@ def test_saved_run_survives_restart_and_interrupted_run_is_marked(tmp_path):
     log.close()
     log = LogArchive(path)
     try:
-        assert log.session(sid)['status'] == 'interrupted'
-        assert log.session(sid)['errors'] == 1
+        saved = log.session(sid)
+        assert saved is not None
+        assert saved['status'] == 'interrupted'
+        assert saved['errors'] == 1
         assert 'secret' not in log.page(sid)['items'][0]['text']
         assert log.page(sid)['items'][0]['provider'] == 'TRAKT'
     finally:
@@ -118,8 +120,10 @@ def test_storage_cap_keeps_pin_and_marks_truncated(tmp_path):
         for _ in range(10):
             log.append('sync', 'SYNC', 'ERROR ' + 'x'*200)
         assert log.used <= 1800
-        assert log.session(keep)['pinned'] == 1
-        assert log.session(sid)['truncated'] == 1
+        kept, current = log.session(keep), log.session(sid)
+        assert kept is not None and current is not None
+        assert kept['pinned'] == 1
+        assert current['truncated'] == 1
     finally:
         log.close()
 
@@ -453,6 +457,13 @@ def test_new_channels_preserve_access_boundaries_and_raw_exports(monkeypatch, st
         assert {'captures', 'backups', 'audits', 'system'} <= set(listed['channels'])
         raw = client.get(f'/api/logs/archive/{sid}/download?raw=true').text
         assert raw == ''.join(store.export(sid, raw=True))
+        from cw_platform import build_files
+        from cw_platform.app_version import app_version
+
+        for mark in ('', '+2', '+src'):
+            monkeypatch.setattr(build_files, 'version_mark', lambda mark=mark: mark)
+            marked = client.get(f'/api/logs/archive/{sid}/download?raw=true&header=true').text
+            assert marked.splitlines()[0] == f'CrossWatch {app_version()}{mark}'
         full = client.get(f'/api/logs/archive/{sid}/download?raw=true&header=true').text
         assert 'Scope: Full retained session' in full
         assert 'Read page 1' in full and 'Request failed' in full

@@ -2230,7 +2230,11 @@
       "mismatch": "Mật khẩu không khớp.",
       "enterPassword": "Nhập mật khẩu",
       "confirm": "Xác nhận mật khẩu",
-      "repeat": "Nhập lại mật khẩu"
+      "repeat": "Nhập lại mật khẩu",
+      "code": "Mã thiết lập",
+      "codeWhere": "Bạn có thể tìm thấy mã này trong nhật ký container: docker logs crosswatch",
+      "codeRequired": "Cần có mã thiết lập.",
+      "codeWrong": "Mã thiết lập không đúng. Hãy dùng mã mới nhất trong nhật ký container."
     }
   },
   "about": {

@@ -1,6 +1,6 @@
 /* assets/js/modals/upgrade-warning/index.js */
 /* CrossWatch - upgrade warning modal component */
-/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+/* Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
@@ -117,6 +117,8 @@ export default {
       step: "intro",
       username: "admin",
       password: "",
+      needsCode: true,
+      setupCode: "",
       password2: "",
       error: "",
       saving: false,
@@ -138,6 +140,7 @@ export default {
 
     try {
       const authStatus = await fetchAppAuthStatus();
+      state.needsCode = authStatus?.setup_required !== false;
       state.authReady = !!(
         authStatus
         && !authStatus.reset_required
@@ -214,6 +217,8 @@ export default {
 
       try {
         await saveRequiredAppAuth({
+          setupCode: state.setupCode,
+          needsCode: state.needsCode,
           username: state.username,
           password: state.password,
         });

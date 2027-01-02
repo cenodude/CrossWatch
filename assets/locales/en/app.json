@@ -2230,7 +2230,11 @@
       "mismatch": "Passwords do not match.",
       "enterPassword": "Enter password",
       "confirm": "Confirm password",
-      "repeat": "Repeat password"
+      "repeat": "Repeat password",
+      "code": "Setup code",
+      "codeWhere": "You can find this code in the container log: docker logs crosswatch",
+      "codeRequired": "Setup code is required.",
+      "codeWrong": "That setup code is not right. Use the newest code from the container log."
     }
   },
   "about": {

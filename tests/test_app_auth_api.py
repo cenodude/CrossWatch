@@ -6,6 +6,8 @@ import json
 import pytest
 from starlette.requests import Request
 
+from cw_platform import setup_code
+
 
 def _auth_cfg(*, enabled: bool = True, remember_session_enabled: bool = False, remember_session_days: int = 30) -> dict:
     from api import appAuthAPI as auth
@@ -278,7 +280,7 @@ def test_bootstrap_credentials_still_work_without_origin(monkeypatch) -> None:
     monkeypatch.setattr(auth, "save_config", lambda *_args, **_kwargs: None)
 
     req = _request("/api/app-auth/credentials", sec_fetch_site=None)
-    r = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1"})
+    r = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1", "setup_code": setup_code.ready()})
     assert r.status_code == 200
     data = _json_body(r)
     assert data["ok"] is True
@@ -302,7 +304,7 @@ def test_bootstrap_credentials_recheck_latest_config_before_write(monkeypatch) -
 
     monkeypatch.setattr(auth, "_update_config", _stale_update)
 
-    resp = auth.api_set_credentials(_request("/api/app-auth/credentials"), {"enabled": True, "username": "attacker", "password": "secrett2"})
+    resp = auth.api_set_credentials(_request("/api/app-auth/credentials"), {"enabled": True, "username": "attacker", "password": "secrett2", "setup_code": setup_code.ready()})
 
     assert resp.status_code == 401
     assert _json_body(resp)["error"] == "Unauthorized"
@@ -324,7 +326,7 @@ def test_recovery_credentials_recheck_latest_config_before_write(monkeypatch) ->
 
     monkeypatch.setattr(auth, "_update_config", _stale_update)
 
-    resp = auth.api_set_credentials(_request("/api/app-auth/credentials"), {"enabled": True, "username": "attacker", "password": "secrett2"})
+    resp = auth.api_set_credentials(_request("/api/app-auth/credentials"), {"enabled": True, "username": "attacker", "password": "secrett2", "setup_code": setup_code.ready()})
 
     assert resp.status_code == 401
     assert _json_body(resp)["error"] == "Unauthorized"
@@ -350,12 +352,13 @@ def test_concurrent_bootstrap_credentials_only_first_write_wins(monkeypatch) -> 
             return cfg, mutator(cfg)
 
     monkeypatch.setattr(auth, "_update_config", _concurrent_update)
+    code = setup_code.ready()
     results: dict[str, int] = {}
 
     def _worker(username: str) -> None:
         resp = auth.api_set_credentials(
             _request("/api/app-auth/credentials"),
-            {"enabled": True, "username": username, "password": "secrett2"},
+            {"enabled": True, "username": username, "password": "secrett2", "setup_code": code},
         )
         results[username] = resp.status_code
 
@@ -384,7 +387,7 @@ def test_bootstrap_credentials_clear_untrusted_pre_auth_tokens(monkeypatch) -> N
     monkeypatch.setattr(auth, "save_config", lambda *_args, **_kwargs: None)
 
     req = _request("/api/app-auth/credentials")
-    resp = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1"})
+    resp = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1", "setup_code": setup_code.ready()})
 
     assert resp.status_code == 200
     assert cfg["app_auth"]["api_tokens"] == []
@@ -407,7 +410,7 @@ def test_bootstrap_credentials_preserve_local_cli_pre_auth_tokens(monkeypatch) -
     monkeypatch.setattr(auth, "save_config", lambda *_args, **_kwargs: None)
 
     req = _request("/api/app-auth/credentials")
-    resp = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1"})
+    resp = auth.api_set_credentials(req, {"enabled": True, "username": "admin", "password": "secrett1", "setup_code": setup_code.ready()})
 
     assert resp.status_code == 200
     assert cfg["app_auth"]["api_tokens"] == [local_token]
@@ -528,7 +531,7 @@ def test_credentials_clamp_and_store_remember_session_settings(monkeypatch) -> N
         {
             "enabled": True,
             "username": "admin",
-            "password": "secrett1",
+            "password": "secrett1", "setup_code": setup_code.ready(),
             "remember_session_enabled": True,
             "remember_session_days": 999,
         },
@@ -553,7 +556,7 @@ def test_credentials_clear_reset_required_flag(monkeypatch) -> None:
         {
             "enabled": True,
             "username": "admin",
-            "password": "secrett1",
+            "password": "secrett1", "setup_code": setup_code.ready(),
         },
     )
 
@@ -576,7 +579,7 @@ def test_credentials_mark_upgrade_pending_when_config_outdated(monkeypatch) -> N
         {
             "enabled": True,
             "username": "admin",
-            "password": "secrett1",
+            "password": "secrett1", "setup_code": setup_code.ready(),
         },
     )
 
@@ -653,7 +656,7 @@ def test_credentials_reject_too_short_password(monkeypatch) -> None:
         {
             "enabled": True,
             "username": "admin",
-            "password": "short1",
+            "password": "short1", "setup_code": setup_code.ready(),
         },
     )
 

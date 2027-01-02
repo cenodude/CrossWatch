@@ -2230,7 +2230,11 @@
       "mismatch": "密碼不相符。",
       "enterPassword": "輸入密碼",
       "confirm": "確認密碼",
-      "repeat": "再次輸入密碼"
+      "repeat": "再次輸入密碼",
+      "code": "設定代碼",
+      "codeWhere": "可在容器日誌中找到此代碼：docker logs crosswatch",
+      "codeRequired": "設定代碼為必填。",
+      "codeWrong": "設定代碼不正確。請使用容器日誌中最新的代碼。"
     }
   },
   "about": {

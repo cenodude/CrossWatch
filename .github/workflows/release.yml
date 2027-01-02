@@ -160,6 +160,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Save build information
+        env:
+          BUILT: ${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint cat "${BUILT}" /app/.build-files.json > "crosswatch-build-${TAG}.json"
+
       - name: Tag release
         env:
           TAG: ${{ steps.ver.outputs.tag }}
@@ -193,7 +201,7 @@ jobs:
               args+=(--discussion-category "${DISCUSSION_CATEGORY}")
             fi
           fi
-          gh release create "${TAG}" "${args[@]}"
+          gh release create "${TAG}" "crosswatch-build-${TAG}.json" "${args[@]}"
 
       - name: Summary
         run: |

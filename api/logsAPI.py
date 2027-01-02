@@ -1,6 +1,6 @@
 # api/logsAPI.py
 # CrossWatch - Log archive API
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 
 from __future__ import annotations
 
@@ -163,10 +163,11 @@ def download(request: Request, sid: str, q: str = Query('', max_length=200), lev
     def content():
         if header:
             from cw_platform.app_version import app_version
+            from cw_platform.build_files import version_mark
 
             started = datetime.fromtimestamp(item['started'], timezone.utc).isoformat(timespec='seconds')
             scope = 'Filtered excerpt' if any((q, level, provider, pair_id, run_id)) else 'Full retained session'
-            yield f"CrossWatch {app_version()}\nChannel: {item['channel']}\nSession: {sid}\nSource: {item['label']}\nStarted: {started}\nStatus: {item['status']}\nScope: {scope}\n"
+            yield f"CrossWatch {app_version()}{version_mark()}\nChannel: {item['channel']}\nSession: {sid}\nSource: {item['label']}\nStarted: {started}\nStatus: {item['status']}\nScope: {scope}\n"
             if any((q, level, provider, pair_id, run_id)):
                 yield f"Filters: {json.dumps(dict(q=q, level=level, provider=provider, pair_id=pair_id, run_id=run_id), ensure_ascii=False)}\n"
             if item['truncated']:

@@ -661,6 +661,22 @@ def _sync_progress_ui(msg: str):
     except Exception:
         pass
 
+
+def _sync_version_line() -> None:
+    try:
+        from cw_platform.app_version import app_version
+        from cw_platform.build_files import version_mark
+
+        _sync_progress_ui(f"CrossWatch {app_version()}{version_mark()}")
+    except Exception:
+        pass
+
+
+def _sync_exit(code: int) -> None:
+    _sync_version_line()
+    _sync_progress_ui(f"[SYNC] exit code: {code}")
+
+
 def _item_sig_key(v: dict) -> str:
     rt = _rt()
     canonical_key = rt[10]
@@ -914,6 +930,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
     _summary_set("cancel_requested", cancel_requested(run_id))
     _sync_progress_ui("::CLEAR::")
     _sync_progress_ui(f"SYNC start: orchestrator pairs run_id={run_id}")
+    _sync_version_line()
 
     pair_scope = (
         os.getenv("CW_PAIR_KEY")
@@ -1022,12 +1039,12 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         if req_pair_id:
             if req_pair_ids and req_pair_id not in req_pair_ids:
                 _sync_progress_ui(f"[!] Pair not found or disabled: {req_pair_id}")
-                _sync_progress_ui("[SYNC] exit code: 1")
+                _sync_exit(1)
                 return
             pair = next((p for p in (cfg.get("pairs") or []) if str(p.get("id") or "") == req_pair_id), None)
             if not pair or not coerce_bool(pair.get("enabled", True), True):
                 _sync_progress_ui(f"[!] Pair not found or disabled: {req_pair_id}")
-                _sync_progress_ui("[SYNC] exit code: 1")
+                _sync_exit(1)
                 return
             pair_scope_ids = {req_pair_id}
             pair_scope = req_pair_id
@@ -1162,23 +1179,23 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                 _emit_unresolved_details(unresolved)
             except Exception:
                 pass
-        _sync_progress_ui("[SYNC] exit code: 0")
+        _sync_exit(0)
     except SyncCancelled:
         if interactive is not None:
             interactive.result = {"ok": False, "cancelled": True}
         was_cancelled = True
         _summary_set("cancelled", True)
         _sync_progress_ui("[!] Sync cancelled - already applied changes were kept.")
-        _sync_progress_ui("[SYNC] exit code: 0")
+        _sync_exit(0)
     except MemoryError:
         _summary_set("errors", max(1, int(_summary_snapshot().get("errors") or 0)))
         _sync_progress_ui(f"[!] {SYNC_MEMORY_ERROR}")
-        _sync_progress_ui("[SYNC] exit code: 1")
+        _sync_exit(1)
         if interactive is not None:
             raise
     except Exception as e:
         _sync_progress_ui(f"[!] Sync error: {e}")
-        _sync_progress_ui("[SYNC] exit code: 1")
+        _sync_exit(1)
     finally:
         try:
             snap = {**_summary_snapshot(), "run_totals": dict(run_totals)}

@@ -38,6 +38,8 @@ cw --local auth setup --username admin
 
 By default this also creates and saves a CLI API token. Use `--no-token` if you only want to set the password.
 
+From another machine, add `--setup-code` with the code from the container log.
+
 ## Tokens
 
 Without app authentication configured, CrossWatch only exposes health/status/setup endpoints remotely. Use `cw --local auth setup` from the CrossWatch host or container for CLI-only installs.
