@@ -816,13 +816,7 @@
       "watchedAgo": "Đã xem {{time}}",
       "trendingTitle": "Thịnh hành tuần này",
       "trendingNote": "Chưa có mục nào trong danh sách xem · Thịnh hành trên TMDB",
-      "trendingMovies": "Phim lẻ",
-      "trendingShows": "Phim bộ",
-      "trendingType": "Loại thịnh hành",
-      "showTrending": "Hiện tựa thịnh hành",
-      "showActivity": "Hiện hoạt động gần đây",
-      "addTitleWatchlist": "Thêm {{title}} vào danh sách xem",
-      "trendingUnavailable": "Hiện không có tựa thịnh hành."
+      "addTitleWatchlist": "Thêm {{title}} vào danh sách xem"
     },
     "collection": {
       "title": "Bộ sưu tập",
@@ -1863,6 +1857,23 @@
       "servers": "Tính cả tựa mà máy chủ media không có",
       "group": "Hiện tựa theo nhóm",
       "saved": "Đã lưu. Phần so sánh dùng cài đặt của bạn."
+    },
+    "discover": {
+      "title": "Khám phá",
+      "spotlight": "Nổi bật",
+      "new": "Mới cho bạn",
+      "newReleases": "Mới phát hành",
+      "because": "Vì bạn đã xem",
+      "becauseTitle": "Vì bạn đã xem {{title}}",
+      "popular": "Phổ biến",
+      "soon": "Sắp ra mắt",
+      "notInterested": "Không quan tâm",
+      "hiddenDone": "{{title}} sẽ không hiện lại nữa",
+      "hiddenCount": "Không quan tâm · {{count}}",
+      "putBack": "Khôi phục",
+      "nothingHidden": "Không có gì ở đây",
+      "nothing": "Hiện không có gì để khám phá",
+      "unavailable": "TMDB hiện không phản hồi"
     },
     "customize": {
       "title": "Tùy chỉnh",

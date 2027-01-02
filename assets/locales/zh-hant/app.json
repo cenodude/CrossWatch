@@ -816,13 +816,7 @@
       "watchedAgo": "{{time}}觀看",
       "trendingTitle": "本週熱門",
       "trendingNote": "待看清單還是空的 · TMDB 熱門",
-      "trendingMovies": "電影",
-      "trendingShows": "劇集",
-      "trendingType": "熱門類型",
-      "showTrending": "顯示熱門作品",
-      "showActivity": "顯示最近活動",
-      "addTitleWatchlist": "將 {{title}} 加入待看清單",
-      "trendingUnavailable": "暫時無法取得熱門作品。"
+      "addTitleWatchlist": "將 {{title}} 加入待看清單"
     },
     "collection": {
       "title": "收藏",
@@ -1863,6 +1857,23 @@
       "servers": "計入媒體伺服器沒有的作品",
       "group": "分組顯示作品",
       "saved": "已儲存。對比將使用你的設定。"
+    },
+    "discover": {
+      "title": "探索",
+      "spotlight": "精選",
+      "new": "為你推薦的新作",
+      "newReleases": "新上映",
+      "because": "因為你看過",
+      "becauseTitle": "因為你看過《{{title}}》",
+      "popular": "熱門",
+      "soon": "即將上映",
+      "notInterested": "不感興趣",
+      "hiddenDone": "不再顯示《{{title}}》",
+      "hiddenCount": "不感興趣 · {{count}}",
+      "putBack": "還原",
+      "nothingHidden": "這裡沒有內容",
+      "nothing": "目前沒有可探索的內容",
+      "unavailable": "TMDB 暫時沒有回應"
     },
     "customize": {
       "title": "自訂",

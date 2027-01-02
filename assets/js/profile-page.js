@@ -54,7 +54,7 @@
   const DISPLAY_TIME_PATHS = new Set(["/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/playback_progress/items"]);
   const VIEW_AS_PARAM = "as";
   const VIEW_AS_PATHS = [
-    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/compare", "/api/profile/hub-accounts",
+    "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing", "/api/profile/discover", "/api/profile/compare", "/api/profile/hub-accounts",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
     "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search", "/api/requests/",
   ];
@@ -176,6 +176,7 @@
     let tab;
     if (path === "/api/playback_progress/items") tab = activeHubTab() === "playback" ? "playback" : "overview";
     else if (path.startsWith("/api/profile/") && ["collection", "history", "ratings", "watchlist", "compare"].includes(path.split("/").pop()) && !parsed.searchParams.has("summary_only")) tab = path.split("/").pop();
+    else if (path === "/api/profile/discover" || path === "/api/profile/discover/picks") tab = activeHubTab() === "discover" ? "discover" : "overview";
     else if (path === "/api/profile/airing") tab = activeHubTab() === "upnext" ? "upnext" : "overview";
     else if (["/api/dashboard/widgets", "/api/state/wall", "/api/insights"].includes(path) && parsed.searchParams.get("view") !== "hero") tab = "overview";
     if (!tab) return null;
@@ -311,7 +312,7 @@
       else if (tab === "collection") await loadCollection({quiet:true});
       else if (tab === "playback") await playbackPanel.refresh(force);
       else if (tab === "upnext") await upNextPanel.refresh(force);
-      else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel, compare:comparePanel})[tab]?.refresh(force);
+      else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel, compare:comparePanel, discover:discoverPanel})[tab]?.refresh(force);
     } finally {
       hubRefreshing = false;
       hubForced = false;
@@ -367,6 +368,7 @@
     window.CW?.MobileUI?.pullRefresh({
       scope: activeHubTab,
       blocked: () => refreshing || hubRefreshing,
+      through: ".cw-disc-stage",
       refresh: () => {
         refreshing = true;
         void refreshHub(true).finally(() => {
@@ -497,7 +499,7 @@
     const raw = String(window.location?.hash || "");
     if (!raw) return false;
     const tab = profileRouteSegment(raw.replace(/^#\/?/, "").split("?")[0].split("/")[0]);
-    if (["overview", "collection", "history", "ratings", "playback", "playback_progress", "watchlist", "compare"].includes(tab)) {
+    if (["overview", "collection", "history", "ratings", "playback", "playback_progress", "watchlist", "compare", "discover"].includes(tab)) {
       const url = new URL(window.location.href);
       url.pathname = "/hub";
       if (tab === "playback_progress") url.hash = "playback";
@@ -521,7 +523,7 @@
   };
   if (redirectProfileAppHash()) return;
   window.addEventListener("hashchange", redirectProfileAppHash);
-  const post = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const post = (url, body, options = {}) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), ...options });
   const del = (url) => api(url, { method: "DELETE" });
   const providerLabel = (provider) => window.CW?.ProviderMeta?.label?.(provider) || String(provider || "").toUpperCase();
   const providerKey = (provider) => window.CW?.ProviderMeta?.keyOf?.(provider) || String(provider || "").trim().toUpperCase();
@@ -1103,6 +1105,11 @@
     if (!focused) return;
     const target = [...host.querySelectorAll("[data-activity-key]")].find((node) => focusLine != null ? node.dataset.activityLine === focusLine : node.dataset.activityKey === focusKey && node.dataset.activityLine == null);
     target?.focus({ preventScroll: true });
+  }
+
+  function spotArt(item) {
+    const bg = heroBackdrop(item);
+    return `<div class="cw-hub-spot-art" aria-hidden="true"><img class="cw-hub-spot-under" src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.remove()">${bg ? `<img class="cw-hub-spot-bg" src="${esc(bg)}" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('is-loaded')" onerror="this.remove()">` : ""}<span class="cw-hub-spot-shade"></span></div>`;
   }
 
   const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art cw-hub-act-art" data-activity-art="${esc(entry.key)}"`);
@@ -2012,129 +2019,9 @@
     });
   }
 
-  const sideFaceKey = () => profileCacheKey("side.face");
-  const sideTypeKey = () => profileCacheKey("side.trending");
   const storedValue = (key) => { try { return window.localStorage?.getItem(key) || ""; } catch { return ""; } };
   const storeValue = (key, value) => { try { window.localStorage?.setItem(key, value); } catch {} };
   const HISTORY_VIEW_KEY = "cw.history.view";
-  const sideTrendType = () => storedValue(sideTypeKey()) === "show" ? "show" : "movie";
-
-  const trendSpot = new Map();
-  const warmedBackdrops = new Set();
-  let spotRows = [];
-
-  function warmBackdrop(item) {
-    const url = item ? heroBackdrop(item) : "";
-    if (!url || warmedBackdrops.has(url)) return;
-    warmedBackdrops.add(url);
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-  }
-
-  function warmNeighbours(index) {
-    const run = () => [index - 1, index + 1].forEach((at) => warmBackdrop(spotRows[at]));
-    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: 2000 });
-    else setTimeout(run, 400);
-  }
-
-  function spotHero(item, rank) {
-    const key = storePosterItem(item);
-    const title = titleOf(item);
-    const score = Number(item.vote_average) || 0;
-    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).map((part) => esc(part));
-    if (score > 0) meta.push(`<span class="cw-hub-feature-rating"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(score.toFixed(1))}<small>TMDB</small></span>`);
-    const add = canQuickAdd() ? `<button class="cw-btn primary" type="button" data-trend-add="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>${TH("profile.media.addWatchlist")}</button>` : "";
-    return `<article class="cw-hub-spot-hero">
-      <span class="cw-hub-spot-rank" aria-hidden="true">${rank}</span>
-      <div class="cw-hub-spot-copy">
-        <h3>${esc(title)}</h3>
-        <p class="cw-hub-feature-meta">${meta.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>')}</p>
-        ${item.overview ? `<p class="cw-hub-spot-overview">${esc(item.overview)}</p>` : ""}
-        <div class="cw-hub-spot-actions">${add}<button class="cw-btn${add ? "" : " primary"}" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
-      </div>
-    </article>`;
-  }
-
-  function spotArt(item) {
-    const bg = heroBackdrop(item);
-    return `<div class="cw-hub-spot-art" aria-hidden="true"><img class="cw-hub-spot-under" src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.remove()">${bg ? `<img class="cw-hub-spot-bg" src="${esc(bg)}" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('is-loaded')" onerror="this.remove()">` : ""}<span class="cw-hub-spot-shade"></span></div>`;
-  }
-
-  function spotRail(rows, selected) {
-    return `<div class="cw-hub-spot-rail">${rows.map((item, index) => `<button class="cw-hub-spot-pick" type="button" data-spot-pick="${index}" aria-pressed="${index === selected}" title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-spot-num" aria-hidden="true">${index + 1}</span></button>`).join("")}</div>`;
-  }
-
-  function pickSpot(index) {
-    const host = $("#profile-trending");
-    const item = spotRows[index];
-    const hero = host?.querySelector(".cw-hub-spot-hero");
-    if (!item || !hero) return;
-    trendSpot.set(sideTrendType(), index);
-    hero.outerHTML = spotHero(item, index + 1);
-    const art = host.querySelector(".cw-hub-spot-art");
-    if (art) art.outerHTML = spotArt(item);
-    host.querySelector(".cw-hub-spot-hero")?.classList.add("is-swapped");
-    host.querySelectorAll("[data-spot-pick]").forEach((button) => button.setAttribute("aria-pressed", String(Number(button.dataset.spotPick) === index)));
-    warmNeighbours(index);
-  }
-
-  async function paintTrending() {
-    const card = $("#profile-side-flip");
-    const host = $("#profile-trending");
-    if (!card || !host) return;
-    const type = sideTrendType();
-    card.querySelectorAll("[data-trend-type]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.trendType === type)));
-    const rows = await loadTrending(type);
-    if (sideTrendType() !== type) return;
-    const list = (rows || []).slice(0, 10);
-    const sig = `${type}:${list.map((row) => row.tmdb).join(",")}:${canQuickAdd()}`;
-    if (host.dataset.trendSig === sig) return;
-    host.dataset.trendSig = sig;
-    spotRows = list;
-    if (!list.length) {
-      host.innerHTML = empty(T("profile.overview.trendingUnavailable"), "trending_up", true);
-      return;
-    }
-    const selected = Math.min(trendSpot.get(type) || 0, list.length - 1);
-    host.innerHTML = `${spotArt(list[selected])}<div class="cw-hub-spot">${spotHero(list[selected], selected + 1)}${spotRail(list, selected)}</div>`;
-    host.querySelector(".cw-hub-spot-rail")?.addEventListener("pointerover", (event) => {
-      const pick = event.target.closest?.("[data-spot-pick]");
-      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
-    });
-    host.querySelector(".cw-hub-spot-rail")?.addEventListener("focusin", (event) => {
-      const pick = event.target.closest?.("[data-spot-pick]");
-      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
-    });
-    warmNeighbours(selected);
-  }
-
-  function setSideFace(face, { animate = true, save = false, focus = false } = {}) {
-    const card = $("#profile-side-flip");
-    if (!card) return;
-    if (save) storeValue(sideFaceKey(), face);
-    const trending = face === "trending";
-    card.classList.toggle("is-instant", !animate);
-    card.dataset.face = trending ? "trending" : "activity";
-    const front = card.querySelector(".cw-hub-flip-front");
-    const back = card.querySelector(".cw-hub-flip-back");
-    front.inert = trending;
-    back.inert = !trending;
-    front.setAttribute("aria-hidden", String(trending));
-    back.setAttribute("aria-hidden", String(!trending));
-    if (trending) void paintTrending();
-    if (focus) (trending ? back : front).querySelector("[data-hub-flip]")?.focus({ preventScroll: true });
-  }
-
-  async function syncSideFlip(hasWatchlist) {
-    const card = $("#profile-side-flip");
-    if (!card) return;
-    const rows = hasWatchlist ? await loadTrending(sideTrendType()) : null;
-    const allowed = !!rows?.length;
-    card.querySelector('.cw-hub-flip-front [data-hub-flip]')?.toggleAttribute("hidden", !allowed);
-    const want = allowed && storedValue(sideFaceKey()) === "trending" ? "trending" : "activity";
-    if (card.dataset.face !== want) setSideFace(want, { animate: false });
-  }
 
   document.addEventListener("click", (event) => {
     const add = event.target.closest?.("[data-trend-add]");
@@ -2143,24 +2030,6 @@
       event.stopPropagation();
       addToWatchlist(posterItems.get(add.dataset.trendAdd));
       return;
-    }
-    const flip = event.target.closest?.("#profile-side-flip [data-hub-flip]");
-    if (flip) {
-      event.preventDefault();
-      setSideFace(flip.dataset.hubFlip, { save: true, focus: true });
-      return;
-    }
-    const spot = event.target.closest?.("#profile-trending [data-spot-pick]");
-    if (spot) {
-      event.preventDefault();
-      pickSpot(Number(spot.dataset.spotPick));
-      return;
-    }
-    const type = event.target.closest?.("#profile-side-flip [data-trend-type]");
-    if (type) {
-      event.preventDefault();
-      storeValue(sideTypeKey(), type.dataset.trendType === "show" ? "show" : "movie");
-      void paintTrending();
     }
   });
 
@@ -2844,7 +2713,6 @@
     if (payload.wall) {
       const known = Number.isFinite(wall?.total) || watchlistItems.length > 0;
       if (blockOn("watchlist")) renderWatchlistFeature($("#profile-watchlist"), watchlistItems, { empty: known && !watchlistItems.length });
-      if (known) void syncSideFlip(watchlistItems.length > 0 && blockOn("watchlist") && blockOn("activity"));
     }
   }
 
@@ -2853,6 +2721,7 @@
     const sources = activeHubSources();
     if (reuse && !force && overviewPayload && overviewScope === cacheKey && Date.now() - overviewStartedAt < HUB_REFRESH_MS && sources.length && sources.every(entry => entry.checked && !entry.errors.length && !entry.refreshing && !entry.pending)) return;
     if (blockOn("airing", "upnext", "continue")) void loadAiring();
+    if (blockOn("discover")) void discoverPanel?.overview();
     clearTimeout(overviewLoadingTimer);
     overviewStartedAt = Date.now();
     overviewProgressResume = null;
@@ -2924,11 +2793,15 @@
       }
       return [...found.values()].slice(0, 6);
     };
+    const wall = saved.wall?.items || (profile ? stored(`cw.wall.preview.v2.${profile}`).items : null) || [];
+    const mixed = [...[...wall].reverse(), ...(lists.recent_history?.items || saved.widgets?.recent_history?.items || []), ...shows(airing.next)];
     return {
       continue: pick(saved.progress?.items, wide),
       upnext: pick(shows(airing.next), wide),
       airing: pick(shows(airing.airing), wide),
-      watchlist: pick(saved.wall?.items || (profile ? stored(`cw.wall.preview.v2.${profile}`).items : null)),
+      watchlist: pick(wall),
+      discover: pick(mixed, wide),
+      titles: pick(mixed),
       activity: pick([...(activity.sync || []), ...(activity.plays || [])]),
       history: pick(lists.recent_history?.items || saved.widgets?.recent_history?.items),
       ratings: pick(lists.latest_ratings?.items),
@@ -5031,7 +4904,7 @@
     if (tab === "collection") return loadCollection({ quiet: true });
     if (tab === "overview") return loadOverview({ force: true });
     if (tab === "upnext") return upNextPanel?.refresh(true);
-    return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel, compare: comparePanel })[tab]?.refresh();
+    return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel, compare: comparePanel, discover: discoverPanel })[tab]?.refresh();
   }
 
   async function trackerTool(name, query = "") {
@@ -8932,6 +8805,16 @@
     onTools: ({ clear, all }) => { recordTools.set("compare", clear); recordSelectAll.set("compare", all); },
   });
 
+  const releaseItems = (host) => {
+    for (const node of [host, ...(host?.querySelectorAll("[data-profile-poster-key]") || [])]) if (node?.dataset.profilePosterKey) posterItems.delete(node.dataset.profilePosterKey);
+  };
+  const discoverPanel = accountPage || !window.CW?.HubDiscover ? null : window.CW.HubDiscover.create({
+    api: (url) => api(url, {viewCache:false}), post, toast, empty, skeleton: (count) => skeleton("collectionRow", count), store: storePosterItem, release: releaseItems, poster, hero: heroBackdrop, wide: watchlistPreviewArt, logo: overviewCardLogo,
+    cardActionsButton, openCardActions, downloadEntry, openItem: openMediaItem, add: addToWatchlist, canAdd: canQuickAdd, viewingAs, narrow: mobilePaging,
+    scope: () => profileCacheKey("discover"), rowStyle: () => cardStyle("discover"), style: (key) => pageLayout()?.style?.(key, "hub_discover") || "artwork",
+    off: () => sectionsOff("hub_discover"), order: (keys) => sectionsOrder("hub_discover", keys),
+  });
+
   const upNextPanel = accountPage ? null : (() => {
     const DAY = 86400;
     const STALLED_DAYS = 180;
@@ -9790,7 +9673,7 @@
   const lastTabKey = () => `cw.hub.tab.${$(".cw-profile-shell")?.dataset.username || "default"}`;
 
   function preselectTab() {
-    const keys = ["upnext", "collection", "history", "ratings", "playback", "watchlist", "compare"];
+    const keys = ["discover", "upnext", "collection", "history", "ratings", "playback", "watchlist", "compare"];
     const hash = String(window.location?.hash || "").replace(/^#\/?/, "").split("?")[0].split("/")[0];
     let key = hash ? profileRouteSegment(hash) : "";
     if (!hash) {
@@ -9853,7 +9736,7 @@
     const tabFromHash = () => {
       const raw = profileRouteSegment(String(window.location?.hash || "").replace(/^#\/?/, "").split("?")[0].split("/")[0]);
       const key = raw === "security" || raw === "preferences" ? "account" : raw;
-      return ["overview", "upnext", "collection", "history", "ratings", "playback", "watchlist", "compare", "account"].includes(key) ? key : "";
+      return ["overview", "discover", "upnext", "collection", "history", "ratings", "playback", "watchlist", "compare", "account"].includes(key) ? key : "";
     };
     const selectTab = (key, opts = {}) => {
       if (key === "account" && viewingAs()) return false;
@@ -9899,6 +9782,7 @@
       if (key === "upnext") upNextPanel.open();
       if (key === "watchlist") watchlistPanel.open(opts);
       if (key === "compare") comparePanel?.open(opts);
+      if (key === "discover") discoverPanel?.open();
       return true;
     };
     document.querySelectorAll("[data-profile-tab]").forEach((btn) => {
@@ -10880,7 +10764,7 @@
           invalidateLists();
           hubSide()?.refresh();
           if (tab === "collection") return loadCollection({ quiet: true });
-          return tab === "playback" ? playbackPanel.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel, compare: comparePanel })[tab]?.refresh();
+          return tab === "playback" ? playbackPanel.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel, compare: comparePanel, discover: discoverPanel })[tab]?.refresh();
         },
       });
     }));
@@ -12451,6 +12335,7 @@
     upNextPanel.wire();
     watchlistPanel.wire();
     comparePanel?.wire();
+    discoverPanel?.wire();
     wireHubQuickAdd();
     wireTabs();
     $("#profile-airing")?.addEventListener("click", event => {

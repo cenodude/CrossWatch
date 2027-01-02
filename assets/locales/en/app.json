@@ -816,13 +816,7 @@
       "watchedAgo": "Watched {{time}}",
       "trendingTitle": "Trending this week",
       "trendingNote": "No watchlist items yet · Trending on TMDB",
-      "trendingMovies": "Movies",
-      "trendingShows": "Shows",
-      "trendingType": "Trending type",
-      "showTrending": "Show trending titles",
-      "showActivity": "Show recent activity",
-      "addTitleWatchlist": "Add {{title}} to watchlist",
-      "trendingUnavailable": "Trending titles are not available right now."
+      "addTitleWatchlist": "Add {{title}} to watchlist"
     },
     "collection": {
       "title": "Collections",
@@ -1863,6 +1857,23 @@
       "servers": "Count titles a media server does not have",
       "group": "Show titles in groups",
       "saved": "Saved. Compare uses your settings."
+    },
+    "discover": {
+      "title": "Discover",
+      "spotlight": "Highlights",
+      "new": "New for you",
+      "newReleases": "New releases",
+      "because": "Because you watched",
+      "becauseTitle": "Because you watched {{title}}",
+      "popular": "Popular",
+      "soon": "Coming soon",
+      "notInterested": "Not interested",
+      "hiddenDone": "{{title}} will not be shown again",
+      "hiddenCount": "Not interested · {{count}}",
+      "putBack": "Put back",
+      "nothingHidden": "Nothing here",
+      "nothing": "Nothing to discover right now",
+      "unavailable": "TMDB is not answering right now"
     },
     "customize": {
       "title": "Customize",

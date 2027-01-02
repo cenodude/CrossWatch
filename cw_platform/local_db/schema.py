@@ -561,6 +561,10 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         conn.execute("CREATE TABLE IF NOT EXISTS request_mark_sources (profile TEXT PRIMARY KEY, signal TEXT NOT NULL) WITHOUT ROWID")
         conn.execute("CREATE TABLE IF NOT EXISTS request_filters (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, query TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS request_hidden_notes (kind TEXT NOT NULL, instance TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(kind,instance,text)) WITHOUT ROWID")
+        conn.execute("""CREATE TABLE IF NOT EXISTS discover_hidden (
+            profile TEXT NOT NULL, token TEXT NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(profile,token)
+        ) WITHOUT ROWID""")
+        conn.execute("CREATE TABLE IF NOT EXISTS discover_picks (profile TEXT PRIMARY KEY, signal TEXT NOT NULL, body TEXT NOT NULL) WITHOUT ROWID")
         conn.execute("""CREATE TABLE IF NOT EXISTS request_dropped (
             kind TEXT NOT NULL, instance TEXT NOT NULL, title_key TEXT NOT NULL, address TEXT NOT NULL, item_id INTEGER NOT NULL,
             tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(kind,instance,title_key)

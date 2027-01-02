@@ -35,6 +35,7 @@ SURFACES: dict[str, tuple[Block, ...]] = {
         Block("continue", "profile.overview.continueWatching", "play_circle", needs="playback", style="default"),
         Block("upnext", "profile.overview.upNext", "queue_play_next", style="default"),
         Block("airing", "profile.overview.airingSoon", "event_upcoming", style="default"),
+        Block("discover", "profile.discover.title", "explore", needs="discover", style="artwork"),
         Block("watchlist", "common.media.watchlist", "bookmark", width="half", needs="watchlist", style="default"),
         Block("activity", "profile.overview.recentActivity", "layers", width="half"),
         Block("history", "dashboard.widgets.recentHistory", "play_arrow", width="third", switch="show_recent_history_widget"),
@@ -42,6 +43,7 @@ SURFACES: dict[str, tuple[Block, ...]] = {
         Block("scrobble", "dashboard.widgets.recentScrobble", "sensors", width="third", switch="show_recent_scrobble_widget"),
     ),
     "hub_tabs": (
+        Block("discover", "profile.discover.title", "explore", needs="discover"),
         Block("upnext", "profile.upNext.title", "queue_play_next"),
         Block("playback", "profile.overview.continueWatching", "play_circle", needs="playback"),
         Block("watchlist", "common.media.watchlist", "bookmark", needs="watchlist"),
@@ -64,6 +66,14 @@ SURFACES: dict[str, tuple[Block, ...]] = {
         Block("progress", "profile.playback.groups.progress", "pause_circle"),
         Block("forgotten", "profile.playback.groups.forgotten", "hourglass_bottom"),
     ),
+    "hub_discover": (
+        Block("spotlight", "profile.discover.spotlight", "wallpaper"),
+        Block("new", "profile.discover.new", "auto_awesome", style="artwork"),
+        Block("linked", "profile.discover.because", "join_inner", style="artwork"),
+        Block("trending", "profile.overview.trendingTitle", "trending_up", style="artwork"),
+        Block("popular", "profile.discover.popular", "local_fire_department", style="artwork"),
+        Block("soon", "profile.discover.soon", "event_upcoming", style="artwork"),
+    ),
     "sync_lanes": (
         Block("watchlist", "common.media.watchlist", "movie"),
         Block("ratings", "profile.ratings.title", "star"),
@@ -85,9 +95,10 @@ SURFACES: dict[str, tuple[Block, ...]] = {
 }
 
 SURFACE_DEVICES: dict[str, tuple[str, ...]] = {"sync_widgets": ("desktop",), "sync_phone": ("phone",)}
-SURFACE_NEEDS = {"hub_playback": "playback", "sync_lanes": "sync", "sync_widgets": "sync", "sync_phone": "sync"}
+SURFACE_NEEDS = {"hub_playback": "playback", "hub_discover": "discover", "sync_lanes": "sync", "sync_widgets": "sync", "sync_phone": "sync"}
 CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
     "hub_overview": {"style": ("compact", "default", "artwork")},
+    "hub_discover": {"style": ("compact", "default", "artwork")},
     "sync_lanes": {"size": ("small", "large")},
     "sync_widgets": {"size": ("small", "wide", "large"), "view": ("cards", "posters")},
 }
@@ -96,7 +107,10 @@ PHONE_LOOKS: dict[str, tuple[str, ...]] = {
     "covers": ("2", "3", "4"),
     "playback": ("default", "compact"),
     "overview": ("default", "posters"),
+    "discover": ("artwork", "default", "compact"),
 }
+
+NEW_BLOCKS: dict[str, tuple[str, ...]] = {"hub_overview": ("discover",)}
 
 PRESETS: dict[str, tuple[str, ...]] = {
     "watching": ("continue", "upnext", "airing", "watchlist"),
@@ -138,6 +152,10 @@ def _full_order(saved: list[str], keys: list[str]) -> list[str]:
     return order
 
 
+def _arranged(saved: Mapping[str, Any]) -> bool:
+    return "order" in saved or "hidden" in saved
+
+
 def _clean_blocks(surface: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     keys = surface_keys(surface)
     order = _known(raw.get("order"), keys)
@@ -149,6 +167,9 @@ def _clean_blocks(surface: str, raw: Mapping[str, Any]) -> dict[str, Any]:
         hidden = [key for key in keys if key in picked]
         if hidden != _default_hidden(surface):
             out["hidden"] = hidden
+    seen = _known(raw.get("seen"), NEW_BLOCKS.get(surface, ()))
+    if seen and _arranged(out):
+        out["seen"] = seen
     for name, allowed in CHOICES.get(surface, {}).items():
         saved = raw.get(name)
         if not isinstance(saved, Mapping):
@@ -199,8 +220,11 @@ def clean_layout(raw: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _merge_surface(saved: Mapping[str, Any], value: Mapping[str, Any]) -> dict[str, Any]:
-    return {**saved, **{name: {**saved.get(name, {}), **item} if isinstance(item, Mapping) else item for name, item in value.items()}}
+def _merge_surface(surface: str, saved: Mapping[str, Any], value: Mapping[str, Any]) -> dict[str, Any]:
+    out = {**saved, **{name: {**saved.get(name, {}), **item} if isinstance(item, Mapping) else item for name, item in value.items()}}
+    if surface in NEW_BLOCKS and ("hidden" in value or not _arranged(saved)):
+        out["seen"] = NEW_BLOCKS[surface]
+    return out
 
 
 def merge_layout(current: Any, incoming: Any) -> dict[str, dict[str, Any]]:
@@ -212,7 +236,7 @@ def merge_layout(current: Any, incoming: Any) -> dict[str, dict[str, Any]]:
         saved = out.setdefault(device, {})
         for name, value in surfaces.items():
             if isinstance(value, Mapping):
-                saved[name] = _merge_surface(saved.get(name, {}), value)
+                saved[name] = _merge_surface(name, saved.get(name, {}), value)
     return clean_layout(out)
 
 
@@ -228,9 +252,12 @@ def from_hub_hidden(value: Any) -> dict[str, dict[str, Any]]:
 
 
 def _resolved_blocks(surface: str, saved: Mapping[str, Any]) -> dict[str, Any]:
+    hidden = list(saved.get("hidden", _default_hidden(surface)))
+    if _arranged(saved):
+        hidden += [key for key in NEW_BLOCKS.get(surface, ()) if key not in saved.get("seen", ()) and key not in hidden]
     return {
         "order": _full_order(saved.get("order") or [], surface_keys(surface)),
-        "hidden": list(saved.get("hidden", _default_hidden(surface))),
+        "hidden": hidden,
         **{name: {block.key: saved.get(name, {}).get(block.key, getattr(block, name)) for block in SURFACES[surface] if getattr(block, name)} for name in CHOICES.get(surface, {})},
     }
 

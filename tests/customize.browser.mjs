@@ -62,6 +62,7 @@ async function fixture(t, {width = 1440, theme = 'flat-dark', preferences = {}, 
   page.setDefaultTimeout(8000);
   await page.addInitScript(({theme, shortcuts, stored}) => {
     localStorage.setItem('cw.ui.theme', theme);
+    localStorage.setItem('cw.gestures.seen.v1', '1');
     for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
     if (shortcuts && !localStorage.getItem('cw.mobile.shortcuts.v1')) localStorage.setItem('cw.mobile.shortcuts.v1', JSON.stringify(shortcuts));
   }, {theme, shortcuts, stored});
@@ -444,14 +445,6 @@ test('Hub: the header keeps Last watched when Recent activity is hidden, without
   assert.equal(state.requests.some(item => item.startsWith('/api/metadata/trending')), false);
 });
 
-test('Hub: Trending is still offered when Recent activity is shown', async t => {
-  const {page, open, state} = await fixture(t);
-  await open('/hub');
-  await settled(page);
-  await page.waitForTimeout(400);
-  assert.equal(state.requests.some(item => item.startsWith('/api/metadata/trending')), true);
-});
-
 test('Hub: with only the three lists the header shows when they were checked and Refresh reloads them', async t => {
   const {page, open, state} = await fixture(t, {preferences:hide('continue', 'upnext', 'airing', 'watchlist', 'activity')});
   const lists = () => state.requests.filter(item => item.startsWith('/api/dashboard/widgets') && !item.includes('view=hero') && item.includes('ratings')).length;
@@ -500,7 +493,7 @@ test('Customize: a ready-made layout does not hide its own block while the app h
   assert.equal((await rows('hub_overview')).includes('ratings'), false);
   await page.locator('[data-cust-preset="tracking"]').click();
   await saved(1);
-  assert.deepEqual(state.saves[0].desktop.hub_overview.hidden, ['upnext', 'airing', 'watchlist']);
+  assert.deepEqual(state.saves[0].desktop.hub_overview.hidden, ['upnext', 'airing', 'discover', 'watchlist']);
   assert.equal(await page.locator('[data-cust-preset="tracking"]').getAttribute('aria-pressed'), 'true');
 });
 
