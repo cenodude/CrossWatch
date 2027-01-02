@@ -1,6 +1,6 @@
 # tests/test_completed_progress_sync.py
 # CrossWatch progress sync leaves out resume points older than the last completed watch
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import time
@@ -161,6 +161,60 @@ def test_missing_or_equal_times_and_future_dates_change_nothing(archive):
 def test_history_with_other_ids_for_the_show_still_matches(archive):
     watched(archive, "TRAKT", NOW - HOUR)
     assert check(archive, episode(3, NOW - 48 * HOUR, show={"imdb": SHOW["imdb"]})) == ["already_completed"]
+
+
+def finished_under_episode_id(at: int, destination: str = "crosswatch", **extra) -> None:
+    values = {"ids": {"imdb": "tt11582948", "tmdb_show": SHOW["tmdb"]}, "media_type": "episode", "season": 2, "episode": 3, "progress": 98}
+    scrobble_recorder.record(event_type="scrobble_completed", source_provider="jellyfin", destination_provider=destination,
+                             created_at=at, **(values | extra))
+
+
+@pytest.mark.parametrize("one_way", [True, False])
+@pytest.mark.parametrize(("played", "sent"), [(2 * HOUR, 0), (HOUR // 2, 1)])
+def test_finish_stored_under_the_episode_id_stops_only_the_older_resume(archive, monkeypatch, one_way, played, sent):
+    finished_under_episode_id(NOW - HOUR)
+    rows = index(episode(3, NOW - played, show={"tmdb": SHOW["tmdb"]}), episode(4, NOW - 2 * HOUR, 5, show={"tmdb": SHOW["tmdb"]}))
+    data, _ = plan(monkeypatch, archive, "NUVIO", "CROSSWATCH", {}, {"NUVIO": rows, "CROSSWATCH": {}}, one_way=one_way)
+    assert data["adds" if one_way else "add_to_B"] == 1 + sent
+
+
+def test_finish_stored_under_the_episode_id_stays_within_its_show_and_account(archive):
+    sides = (("NUVIO", "default"), ("CROSSWATCH", "default"))
+    row = episode(3, NOW - 2 * HOUR, show={"tmdb": SHOW["tmdb"]})
+    finished_under_episode_id(NOW - HOUR, ids={"imdb": "tt0959621", "tmdb_show": "1396"})
+    finished_under_episode_id(NOW - HOUR, ids={"imdb": "tt0959622", "tmdb": SHOW["tmdb"], "tmdb_show": "1396"})
+    finished_under_episode_id(NOW - HOUR, episode=5)
+    finished_under_episode_id(NOW - HOUR, destination="simkl")
+    finished_under_episode_id(NOW - HOUR, destination_instance="CW-P02")
+    finished_under_episode_id(NOW - HOUR, progress=40, session_key="low")
+    assert check(archive, row, sides) == []
+    finished_under_episode_id(NOW - HOUR, session_key="done")
+    assert check(archive, row, sides) == ["already_completed"]
+
+
+def test_an_episode_id_equal_to_another_show_id_is_not_a_finish(archive):
+    row = {**episode(3, NOW - 2 * HOUR, show={"tmdb": "1399"}), "ids": {"tmdb": "63056"}}
+    sides = (("NUVIO", "default"), ("CROSSWATCH", "default"))
+    finished_under_episode_id(NOW - HOUR, ids={"imdb": "tt9", "tmdb_show": "63056"})
+    assert check(archive, row, sides) == []
+    finished_under_episode_id(NOW - HOUR, ids={"tmdb": "63056", "tmdb_show": "1399"})
+    assert check(archive, row, sides) == ["already_completed"]
+
+
+def test_grouped_finish_with_the_numbers_of_the_source_is_not_matched_on_the_show(archive):
+    row = episode(3, NOW - 2 * HOUR, show={"tmdb": SHOW["tmdb"]})
+    sides = (("NUVIO", "default"), ("CROSSWATCH", "default"))
+    finished_under_episode_id(NOW - HOUR, session_key="episode-group:abc:0")
+    assert check(archive, row, sides) == []
+
+
+def test_finished_movie_matches_on_any_shared_id(archive):
+    movie = {"type": "movie", "ids": {"tmdb": "550"}, "progress_ms": 900000, "duration_ms": 6000000, "progress_at": iso(NOW - 2 * HOUR)}
+    sides = (("NUVIO", "default"), ("CROSSWATCH", "default"))
+    finished_under_episode_id(NOW - HOUR, ids={"imdb": "tt7", "tmdb_show": "550"})
+    assert check(archive, movie, sides) == []
+    finished_under_episode_id(NOW - HOUR, ids={"imdb": "tt0137523", "tmdb": "550"}, media_type="movie", season=None, episode=None)
+    assert check(archive, movie, sides) == ["already_completed"]
 
 
 def test_movies_match_but_a_show_with_the_same_number_does_not(archive):

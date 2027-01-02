@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, Mapping, cast
 
 from _logging import log as BASE_LOG
 from cw_platform.config_base import load_config, save_config
-from cw_platform.event_archive.query import latest_completed_watches
+from cw_platform.event_archive.query import SAVED_ID, latest_completed_watches
 from cw_platform.profile_preferences import display_timezone
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.orchestrator._progress_completion import progress_caps_from_ops, progress_write_completion_policy
@@ -144,8 +144,17 @@ def _record_show_id_aliases(item: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(aliases))
 
 
-def _without_completed_progress(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    aliases = [list(dict.fromkeys(_record_movie_id_aliases(item) + _record_show_id_aliases(item))) for item in items]
+def _saved_id_aliases(item: Mapping[str, Any]) -> list[str]:
+    if _group_text(item.get("media_type")) not in {"episode", "anime_episode"}:
+        return [f"{SAVED_ID}{key}" for key in _record_movie_id_aliases(item)]
+    show_ids = _show_ids_for_artwork(item)
+    return [f"{SAVED_ID}{provider}:{ident}" for provider in GROUP_ID_KEYS if (ident := _group_id_value(provider, show_ids.get(provider)))]
+
+
+def _without_completed_progress(items: list[dict[str, Any]], saved_ids: list[list[str]] | None = None) -> list[dict[str, Any]]:
+    if saved_ids is None:
+        saved_ids = [_saved_id_aliases(item) for item in items]
+    aliases = [list(dict.fromkeys(_record_movie_id_aliases(item) + _record_show_id_aliases(item) + saved)) for item, saved in zip(items, saved_ids)]
     completed: dict[tuple[str, str, str, str, str, str], int] = {}
     for row in latest_completed_watches([key for keys in aliases for key in keys]):
         media_type = _group_text(row.get("media_type"))
@@ -1447,9 +1456,10 @@ class PlaybackProgressService:
             if media_scope.keep({**item, "type": item.get("media_type")},
                                 item["provider"], item["instance_id"], "progress")
         ]
+        saved_ids = [_saved_id_aliases(item) for item in items]
         _share_artwork_metadata(items)
         _overlay_live_streams(items, cfg=cfg, user_filter=user_filter)
-        items = _without_completed_progress(items)
+        items = _without_completed_progress(items, saved_ids)
         summary_rows = [dict(item) for item in items]
         hidden = set(hide)
         now = time.time()

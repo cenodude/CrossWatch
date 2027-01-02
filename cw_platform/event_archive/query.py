@@ -1,6 +1,6 @@
 # cw_platform/event_archive/query.py
 # CrossWatch - Bounded, paginated read queries
-# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+# Copyright (c) 2025-2027 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import logging
@@ -13,9 +13,12 @@ from .db import get_conn, events_db_path
 from ..reason_catalog import stored_rewatch_window_text
 from ..reason_labels import friendly_reason, reason_hint, reason_message
 from ..matching_details import match_details
+from .schema import FINISHED_ID_NAMES, finished_id
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 
+SAVED_ID = "saved:"
+_WATCH_FIELDS = ("media_type", "season", "episode", "destination_provider", "destination_instance")
 _MAX_LIMIT = 500
 _DEFAULT_LIMIT = 50
 
@@ -29,18 +32,27 @@ def latest_completed_watches(item_keys: list[str], *, min_progress: int | None =
         conn = get_conn()
         if conn is None:
             return []
-        rows: list[dict[str, Any]] = []
-        for start in range(0, len(keys), 250):
-            batch = keys[start:start + 250]
-            placeholders = ",".join("?" for _ in batch)
-            rows.extend(dict(row) for row in conn.execute(
-                "SELECT item_key, media_type, season, episode, destination_provider, destination_instance, "
-                "MAX(created_at) AS completed_at FROM events INDEXED BY idx_events_item_key "
-                f"WHERE item_key IN ({placeholders}) AND domain='scrobble' AND event_type='scrobble_completed' {enough}"
-                "GROUP BY item_key, media_type, season, episode, destination_provider, destination_instance",
-                batch if min_progress is None else [*batch, int(min_progress)],
-            ))
-        return rows
+        lookups = [("idx_events_item_key", "item_key", "", keys)]
+        for name in FINISHED_ID_NAMES:
+            prefix = f"{SAVED_ID}{name}:"
+            lookups.append((f"idx_events_finished_{name}", finished_id(name), prefix, [key[len(prefix):] for key in keys if key.startswith(prefix)]))
+        found: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for index, matched, prefix, values in lookups:
+            own_numbers = "AND coalesce(session_key, '') NOT LIKE 'episode-group:%' " if prefix else ""
+            for start in range(0, len(values), 250):
+                batch = values[start:start + 250]
+                placeholders = ",".join("?" for _ in batch)
+                for row in conn.execute(
+                    f"SELECT {matched} AS matched, media_type, season, episode, destination_provider, destination_instance, "
+                    f"MAX(created_at) AS completed_at FROM events INDEXED BY {index} "
+                    f"WHERE {matched} IN ({placeholders}) AND domain='scrobble' AND event_type='scrobble_completed' {own_numbers}{enough}"
+                    "GROUP BY matched, media_type, season, episode, destination_provider, destination_instance",
+                    batch if min_progress is None else [*batch, int(min_progress)],
+                ):
+                    values_of = {"item_key": f"{prefix}{row['matched']}", **{name: row[name] for name in _WATCH_FIELDS}}
+                    same = found.setdefault(tuple(values_of.values()), {**values_of, "completed_at": row["completed_at"]})
+                    same["completed_at"] = max(same["completed_at"], row["completed_at"])
+        return list(found.values())
     except sqlite3.Error:
         _LOG.debug("Could not read completed watches for playback progress", exc_info=True)
         return []

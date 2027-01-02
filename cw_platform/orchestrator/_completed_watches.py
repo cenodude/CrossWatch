@@ -11,6 +11,7 @@ from typing import Any
 
 from providers.sync._progress_policy import DEFAULT_TIMESTAMP_TOLERANCE_SECONDS, as_epoch
 
+from ..event_archive.query import SAVED_ID
 from ..id_map import canonical_key, movie_part
 from ..interactive_reads import read_retained, retained_inventories
 from ..local_db.state import history_watch_rows
@@ -72,7 +73,11 @@ def _event_tokens(item: Mapping[str, Any], tokens: set[Token]) -> dict[str, set[
         for name in ID_NAMES:
             value = str(ids.get(name) or "").strip().lower()
             if value:
-                out.setdefault(f"{name}:{value}", set()).add(("event", kind, f"{name}:{value}", *coords))
+                keys = [f"{name}:{value}"]
+                if ids is sources[-1]:
+                    keys.append(f"{SAVED_ID}{name}:{value}")
+                for key in keys:
+                    out.setdefault(key, set()).add(("event", kind, key, *coords))
     return out
 
 
